@@ -16,6 +16,7 @@ numeric order by the build script.
 | 0009 | LLVM double-complex runtime helpers |
 | 0010 | ScreenPlay headers and frozen import proxies |
 | 0011 | Writable data exports from DLLs |
+| 0012 | WebKit-sized DLL import/export tables: long names, many slots, unaligned data |
 
 From the checkout root:
 

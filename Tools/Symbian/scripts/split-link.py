@@ -119,7 +119,7 @@ class Module:
 
 
 def prepare_objects(module, paths):
-    """Copies objects, making hidden globals default so a DLL can export them."""
+    """Copies objects with hidden globals made default, so DLLs can export and import them."""
     objdir = os.path.join(module.dir, 'obj')
     os.makedirs(objdir, exist_ok=True)
     for n, path in enumerate(paths):
@@ -128,7 +128,7 @@ def prepare_objects(module, paths):
         for sym in elf.symbols(SHT_SYMTAB):
             if sym['bind'] not in (STB_GLOBAL, STB_WEAK):
                 continue
-            if sym['other'] & 3 in (1, 2) and sym['shndx'] != 0:
+            if sym['other'] & 3 in (1, 2):
                 elf.data[sym['offset'] + 13] = sym['other'] & ~3
             if sym['shndx'] == 0 or sym['shndx'] >= 0xFF00 and sym['shndx'] != 0xFFF2:
                 continue
@@ -196,15 +196,39 @@ class Linker:
             typ, size = module.defined[name][:2]
             line = f'{name} @ {ordinal} NONAME'
             if typ == STT_OBJECT:
-                line += f' DATA {max(size, 1)}'
+                line += f' DATA {min(max(size, 1), 65535)}'
             lines.append(line)
         with open(path, 'w') as f:
             f.write('\n'.join(lines) + '\n')
 
-    def build_proxy(self, module, definition, outdir):
+    def write_proxy_sources(self, module, symbols, outdir):
+        """Writes what proxy-sources would, for export sets beyond DEF limits."""
+        asm = ['.syntax unified', '.arm', '.section ER_RO,"ax",%progbits', '.balign 4']
+        for ordinal, name in enumerate(sorted(symbols), 1):
+            kind = 'object' if module.defined[name][0] == STT_OBJECT else 'function'
+            asm += [f'.global {name}', f'.type {name}, %{kind}', f'{name}:',
+                    f'.word {ordinal}', f'.size {name}, 4']
+        with open(os.path.join(outdir, 'exports.S'), 'w') as f:
+            f.write('\n'.join(asm) + '\n')
+        with open(os.path.join(outdir, 'exports.map'), 'w') as f:
+            f.write(f'{module.target} {{ global:\n' +
+                    ''.join(f'  {n};\n' for n in sorted(symbols)) + 'local: *; };\n')
+        with open(os.path.join(outdir, 'proxy.ld'), 'w') as f:
+            f.write('PHDRS { code PT_LOAD FLAGS(5); dynamic PT_DYNAMIC FLAGS(4); }\n'
+                    'SECTIONS {\n . = SIZEOF_HEADERS;\n .text : { *(ER_RO) } :code\n'
+                    + ''.join(f' {s} : {{ *({s}) }} :code\n' for s in
+                              ('.dynsym', '.gnu.version', '.gnu.version_d', '.hash', '.dynstr'))
+                    + ' .dynamic : { *(.dynamic) } :code :dynamic\n'
+                    ' /DISCARD/ : { *(.comment) *(.ARM.attributes) }\n}\n')
+
+    def build_proxy(self, module, definition, outdir, symbols=None):
+        """Builds an import proxy from a DEF file, or directly from symbols."""
         os.makedirs(outdir, exist_ok=True)
-        run([self.native, 'proxy-sources', '--definition', definition,
-             '--target-dll', module.target, '--output', outdir], self.log)
+        if symbols is None:
+            run([self.native, 'proxy-sources', '--definition', definition,
+                 '--target-dll', module.target, '--output', outdir], self.log)
+        else:
+            self.write_proxy_sources(module, symbols, outdir)
         obj = os.path.join(outdir, 'exports.o')
         run([self.tool('clang++'), '--target=armv5t-none-eabi', '-march=armv5t', '-c',
              os.path.join(outdir, 'exports.S'), '-o', obj], self.log)
@@ -259,9 +283,7 @@ class Linker:
             if not m.dll:
                 continue
             owned = [n for n, o in self.owner.items() if o is m]
-            definition = os.path.join(m.dir, 'all.def')
-            self.write_definition(m, definition, owned)
-            proxies[m.name] = self.build_proxy(m, definition, os.path.join(m.dir, 'all-proxy'))
+            proxies[m.name] = self.build_proxy(m, None, os.path.join(m.dir, 'all-proxy'), owned)
 
         for round_ in range(1, 20):
             changed = False

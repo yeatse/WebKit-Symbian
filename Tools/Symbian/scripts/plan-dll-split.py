@@ -3,8 +3,8 @@
 
 Reads the monolithic link command, links it once with a map to find the
 archive members it really uses and their code size, then packs the members
-into DLLs below a code budget, lower-level archives first. Objects compiled
-with exceptions stay in the EXE, whose linker script keeps unwind tables.
+into DLLs below a code budget, lower-level archives first. Every image keeps
+its unwind tables and its own leave personality and exception descriptor.
 """
 
 import argparse
@@ -39,8 +39,8 @@ PER_IMAGE = re.compile(
     r'^(floatundisf|floatdisf|divsf3|dnan2|dnorm2|dunder|funder|fnorm2|fnan2|'
     r'divmoddi4|udivmoddi4|muldi3|ashldi3|lshrdi3|clzsi2|muldc3|divdc3)\.c\.obj$')
 CODE_SECTIONS = {'.text', '.rodata', '.ARM.extab', '.ARM.exidx', '.plt', '.got'}
-UNWIND = {'__gxx_personality_v0', '__aeabi_unwind_cpp_pr0', '__aeabi_unwind_cpp_pr1',
-          '__aeabi_unwind_cpp_pr2'}
+# EXE objects every image needs: extab reaches the personality through PREL31.
+UNWIND_OBJECTS = re.compile(r'^(native_leave_personality\.(S|cc)|exception_descriptor\.S)\.obj$')
 
 
 def rank(path):
@@ -105,10 +105,63 @@ def parse_map(path):
     return sizes
 
 
-def references_unwind(path):
-    elf = split_link.Elf(path)
-    return any(s['shndx'] == 0 and s['name'] in UNWIND
-               for s in elf.symbols(split_link.SHT_SYMTAB))
+def symbol_sets(path):
+    """Returns (strong definitions, weak definitions, references) of an object."""
+    strong, weak, undefined = set(), set(), set()
+    for s in split_link.Elf(path).symbols(split_link.SHT_SYMTAB):
+        if s['bind'] not in (split_link.STB_GLOBAL, split_link.STB_WEAK) or not s['name']:
+            continue
+        if s['shndx'] == 0:
+            undefined.add(s['name'])
+        else:
+            (weak if s['bind'] == split_link.STB_WEAK else strong).add(s['name'])
+    return strong, weak, undefined
+
+
+def code_size(path):
+    return sum(s['size'] for s in split_link.Elf(path).sections
+               if s['flags'] & 2 and not s['flags'] & 1 and s['type'] in (1, 8, 0x70000001))
+
+
+def close_members(members, extra_objects):
+    """Marks the members that define symbols the selected objects reference.
+
+    The monolithic map misses members whose users its --gc-sections dropped;
+    the split links keep more code alive, so resolve like an archive search."""
+    info = {m['path']: symbol_sets(m['path']) for m in members}
+    providers = {}
+    for m in members:
+        strong, weak, _ = info[m['path']]
+        for symbol in strong:
+            if symbol not in providers or providers[symbol][1]:
+                providers[symbol] = (m, False)
+        for symbol in weak:
+            providers.setdefault(symbol, (m, True))
+    defined, pending = set(), ['SymbianRuntimeDllEntry']
+    for path in extra_objects:
+        strong, weak, undefined = symbol_sets(path)
+        defined |= strong | weak
+        pending += undefined
+    for m in members:
+        if m['used']:
+            strong, weak, undefined = info[m['path']]
+            defined |= strong | weak
+            pending += undefined
+    added = 0
+    while pending:
+        symbol = pending.pop()
+        if symbol in defined or symbol not in providers:
+            continue
+        m = providers[symbol][0]
+        if m['used']:
+            continue
+        m['used'] = True
+        m['size'] = code_size(m['path'])
+        added += 1
+        strong, weak, undefined = info[m['path']]
+        defined |= strong | weak
+        pending += [u for u in undefined if u not in defined]
+    return added
 
 
 def main():
@@ -123,7 +176,9 @@ def main():
     parser.add_argument('--budget-mib', type=float, default=10.0)
     parser.add_argument('--name', default='wk')
     parser.add_argument('--uid3-base', default='0xE1A5C400')
-    parser.add_argument('--exe-uid3', default='0xE1A5C3B0')
+    parser.add_argument('--exe-uid3', default='0xE1A5C002')
+    parser.add_argument('--capabilities', default='0x2000',
+                        help='EXE capabilities; a DLL needs those of every process loading it')
     parser.add_argument('--output', required=True)
     args = parser.parse_args()
 
@@ -159,7 +214,8 @@ def main():
             if absolute(t) not in libraries:
                 libraries.append(absolute(t))
         elif t.endswith('.a'):
-            archives.append(absolute(t))
+            if absolute(t) not in archives:
+                archives.append(absolute(t))
         else:
             objects.append(absolute(t))
         i += 1
@@ -173,36 +229,34 @@ def main():
 
     extract = os.path.join(work, 'members')
     os.makedirs(extract, exist_ok=True)
-    members = []  # (rank, order, path, size, archive name, member name)
-    order = 0
+    found = []
     for archive in archives:
         if not os.path.exists(archive):
             continue
         seen = {}
         for name, body, path in read_archive(archive):
-            key = f'{archive}({name})'
-            alt = f'{archive}({os.path.basename(name)})'
-            size = sizes.get(key, sizes.get(alt))
-            if size is None:
-                continue
+            seen[name] = seen.get(name, 0) + 1
+            size = sizes.get(f'{archive}({name})',
+                             sizes.get(f'{archive}({os.path.basename(name)})'))
             if path is None:
-                seen[name] = seen.get(name, 0) + 1
                 folder = os.path.join(extract, os.path.basename(archive))
                 os.makedirs(folder, exist_ok=True)
                 path = os.path.join(folder, f'{seen[name]}-{os.path.basename(name)}')
                 with open(path, 'wb') as f:
                     f.write(body)
-            members.append((rank(archive), order, path, size, os.path.basename(archive),
-                            os.path.basename(name)))
-            order += 1
+            found.append(dict(rank=rank(archive), order=len(found), path=path, size=size or 0,
+                              archive=os.path.basename(archive),
+                              name=os.path.basename(name), used=size is not None))
+    added = close_members(found, objects)
+    # (rank, order, path, size, archive name, member name)
+    members = [(m['rank'], m['order'], m['path'], m['size'], m['archive'], m['name'])
+               for m in found if m['used']]
 
     exe_objects = list(objects)
     per_image, shared_runtime, packable = [], [], []
     for m in members:
         if m[4].startswith('libsymbian_guest_runtime'):
             (per_image if PER_IMAGE.match(m[5]) else shared_runtime).append(m)
-        elif references_unwind(m[2]):
-            exe_objects.append(m[2])
         else:
             packable.append(m)
     packable.sort()
@@ -222,16 +276,22 @@ def main():
         used += m[3]
 
     per_image_paths = [m[2] for m in per_image]
+    unwind = [o for o in objects if UNWIND_OBJECTS.match(os.path.basename(o))]
+    dll_script = os.path.join(os.path.dirname(script), 'browser_dll_image.ld')
+    personalities = [t for t in command if t == '--undefined=symbian_native_leave_personalities']
     base = int(args.uid3_base, 16)
     modules = []
     for n, objs in enumerate(dlls):
         modules.append({'name': f'{args.name}{n}', 'uid3': hex(base + n),
-                        'objects': [startup] + objs + per_image_paths,
-                        'link_flags': ['--icf=all']})
+                        'objects': [startup] + objs + unwind + per_image_paths,
+                        'script': dll_script,
+                        'convert_args': ['--capabilities', args.capabilities],
+                        'link_flags': ['--icf=all', '--pic-veneer'] + personalities})
     exe_flags = ['--icf=all', '--pic-veneer']
     exe_flags += [t for t in command if t.startswith('--undefined=')]
     modules.append({'name': 'browser', 'kind': 'exe', 'uid3': args.exe_uid3,
                     'objects': exe_objects + per_image_paths, 'script': script,
+                    'convert_args': ['--capabilities', args.capabilities],
                     'link_flags': exe_flags})
     spec = {'sdk': args.sdk, 'system_libraries': libraries, 'modules': modules}
     if args.native:
@@ -242,7 +302,7 @@ def main():
     for m in modules:
         total = sum(size_of.get(o, 0) for o in m['objects'])
         print(f"plan: {m['name']}: {len(m['objects'])} objects, {total / 1048576:.2f} MiB code")
-    print(f'plan: {len(exe_objects) - len(objects)} unwinding archive members stay in the EXE')
+    print(f'plan: {added} members added for references the EXE link dropped')
 
 
 if __name__ == '__main__':
