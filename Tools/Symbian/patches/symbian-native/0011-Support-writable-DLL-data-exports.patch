@@ -1,0 +1,150 @@
+diff --git a/cpp/symbian/e32/e32.cc b/cpp/symbian/e32/e32.cc
+--- a/cpp/symbian/e32/e32.cc
++++ b/cpp/symbian/e32/e32.cc
+@@ -866,7 +866,9 @@ absl::StatusOr<std::string> ConvertExecutable(
+   std::string bitmap;
+   if (definition != nullptr) {
+     auto resolved =
+-        internal::ResolveExports(elf, sections, *segment, entry, *definition);
++        internal::ResolveExports(elf, sections, *segment, entry, *definition,
++                                 data.file.address,
++                                 data.file.size + data.bss_size);
+     if (!resolved.ok()) {
+       return resolved.status();
+     }
+@@ -934,6 +936,9 @@ absl::StatusOr<std::string> ConvertExecutable(
+       const uint32_t offset = export_prefix + slot.ordinal * 4;
+       Put32(bytes, header_size + offset, slot.address);
+       relocations.push_back(offset);
++      if (slot.data) {
++        fixups.code_to_data.insert(offset);
++      }
+     }
+   }
+   if (data.file.size) {
+@@ -1308,14 +1313,17 @@ absl::StatusOr<ImageInfo> InspectImage(std::string_view bytes) {
+           description_type == 1 &&
+           !(static_cast<uint8_t>(bytes[155 + (ordinal - 1) / 8]) &
+             (1U << ((ordinal - 1) % 8)));
++      const bool data_export =
++          !absent && address >= data_base && address % 4 == 0 &&
++          Within(data_size + bss_size, address - data_base, 1);
+       if ((absent && address != base + Read32(bytes, 72)) ||
+-          (!absent && (normalized < base ||
++          (!absent && !data_export && (normalized < base ||
+                        !Within(application_size, normalized - base, 1) ||
+                        normalized % ((address & 1) ? 2 : 4) ||
+                        address == base + Read32(bytes, 72)))) {
+         return absl::DataLossError("Invalid E32 export address/absence marker");
+       }
+-      exports.push_back({ordinal, address, absent});
++      exports.push_back({ordinal, address, absent, data_export});
+       expected_relocations.push_back(p - header_size);
+     }
+     const bool holes =
+@@ -1398,7 +1406,9 @@ absl::StatusOr<ImageInfo> InspectImage(std::string_view bytes) {
+           value == base + size;
+       if (import_slots.contains(offset) ||
+           (!Within(application_size, offset, 4) && !table) ||
+-          (table && code_to_data.contains(offset)) ||
++          (table && code_to_data.contains(offset) !=
++                        (value >= data_base && data_base != 0 &&
++                         Within(data_size + bss_size, value - data_base, 1))) ||
+           (!descriptor_limit &&
+            !contains_target(value, code_to_data.contains(offset)))) {
+         return absl::DataLossError(
+diff --git a/cpp/symbian/e32/e32.h b/cpp/symbian/e32/e32.h
+--- a/cpp/symbian/e32/e32.h
++++ b/cpp/symbian/e32/e32.h
+@@ -25,6 +25,7 @@ struct ExportSlot {
+   uint32_t ordinal = 0;
+   uint32_t address = 0;
+   bool absent = false;
++  bool data = false;  // Relocated by the data delta.
+ };
+ 
+ // Metadata for the narrow, uncompressed experimental profiles.
+diff --git a/cpp/symbian/e32/exports.cc b/cpp/symbian/e32/exports.cc
+--- a/cpp/symbian/e32/exports.cc
++++ b/cpp/symbian/e32/exports.cc
+@@ -23,7 +23,8 @@ using analysis::internal::Within;
+ 
+ absl::StatusOr<std::vector<ExportSlot>> ResolveExports(
+     std::string_view elf, const std::vector<Section>& sections,
+-    const Segment& code, uint32_t entry, std::string_view definition) {
++    const Segment& code, uint32_t entry, std::string_view definition,
++    uint32_t data_address, uint32_t data_size) {
+   const auto table = sdk::ParseExports(definition);
+   if (!table.ok()) {
+     return table.status();
+@@ -72,6 +73,24 @@ absl::StatusOr<std::vector<ExportSlot>> ResolveExports(
+     const bool function = (info & 15) == 2;
+     const uint32_t normalized = function ? address & ~uint32_t{1} : address;
+     const uint32_t size = Read32(elf, p + 8);
++    // Writable data exports resolve through the importer's slot, like elf2e32.
++    const bool writable =
++        object && index != 0 && index < sections.size() &&
++        (sections[index].type == 1 || sections[index].type == 8) &&
++        (sections[index].flags & ~0x30U) == 3 && size != 0 &&
++        normalized >= data_address && normalized % 4 == 0 &&
++        Within(data_size, normalized - data_address, size) &&
++        normalized >= sections[index].address &&
++        Within(sections[index].size, normalized - sections[index].address,
++               size);
++    if (writable && match->second.data && elf[p + 13] == 0) {
++      ExportSlot& slot = exports[match->second.ordinal - 1];
++      if (!slot.absent) {
++        return absl::DataLossError("Duplicate DLL export symbol");
++      }
++      slot = {slot.ordinal, address, false, true};
++      continue;
++    }
+     if ((!function && !object) || object != match->second.data ||
+         elf[p + 13] != 0 || index == 0 || index >= sections.size() ||
+         (function && (sections[index].flags & 6) != 6) ||
+@@ -84,7 +103,7 @@ absl::StatusOr<std::vector<ExportSlot>> ResolveExports(
+         normalized % ((function && (address & 1)) ? 2 : 4) ||
+         address == absent) {
+       return absl::UnimplementedError(
+-          "DLL export must be a defined visible function or read-only object "
++          "DLL export must be a defined visible function or object "
+           "matching its frozen definition");
+     }
+     ExportSlot& slot = exports[match->second.ordinal - 1];
+diff --git a/cpp/symbian/e32/exports.h b/cpp/symbian/e32/exports.h
+--- a/cpp/symbian/e32/exports.h
++++ b/cpp/symbian/e32/exports.h
+@@ -18,7 +18,8 @@ namespace symbian::e32::internal {
+ 
+ absl::StatusOr<std::vector<ExportSlot>> ResolveExports(
+     std::string_view elf, const std::vector<Section>& sections,
+-    const Segment& code, uint32_t entry, std::string_view definition);
++    const Segment& code, uint32_t entry, std::string_view definition,
++    uint32_t data_address = 0, uint32_t data_size = 0);
+ 
+ // Returns a full absence bitmap, retaining one bits beyond the last ordinal.
+ std::string ExportBitmap(const std::vector<ExportSlot>& exports);
+diff --git a/cpp/symbian/e32/imports.cc b/cpp/symbian/e32/imports.cc
+--- a/cpp/symbian/e32/imports.cc
++++ b/cpp/symbian/e32/imports.cc
+@@ -524,6 +524,11 @@ absl::StatusOr<ResolvedImports> ResolveImports(
+     if (index == 0 && size == 0) {
+       continue;
+     }
++    // Exported writable data; the export table checks its data mapping.
++    const bool writable_object =
++        strong_object && index != 0 && index < sections.size() &&
++        (sections[index].type == 1 || sections[index].type == 8) &&
++        (sections[index].flags & ~0x30U) == 3 && address % 4 == 0;
+     if (index == 0 || index >= sections.size() ||
+         (!function && !weak_object && !strong_object) || elf[p + 13] != 0 ||
+         Read16(elf, versions.offset + symbol * 2) != 1 || size == 0 ||
+@@ -533,7 +538,7 @@ absl::StatusOr<ResolvedImports> ResolveImports(
+         // A DLL's own C++ vtables/typeinfo are strong objects in dynsym.
+         // Accept only aligned, file-backed read-only storage in the code
+         // mapping; this does not permit undefined or writable data symbols.
+-        (strong_object &&
++        (strong_object && !writable_object &&
+          (sections[index].type != 1 || (sections[index].flags & ~0x30U) != 2 ||
+           address % 4 || address < code.address ||
+           !Within(code.size, address - code.address, size))) ||
