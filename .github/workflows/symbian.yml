@@ -332,13 +332,23 @@ jobs:
         run: |
           "$SYMBIAN_SDK_PREFIX/bin/ninja" -C "$SYMBIAN_WEBKIT_WORK/build/browser" -t commands browser \
             > "$SYMBIAN_WEBKIT_WORK/build/browser/link-commands.txt"
+          # WebKit's archives are thin; copy their members into regular ones.
+          fat="$SYMBIAN_WEBKIT_WORK/build/webcore/fat-lib"
+          mkdir -p "$fat"
+          for archive in "$SYMBIAN_WEBKIT_WORK"/build/webcore/lib/*.a; do
+            out="$fat/$(basename "$archive")"
+            rm -f "$out"
+            (cd "$(dirname "$archive")" &&
+              "$SYMBIAN_SDK_PREFIX/bin/llvm-ar" t "$archive" | xargs "$SYMBIAN_SDK_PREFIX/bin/llvm-ar" qcS "$out")
+            "$SYMBIAN_SDK_PREFIX/bin/llvm-ar" s "$out"
+          done
       - name: Upload the link inputs
         uses: actions/upload-artifact@v4
         with:
           name: link-inputs
           retention-days: 7
           path: |
-            WebKitBuild/Symbian/build/webcore/lib/*.a
+            WebKitBuild/Symbian/build/webcore/fat-lib/*.a
             WebKitBuild/Symbian/build/webcore/cmakeconfig.h
             WebKitBuild/Symbian/build/webcore/**/unified-sources/*.cpp
             WebKitBuild/Symbian/deps/install/lib/*.a
