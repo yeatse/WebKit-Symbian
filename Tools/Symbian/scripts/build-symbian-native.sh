@@ -12,6 +12,10 @@ fi
 if [ ! -d "$JSON" ]; then
   git clone -q --depth 1 --branch v3.12.0 https://github.com/nlohmann/json "$JSON"
 fi
+# zlib.net answers CI runners with a challenge page; GitHub serves the same
+# archive, which the script still checks against its pinned digest.
+sed -i 's|https://zlib.net/fossils/zlib-1.3.1.tar.gz|https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz|' \
+  "$SYMBIAN_PLATFORM_SRC/scripts/bootstrap_wheel_deps.sh"
 # The repository's host dependencies (static OpenSSL, libusb, Boost).
 export SYMBIAN_DEPS_PREFIX=${SYMBIAN_DEPS_PREFIX:-$SYMBIAN_PLATFORM_SRC/.symbian/host-deps}
 (cd "$SYMBIAN_PLATFORM_SRC" &&
