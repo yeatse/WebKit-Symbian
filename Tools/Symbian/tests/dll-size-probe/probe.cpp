@@ -1,5 +1,6 @@
-// Loads each padded DLL with RLibrary and starts each shell executable that
-// imports one, then writes the results to C:\Data\dllprobe.txt.
+// Loads dllpart0..6.dll with RLibrary and keeps them open together, then
+// starts dllshell.exe, which imports all of them statically. Writes the
+// results to C:\Data\dllprobe.txt.
 #include <e32base.h>
 #include <e32std.h>
 #include <f32file.h>
@@ -9,7 +10,7 @@
 
 namespace {
 
-const unsigned KExpected = 0x600d600du ^ 0x0e0d0e0du;
+const TInt KParts = 7;
 
 RFs fs;
 RFile file;
@@ -37,27 +38,34 @@ TBuf8<4> DriveOf(const TDesC& path)
     return drive;
 }
 
-void LoadLibrary(const TDesC& name)
+TInt FreeRam()
 {
+    TInt free = 0;
+    HAL::Get(HALData::EMemoryRAMFree, free);
+    return free / 1024;
+}
+
+// Loads part <part>; its static imports bring in the parts before it.
+TInt LoadPart(RLibrary& library, TInt part)
+{
+    TBuf<16> name;
+    name.Format(_L("dllpart%d.dll"), part);
     TTime start;
     start.UniversalTime();
-    RLibrary library;
     TInt error = library.Load(name);
     TTime end;
     end.UniversalTime();
-    TBuf8<33> name8;
-    name8.Copy(name);
-    name8.ZeroTerminate();
     if (error != KErrNone) {
-        Log("load %s: error %d", reinterpret_cast<const char*>(name8.Ptr()), error);
-        return;
+        Log("load dllpart%d.dll: error %d, free RAM %d KB", part, error, FreeRam());
+        return error;
     }
     TBuf8<4> where = DriveOf(library.FileName());
     TLibraryFunction function = library.Lookup(1);
     unsigned value = function ? static_cast<unsigned>(function()) : 0;
-    Log("load %s: ok from %s in %lld ms, value %s", reinterpret_cast<const char*>(name8.Ptr()), reinterpret_cast<const char*>(where.Ptr()),
-        static_cast<long long>(end.MicroSecondsFrom(start).Int64() / 1000), value == KExpected ? "right" : "WRONG");
-    library.Close();
+    Log("load dllpart%d.dll: ok from %s in %lld ms, %u of %d parts right, free RAM %d KB", part,
+        reinterpret_cast<const char*>(where.Ptr()),
+        static_cast<long long>(end.MicroSecondsFrom(start).Int64() / 1000), value, part + 1, FreeRam());
+    return KErrNone;
 }
 
 void StartShell(const TDesC& name)
@@ -65,6 +73,8 @@ void StartShell(const TDesC& name)
     TBuf8<33> name8;
     name8.Copy(name);
     name8.ZeroTerminate();
+    TTime start;
+    start.UniversalTime();
     RProcess process;
     TInt error = process.Create(name, KNullDesC);
     if (error != KErrNone) {
@@ -78,22 +88,27 @@ void StartShell(const TDesC& name)
     RTimer timer;
     timer.CreateLocal();
     TRequestStatus timeout;
-    timer.After(timeout, 20000000);
+    timer.After(timeout, 60000000);
     User::WaitForRequest(status, timeout);
+    TTime end;
+    end.UniversalTime();
+    long long milliseconds = end.MicroSecondsFrom(start).Int64() / 1000;
     if (status == KRequestPending) {
         process.Kill(KErrTimedOut);
         User::WaitForRequest(status);
-        Log("start %s: from %s, no exit after 20 s", reinterpret_cast<const char*>(name8.Ptr()), reinterpret_cast<const char*>(where.Ptr()));
+        Log("start %s: from %s, no exit after 60 s", reinterpret_cast<const char*>(name8.Ptr()),
+            reinterpret_cast<const char*>(where.Ptr()));
     } else {
         timer.Cancel();
         User::WaitForRequest(timeout);
-        TExitCategoryName category = process.ExitCategory();
         TBuf8<KMaxExitCategoryName + 1> category8;
-        category8.Copy(category);
+        category8.Copy(process.ExitCategory());
         category8.ZeroTerminate();
         static const char* const types[] = { "killed", "terminated", "panicked", "running" };
-        Log("start %s: from %s, %s %s %d", reinterpret_cast<const char*>(name8.Ptr()), reinterpret_cast<const char*>(where.Ptr()),
-            types[Min(static_cast<TInt>(process.ExitType()), 3)], reinterpret_cast<const char*>(category8.Ptr()), process.ExitReason());
+        Log("start %s: from %s in %lld ms, %s %s %d", reinterpret_cast<const char*>(name8.Ptr()),
+            reinterpret_cast<const char*>(where.Ptr()), milliseconds,
+            types[Min(static_cast<TInt>(process.ExitType()), 3)],
+            reinterpret_cast<const char*>(category8.Ptr()), process.ExitReason());
     }
     timer.Close();
     process.Close();
@@ -112,19 +127,18 @@ int main()
     TBuf8<65> self8;
     self8.Copy(self.Left(64));
     self8.ZeroTerminate();
-    TInt free = 0;
-    HAL::Get(HALData::EMemoryRAMFree, free);
-    Log("dllprobe from %s, free RAM %d KB", reinterpret_cast<const char*>(self8.Ptr()), free / 1024);
+    Log("dllprobe from %s, free RAM %d KB", reinterpret_cast<const char*>(self8.Ptr()), FreeRam());
 
-    // Ascending, so the first failure brackets the limit.
-    static const TText* const libraries[] = {
-        _S("dllprobe4.dll"), _S("dllprobe12.dll"), _S("dllprobe16.dll"),
-        _S("dllprobe32.dll"), _S("dllprobe56.dll"),
-    };
-    for (const TText* name : libraries)
-        LoadLibrary(TPtrC(name));
-    StartShell(_L("dllshell16.exe"));
-    StartShell(_L("dllshell56.exe"));
+    // All seven open together: 84 MiB of code.
+    RLibrary libraries[KParts];
+    for (TInt part = 0; part < KParts; ++part) {
+        if (LoadPart(libraries[part], part) != KErrNone)
+            break;
+    }
+    for (RLibrary& library : libraries)
+        library.Close();
+
+    StartShell(_L("dllshell.exe"));
     Log("done");
     file.Close();
     fs.Close();

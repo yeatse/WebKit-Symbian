@@ -12,11 +12,11 @@ probe_sdk=${SYMBIAN_SDK_PREFIX:?Set SYMBIAN_SDK_PREFIX to the SDK root}
     -DCMAKE_BUILD_TYPE=Release
 "$probe_sdk/bin/ninja" -C "$probe_build"
 files=()
-for image in "$probe_build"/e32/dllprobe.exe "$probe_build"/e32/dllshell*.exe "$probe_build"/dllprobe*.dll; do
+for image in "$probe_build"/e32/dllprobe.exe "$probe_build"/e32/dllshell.exe "$probe_build"/dllpart*.dll; do
     files+=(--file "$image=e:\\sys\\bin\\$(basename "$image")")
 done
 python3 "$probe_webkit/Tools/Symbian/scripts/make-sis.py" --uid 0xE1A5C3C0 \
     --name "DLL size probe" --vendor symbian-webkit --version 1.0.0 \
     --platform 0x20022E6D=S60ProductID --platform 0x20032DE7=S60ProductID \
     "${files[@]}" --output "$probe_build/dllprobe.sis"
-ls -l "$probe_build/dllprobe.sis" "$probe_build"/e32/*.exe "$probe_build"/dllprobe*.dll
+ls -l "$probe_build/dllprobe.sis" "$probe_build"/e32/*.exe "$probe_build"/dllpart*.dll

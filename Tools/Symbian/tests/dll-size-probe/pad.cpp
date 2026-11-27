@@ -1,6 +1,9 @@
-// A DLL whose code section is PAD_BYTES of read-only data plus one export.
+// dllpart<PART>.dll: PAD_BYTES of read-only code plus one export, which also
+// calls the export of dllpart<PART - 1>.dll, imported statically.
 #define DLLPROBE_STRING2(x) #x
 #define DLLPROBE_STRING(x) DLLPROBE_STRING2(x)
+#define DLLPROBE_JOIN2(a, b) a##b
+#define DLLPROBE_JOIN(a, b) DLLPROBE_JOIN2(a, b)
 
 __asm__(".section .rodata.dllprobe_pad,\"a\",%progbits\n"
         ".balign 4\n"
@@ -12,8 +15,17 @@ __asm__(".section .rodata.dllprobe_pad,\"a\",%progbits\n"
 
 extern "C" const unsigned dllprobe_pad[];
 
-// Reads the first and last word, so the whole section has to be mapped.
-extern "C" unsigned DllProbeValue()
+#if PART > 0
+extern "C" unsigned DLLPROBE_JOIN(DllPartValue, PREVIOUS)();
+#endif
+
+// The number of parts below and including this one whose first and last
+// words read back right.
+extern "C" unsigned DLLPROBE_JOIN(DllPartValue, PART)()
 {
-    return dllprobe_pad[0] ^ dllprobe_pad[PAD_BYTES / 4 - 1];
+    unsigned value = dllprobe_pad[0] == 0x600d600du && dllprobe_pad[PAD_BYTES / 4 - 1] == 0x0e0d0e0du;
+#if PART > 0
+    value += DLLPROBE_JOIN(DllPartValue, PREVIOUS)();
+#endif
+    return value;
 }
