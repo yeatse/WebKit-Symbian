@@ -1,6 +1,6 @@
-// Keyed stores whose inline caches need more scratch registers than the 32-bit
-// PutByVal register assignment leaves free: array length stores, out-of-line
-// transitions and private field definitions.
+// Keyed stores whose 32-bit inline caches run short of scratch registers: keyed
+// array length stores. Out-of-line transitions and private field definitions
+// cover the neighbouring cases that share the register assignment.
 (function () {
     'use strict';
     function check(condition, message) {
