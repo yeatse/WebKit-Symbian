@@ -48,7 +48,7 @@ class NativePatchStackTests(unittest.TestCase):
         cls.base.mkdir()
         git(cls.base, "init", "--quiet")
         cls.patches = sorted(ARGS.patch_dir.resolve().glob("*.patch"))
-        assert len(cls.patches) == 12, "Tests pin original nine, ScreenPlay 0010, DLL data 0011 and 0012"
+        assert len(cls.patches) == 10, "Tests pin original nine plus ScreenPlay0010"
         names = set()
         for patch in cls.patches:
             for record in git(cls.base, "apply", "--numstat", "-z", str(patch)).split(b"\0"):
