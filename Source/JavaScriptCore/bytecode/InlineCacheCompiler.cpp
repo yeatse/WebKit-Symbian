@@ -1331,14 +1331,23 @@ ScratchRegisterAllocator InlineCacheCompiler::makeDefaultScratchAllocator(GPRReg
 {
     auto usedRegisters = m_propertyCache.usedRegisters().toRegisterSet();
 #if USE(JSVALUE32_64)
-    bool canReuseBaseTag = useHandlerIC()
-        && (m_propertyCache.accessType == AccessType::PutByValStrict
-            || m_propertyCache.accessType == AccessType::PutByValSloppy
-            || m_propertyCache.accessType == AccessType::PutByValDirectStrict
-            || m_propertyCache.accessType == AccessType::PutByValDirectSloppy);
+    bool isPutByVal = m_propertyCache.accessType == AccessType::PutByValStrict
+        || m_propertyCache.accessType == AccessType::PutByValSloppy
+        || m_propertyCache.accessType == AccessType::PutByValDirectStrict
+        || m_propertyCache.accessType == AccessType::PutByValDirectSloppy;
+    bool canReuseBaseTag = useHandlerIC() && isPutByVal;
     // PutByVal dispatch checks the cell tag, so its register can be spilled for indexed stores.
     if (canReuseBaseTag)
         usedRegisters.add(m_propertyCache.baseRegs().tagGPR(), IgnoreVectors);
+    // A per-case allocator (extraToLock is the shared scratch) starts after the property guards, the only
+    // readers of the property tag in these stores, so the tag can be spilled to give Transition and
+    // ArrayLengthStore their extra scratch registers.
+    bool canReusePropertyTag = useHandlerIC() && extraToLock != InvalidGPRReg
+        && (isPutByVal
+            || m_propertyCache.accessType == AccessType::DefinePrivateNameByVal
+            || m_propertyCache.accessType == AccessType::SetPrivateNameByVal);
+    if (canReusePropertyTag)
+        usedRegisters.add(m_propertyCache.m_extraTagGPR, IgnoreVectors);
 #endif
     ScratchRegisterAllocator allocator(usedRegisters);
 #if USE(JSVALUE32_64)
@@ -1351,7 +1360,8 @@ ScratchRegisterAllocator InlineCacheCompiler::makeDefaultScratchAllocator(GPRReg
     allocator.lock(m_propertyCache.m_extraGPR);
     allocator.lock(m_propertyCache.m_extra2GPR);
 #if USE(JSVALUE32_64)
-    allocator.lock(m_propertyCache.m_extraTagGPR);
+    if (!canReusePropertyTag)
+        allocator.lock(m_propertyCache.m_extraTagGPR);
     allocator.lock(m_propertyCache.m_extra2TagGPR);
 #endif
     allocator.lock(m_propertyCache.m_propertyCacheGPR);
