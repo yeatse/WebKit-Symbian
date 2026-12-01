@@ -1,21 +1,32 @@
 // DevVideo probe: lists the DevVideoPlay decoders and post-processors, then
 // decodes elementary streams from C:\Data\devvideoprobe with each decoder that
 // claims their format, into memory, and reports the output formats offered,
-// the pictures returned and the decoding rate. Last, it runs several
-// accelerated H.264 decoders at once to find how many the hardware allows.
-// Every decode stops after 20 s and the run after 4 minutes, so the probe
-// always exits. Results: C:\Data\devvideoprobe.txt; one decoded picture per
-// decode in C:\Data\devvideoprobe\out.
+// the pictures returned and the decoding rate. It runs several accelerated
+// H.264 decoders at once to find how many the hardware allows, then plays MP4
+// clips with the MMF video player utilities, alone and next to a DevVideo
+// decoder. Every decode or playback stops after 20 s, so the probe always
+// exits. Results: C:\Data\devvideoprobe.txt; pictures in C:\Data\devvideoprobe\out.
 #include <e32base.h>
 #include <e32std.h>
 #include <f32file.h>
 #include <hal.h>
 #include <ecom/ecom.h>
 #include <mmf/devvideo/devvideoplay.h>
+#include <videoplayer.h>
+#include <w32std.h>
+#include <fbs.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+// Exported by mediaclientvideo but missing from the SDK headers.
+class CVideoPlayerUtility2 : public CVideoPlayerUtility {
+public:
+    IMPORT_C static CVideoPlayerUtility2* NewL(MVideoPlayerUtilityObserver&, TInt aPriority, TInt aPreference);
+    IMPORT_C void AddDisplayWindowL(RWsSession&, CWsScreenDevice&, RWindow&);
+    IMPORT_C void RemoveDisplayWindow(RWindow&);
+};
 
 namespace {
 
@@ -33,7 +44,8 @@ void Log(const char* format, ...)
 TInt gCounterFrequency = 1000;
 TUint32 gDeadline;
 TInt gTickPeriod = 1000;
-const TInt kRunSeconds = 240;
+// The DevVideo decodes stop here; the player tests run after them regardless.
+const TInt kRunSeconds = 300;
 const TInt kDecodeTimeoutMicroseconds = 20000000;
 
 double Milliseconds(TUint32 start, TUint32 end) { return (end - start) * 1000.0 / gCounterFrequency; }
@@ -101,6 +113,36 @@ struct Variant {
     bool postDecodeBuffer { false };
     // Declares the input as arbitrary stream sections instead of coded pictures.
     bool arbitrary { false };
+    // Declares the input as not in decoding order.
+    bool notInOrder { false };
+    // Synchronized decoding against a clock that starts with the decode.
+    bool clock { false };
+    // Asks for at least 16 input buffers.
+    bool inputBuffers { false };
+};
+
+// Builds a variant from the label suffix naming it, such as "poll+clock".
+Variant ParseVariant(const char* flags)
+{
+    Variant variant;
+    variant.planar = strstr(flags, "420p");
+    variant.poll = strstr(flags, "poll");
+    variant.postDecodeBuffer = strstr(flags, "postbuffer");
+    variant.arbitrary = strstr(flags, "arbitrary");
+    variant.notInOrder = strstr(flags, "notinorder");
+    variant.clock = strstr(flags, "clock");
+    variant.inputBuffers = strstr(flags, "inputs16");
+    return variant;
+}
+
+class TDecodeClock : public MMMFClockSource {
+public:
+    TAny* CustomInterface(TUid) override { return nullptr; }
+    TTimeIntervalMicroSeconds Time() override
+    {
+        return TInt64(User::FastCounter() - iStart) * 1000000 / gCounterFrequency;
+    }
+    TUint32 iStart { 0 };
 };
 
 // One elementary stream split into the units DevVideo takes as coded pictures.
@@ -235,10 +277,10 @@ void SavePicture(RFs& fs, const char* label, const TPictureData& data)
         return;
     if (!data.iRawData)
         return;
-    char name[96];
+    char name[128];
     snprintf(name, sizeof name, "c:\\data\\devvideoprobe\\out\\%s-%dx%d.%s", label, data.iDataSize.iWidth,
         data.iDataSize.iHeight, data.iDataFormat == EYuvRawData ? "yuv" : "rgb");
-    TBuf<96> path;
+    TBuf<128> path;
     path.Copy(TPtrC8(reinterpret_cast<const TUint8*>(name)));
     fs.MkDirAll(path);
     RFile file;
@@ -290,7 +332,7 @@ public:
         CCompressedVideoFormat* format = CCompressedVideoFormat::NewL(TPtrC8(reinterpret_cast<const TUint8*>(iStream.mime)));
         gPhase = "SetInputFormatL";
         TVideoDataUnitType unit = iVariant.arbitrary ? EDuArbitraryStreamSection : EDuCodedPicture;
-        TRAP(iError, iDevVideo->SetInputFormatL(iHwDevice, *format, unit, EDuElementaryStream, ETrue));
+        TRAP(iError, iDevVideo->SetInputFormatL(iHwDevice, *format, unit, EDuElementaryStream, !iVariant.notInOrder));
         CBase::Delete(format);
         if (Fail("SetInputFormatL"))
             return;
@@ -332,7 +374,9 @@ public:
         TRAP(iError, iDevVideo->SetVideoDestScreenL(EFalse));
         if (Fail("SetVideoDestScreenL(EFalse)"))
             return;
-        iDevVideo->SynchronizeDecoding(EFalse);
+        if (iVariant.clock)
+            iDevVideo->SetClockSource(&iClock);
+        iDevVideo->SynchronizeDecoding(iVariant.clock);
         CMMFDevVideoPlay::TBufferOptions options;
         gPhase = "GetBufferOptions";
         iDevVideo->GetBufferOptions(options);
@@ -340,16 +384,20 @@ public:
             Log("    buffer options: pre-decode %u, max post-decode %u, max input %u, min input buffers %u\n",
                 static_cast<unsigned>(options.iPreDecodeBufferSize), static_cast<unsigned>(options.iMaxPostDecodeBufferSize),
                 static_cast<unsigned>(options.iMaxInputBufferSize), static_cast<unsigned>(options.iMinNumInputBuffers));
-        if (options.iMaxInputBufferSize < static_cast<TUint>(iStream.maxUnit) || iVariant.postDecodeBuffer) {
+        if (options.iMaxInputBufferSize < static_cast<TUint>(iStream.maxUnit) || iVariant.postDecodeBuffer
+            || iVariant.inputBuffers) {
             if (options.iMaxInputBufferSize < static_cast<TUint>(iStream.maxUnit))
                 options.iMaxInputBufferSize = iStream.maxUnit;
             if (iVariant.postDecodeBuffer)
                 options.iMaxPostDecodeBufferSize = 16 * 2 * iStream.picture.iWidth * iStream.picture.iHeight;
+            if (iVariant.inputBuffers && options.iMinNumInputBuffers < 16)
+                options.iMinNumInputBuffers = 16;
             TRAP(iError, iDevVideo->SetBufferOptionsL(options));
             if (iVerbose)
-                Log("    SetBufferOptionsL(max input %u, max post-decode %u) %d\n",
+                Log("    SetBufferOptionsL(max input %u, max post-decode %u, min input buffers %u) %d\n",
                     static_cast<unsigned>(options.iMaxInputBufferSize),
-                    static_cast<unsigned>(options.iMaxPostDecodeBufferSize), iError);
+                    static_cast<unsigned>(options.iMaxPostDecodeBufferSize),
+                    static_cast<unsigned>(options.iMinNumInputBuffers), iError);
             iError = KErrNone;
         }
         iState = State::Initializing;
@@ -528,7 +576,7 @@ private:
             return;
         }
         iState = State::Decoding;
-        iDecodeStart = iLastActivity = User::FastCounter();
+        iDecodeStart = iLastActivity = iClock.iStart = User::FastCounter();
         iFeeder = CIdle::New(CActive::EPriorityStandard);
         if (!iFeeder) {
             iError = KErrNoMemory;
@@ -577,6 +625,7 @@ private:
     CPeriodic* iPoller { nullptr };
     bool iPolling { false };
     TInt iPolled { 0 };
+    TDecodeClock iClock;
     TUint32 iStart { 0 };
     TUint32 iDecodeStart { 0 };
     double iInitMilliseconds { 0 };
@@ -847,31 +896,45 @@ TInt JobThread(TAny* argument)
 
 const TInt kJobTimeoutMicroseconds = kDecodeTimeoutMicroseconds + 10000000;
 
-void RunJob(DecodeJob& job)
+struct JobThreadHandle {
+    RThread thread;
+    TRequestStatus exit;
+    const char* const volatile* phase;
+    bool started { false };
+};
+
+bool StartJob(TThreadFunction function, TAny* argument, const char* const volatile& phase, JobThreadHandle& handle)
 {
     static TInt serial;
     TBuf<24> name;
     name.Format(_L("devvideojob%d"), ++serial);
-    gPhase = "starting";
-    RThread thread;
     // A heap of its own, so that killing the thread cannot leave a shared heap locked.
-    TInt error = thread.Create(name, JobThread, 0x10000, 0x10000, 0x1000000, &job);
+    TInt error = handle.thread.Create(name, function, 0x10000, 0x10000, 0x1000000, argument);
     if (error) {
         Log("    RThread::Create %d\n", static_cast<int>(error));
-        return;
+        return false;
     }
-    TRequestStatus exit;
-    thread.Logon(exit);
+    handle.phase = &phase;
+    handle.thread.Logon(handle.exit);
+    handle.thread.Resume();
+    handle.started = true;
+    return true;
+}
+
+void FinishJob(JobThreadHandle& handle, TInt timeoutMicroseconds)
+{
+    if (!handle.started)
+        return;
+    RThread& thread = handle.thread;
     RTimer timer;
     timer.CreateLocal();
     TRequestStatus timeout;
-    timer.After(timeout, kJobTimeoutMicroseconds);
-    thread.Resume();
-    User::WaitForRequest(exit, timeout);
-    if (exit == KRequestPending) {
-        Log("    stuck in %s after %d s: killed\n", gPhase, kJobTimeoutMicroseconds / 1000000);
+    timer.After(timeout, timeoutMicroseconds);
+    User::WaitForRequest(handle.exit, timeout);
+    if (handle.exit == KRequestPending) {
+        Log("    stuck in %s after %d s: killed\n", *handle.phase, timeoutMicroseconds / 1000000);
         thread.Kill(KErrTimedOut);
-        User::WaitForRequest(exit);
+        User::WaitForRequest(handle.exit);
     } else {
         timer.Cancel();
         User::WaitForRequest(timeout);
@@ -880,11 +943,19 @@ void RunJob(DecodeJob& job)
             TBuf8<32> category8;
             category8.Copy(category.Left(31));
             Log("    panicked %s %d at %s\n", reinterpret_cast<const char*>(category8.PtrZ()),
-                static_cast<int>(thread.ExitReason()), gPhase);
+                static_cast<int>(thread.ExitReason()), *handle.phase);
         }
     }
     timer.Close();
     thread.Close();
+}
+
+void RunJob(DecodeJob& job)
+{
+    gPhase = "starting";
+    JobThreadHandle handle;
+    if (StartJob(JobThread, &job, gPhase, handle))
+        FinishJob(handle, kJobTimeoutMicroseconds);
 }
 
 void DecodeAll(RArray<DecoderEntry>& decoders, Stream* streams, TInt streamCount)
@@ -911,23 +982,17 @@ void DecodeAll(RArray<DecoderEntry>& decoders, Stream* streams, TInt streamCount
                 continue;
             // Planar 4:2:0 moves a quarter less than the default 4:2:2 interleaved output.
             if (strstr(stream.name, "-ipp-")) {
-                DecodeJob planar { decoders[d].uid, &stream, 1, 0, true, "", Variant { true, false, false, false } };
+                DecodeJob planar { decoders[d].uid, &stream, 1, 0, true, "", ParseVariant("420p") };
                 snprintf(planar.label, sizeof planar.label, "%08x-%s-420p", uid, stream.name);
                 RunJob(planar);
             }
             // Which change, if any, lets the decoder get past the first B-frames.
             if (!strcmp(stream.name, "avc-main-640x360.264")) {
-                const struct {
-                    const char* suffix;
-                    Variant variant;
-                } kTries[] = {
-                    { "poll", Variant { false, true, false, false } },
-                    { "postbuffer", Variant { false, false, true, false } },
-                    { "arbitrary", Variant { false, false, false, true } },
-                };
-                for (const auto& attempt : kTries) {
-                    DecodeJob job { decoders[d].uid, &stream, 1, 0, true, "", attempt.variant };
-                    snprintf(job.label, sizeof job.label, "%08x-%s-%s", uid, stream.name, attempt.suffix);
+                const char* const kTries[] = { "poll", "postbuffer", "arbitrary", "notinorder", "clock", "inputs16",
+                    "poll+postbuffer+clock+inputs16" };
+                for (const char* attempt : kTries) {
+                    DecodeJob job { decoders[d].uid, &stream, 1, 0, true, "", ParseVariant(attempt) };
+                    snprintf(job.label, sizeof job.label, "%08x-%s-%s", uid, stream.name, attempt);
                     RunJob(job);
                 }
             }
@@ -949,6 +1014,449 @@ void Concurrency(RArray<DecoderEntry>& decoders, const Stream& stream)
             if (job.working < count)
                 break;
         }
+    }
+}
+
+// Last player step entered, reported when a player job hangs.
+const char* volatile gPlayerPhase = "";
+
+// Writes a bitmap as 24-bit BGR rows and returns its mean blue, green and red.
+void SaveBitmap(RFs& fs, const char* label, const CFbsBitmap& bitmap, TInt mean[3])
+{
+    TSize size = bitmap.SizeInPixels();
+    mean[0] = mean[1] = mean[2] = -1;
+    HBufC8* row = HBufC8::New(size.iWidth * 3);
+    if (!row || !size.iWidth || !size.iHeight) {
+        User::Free(row);
+        return;
+    }
+    char name[128];
+    snprintf(name, sizeof name, "c:\\data\\devvideoprobe\\out\\%s-%dx%d.bgr", label, size.iWidth, size.iHeight);
+    TBuf<128> path;
+    path.Copy(TPtrC8(reinterpret_cast<const TUint8*>(name)));
+    fs.MkDirAll(path);
+    RFile file;
+    bool write = file.Replace(fs, path, EFileWrite) == KErrNone;
+    TInt64 sum[3] = { 0, 0, 0 };
+    TPtr8 line = row->Des();
+    for (TInt y = 0; y < size.iHeight; ++y) {
+        bitmap.GetScanLine(line, TPoint(0, y), size.iWidth, EColor16M);
+        for (TInt i = 0; i + 2 < line.Length(); i += 3) {
+            sum[0] += line[i];
+            sum[1] += line[i + 1];
+            sum[2] += line[i + 2];
+        }
+        if (write)
+            file.Write(line);
+    }
+    if (write)
+        file.Close();
+    User::Free(row);
+    TInt64 pixels = TInt64(size.iWidth) * size.iHeight;
+    for (TInt c = 0; c < 3; ++c)
+        mean[c] = static_cast<TInt>(sum[c] / pixels);
+}
+
+struct PlayerJob {
+    const TText* path;
+    bool utility2;
+    char label[48];
+};
+
+// Plays one clip into a full-screen window, sampling the position, asking
+// for decoded frames with GetFrameL and copying the screen once.
+class CPlayer : public CBase, public MVideoPlayerUtilityObserver {
+public:
+    // CBase's new takes the native user heap; free there, not with the C++ runtime.
+    static void operator delete(TAny* pointer) noexcept { User::Free(pointer); }
+    static void operator delete(TAny* pointer, TLeave) noexcept { User::Free(pointer); }
+
+    CPlayer(const PlayerJob& job, RFs& fs, RWsSession& ws, CWsScreenDevice& screen, RWindow& window)
+        : iJob(job), iFs(fs), iWs(ws), iScreen(screen), iWindow(window)
+    {
+    }
+    ~CPlayer()
+    {
+        CBase::Delete(iTicker);
+        if (iUtility) {
+            gPlayerPhase = "Close";
+            iUtility->Close();
+            if (iUtility2 && iWindowAdded)
+                iUtility2->RemoveDisplayWindow(iWindow);
+            gPlayerPhase = "destroying the player";
+            CBase::Delete(iUtility);
+        }
+    }
+
+    void RunL()
+    {
+        iStart = User::FastCounter();
+        TRect rect(TPoint(0, 0), iScreen.SizeInPixels());
+        gPlayerPhase = "NewL";
+        if (iJob.utility2) {
+            iUtility2 = CVideoPlayerUtility2::NewL(*this, EMdaPriorityNormal, EMdaPriorityPreferenceTimeAndQuality);
+            iUtility = iUtility2;
+        } else
+            iUtility = CVideoPlayerUtility::NewL(*this, EMdaPriorityNormal, EMdaPriorityPreferenceTimeAndQuality, iWs,
+                iScreen, iWindow, rect, rect);
+        gPlayerPhase = "OpenFileL";
+        iUtility->OpenFileL(TPtrC(iJob.path));
+        iTicker = CPeriodic::NewL(CActive::EPriorityStandard);
+        iTicker->Start(250000, 250000, TCallBack(TickCallback, this));
+        gPlayerPhase = "waiting";
+        iWait.Start();
+        Report();
+    }
+
+private:
+    TInt Now() const { return static_cast<TInt>(Milliseconds(iStart, User::FastCounter())); }
+
+    void Stop()
+    {
+        if (iWait.IsStarted())
+            iWait.AsyncStop();
+    }
+
+    void Fail(const char* step, TInt error)
+    {
+        iFailedAt = step;
+        iError = error;
+        Stop();
+    }
+
+    void MvpuoOpenComplete(TInt error) override
+    {
+        iOpenMs = Now();
+        if (error)
+            return Fail("open", error);
+        gPlayerPhase = "Prepare";
+        iUtility->Prepare();
+    }
+
+    void MvpuoPrepareComplete(TInt error) override
+    {
+        iPrepareMs = Now();
+        if (error)
+            return Fail("prepare", error);
+        TRAP_IGNORE(iUtility->VideoFrameSizeL(iSize));
+        TRAP_IGNORE(iRate = iUtility->VideoFrameRateL());
+        TRAP_IGNORE(iBitrate = iUtility->VideoBitRateL());
+        TRAP_IGNORE(iDurationMs = static_cast<TInt>(iUtility->DurationL().Int64() / 1000));
+        iMime.Copy(iUtility->VideoFormatMimeType().Left(iMime.MaxLength()));
+        if (iUtility2) {
+            gPlayerPhase = "AddDisplayWindowL";
+            TRAPD(added, iUtility2->AddDisplayWindowL(iWs, iScreen, iWindow));
+            if (added)
+                return Fail("AddDisplayWindowL", added);
+            iWindowAdded = true;
+        }
+        gPlayerPhase = "Play";
+        iPlayMs = Now();
+        iUtility->Play();
+        gPlayerPhase = "playing";
+    }
+
+    void MvpuoFrameReady(CFbsBitmap& frame, TInt error) override
+    {
+        TInt latency = Now() - iFrameRequestMs;
+        iFrameRequestMs = -1;
+        if (error) {
+            iFrameError = error;
+            return;
+        }
+        if (!iFrames) {
+            iFrameSize = frame.SizeInPixels();
+            iFrameMode = frame.DisplayMode();
+            char label[64];
+            snprintf(label, sizeof label, "%s-frame", iJob.label);
+            SaveBitmap(iFs, label, frame, iFrameMean);
+        }
+        iFrameLatencyMs[iFrames++] = latency;
+        if (iFrames < kFrames)
+            RequestFrame();
+    }
+
+    void RequestFrame()
+    {
+        gPlayerPhase = "GetFrameL";
+        iFrameRequestMs = Now();
+        TRAPD(error, iUtility->GetFrameL(EColor16M));
+        if (error) {
+            iFrameError = error;
+            iFrameRequestMs = -1;
+        }
+        gPlayerPhase = "playing";
+    }
+
+    void MvpuoPlayComplete(TInt error) override
+    {
+        iCompleteMs = Now();
+        iCompleteError = error;
+        Stop();
+    }
+
+    void MvpuoEvent(const TMMFEvent& event) override
+    {
+        if (iEvents < kEvents) {
+            iEventType[iEvents] = event.iEventType.iUid;
+            iEventError[iEvents] = event.iErrorCode;
+            iEventMs[iEvents] = Now();
+        }
+        ++iEvents;
+    }
+
+    static TInt TickCallback(TAny* self) { return static_cast<CPlayer*>(self)->Tick(); }
+    TInt Tick()
+    {
+        TInt now = Now();
+        if (now > kDecodeTimeoutMicroseconds / 1000) {
+            Stop();
+            return 0;
+        }
+        if (!iPlayMs || iCompleteMs)
+            return 1;
+        TInt played = now - iPlayMs;
+        if (iSamples < kSamples) {
+            TTimeIntervalMicroSeconds position(0);
+            TRAPD(error, position = iUtility->PositionL());
+            iSampleMs[iSamples] = played;
+            iSamplePosition[iSamples++] = error ? error : static_cast<TInt>(position.Int64() / 1000);
+        }
+        if (played >= 1000 && !iFrames && iFrameRequestMs < 0 && !iFrameError && !iFrameAsked) {
+            iFrameAsked = true;
+            RequestFrame();
+        }
+        if (played >= 1500 && !iScreenCopied) {
+            iScreenCopied = true;
+            CopyScreen();
+        }
+        return 1;
+    }
+
+    void CopyScreen()
+    {
+        gPlayerPhase = "CopyScreenToBitmap";
+        CFbsBitmap* bitmap = new CFbsBitmap;
+        if (!bitmap)
+            return;
+        iScreenError = bitmap->Create(iScreen.SizeInPixels(), EColor16MU);
+        if (!iScreenError)
+            iScreenError = iScreen.CopyScreenToBitmap(bitmap);
+        if (!iScreenError) {
+            char label[64];
+            snprintf(label, sizeof label, "%s-screen", iJob.label);
+            SaveBitmap(iFs, label, *bitmap, iScreenMean);
+        }
+        CBase::Delete(bitmap);
+        gPlayerPhase = "playing";
+    }
+
+    void Report()
+    {
+        Log("    %s: %s%s error %d, open %d ms, prepare %d ms", iJob.label, iError ? "failed at " : "ok", iFailedAt, iError,
+            iOpenMs, iPrepareMs);
+        if (iPrepareMs && !iError) {
+            TBuf8<41> mime(iMime);
+            Log(", \"%s\" %dx%d %.2f fps %d bit/s, duration %d ms", reinterpret_cast<const char*>(mime.PtrZ()),
+                iSize.iWidth, iSize.iHeight, iRate, iBitrate, iDurationMs);
+        }
+        Log("\n");
+        if (iPlayMs) {
+            if (iCompleteMs)
+                Log("      play complete %d after %d ms of playing\n", iCompleteError, iCompleteMs - iPlayMs);
+            else
+                Log("      no play complete\n");
+            Log("      position (played ms:position ms):");
+            for (TInt i = 0; i < iSamples; ++i)
+                Log(" %d:%d", iSampleMs[i], iSamplePosition[i]);
+            Log("\n");
+            Log("      GetFrameL: %d frames, error %d%s", iFrames, iFrameError,
+                iFrameRequestMs >= 0 ? ", a request never completed" : "");
+            if (iFrames) {
+                Log(", mode %d, %dx%d, mean BGR %d %d %d, latency ms", iFrameMode, iFrameSize.iWidth, iFrameSize.iHeight,
+                    iFrameMean[0], iFrameMean[1], iFrameMean[2]);
+                for (TInt i = 0; i < iFrames; ++i)
+                    Log(" %d", iFrameLatencyMs[i]);
+            }
+            Log("\n");
+            if (iScreenCopied)
+                Log("      screen copy: error %d, mean BGR %d %d %d\n", iScreenError, iScreenMean[0], iScreenMean[1],
+                    iScreenMean[2]);
+        }
+        for (TInt i = 0; i < Min(iEvents, kEvents); ++i)
+            Log("      event 0x%08x error %d at %d ms\n", static_cast<unsigned>(iEventType[i]), iEventError[i], iEventMs[i]);
+    }
+
+    const PlayerJob& iJob;
+    RFs& iFs;
+    RWsSession& iWs;
+    CWsScreenDevice& iScreen;
+    RWindow& iWindow;
+    CVideoPlayerUtility* iUtility { nullptr };
+    CVideoPlayerUtility2* iUtility2 { nullptr };
+    bool iWindowAdded { false };
+    CPeriodic* iTicker { nullptr };
+    CActiveSchedulerWait iWait;
+    TUint32 iStart { 0 };
+    const char* iFailedAt { "" };
+    TInt iError { 0 };
+    TInt iOpenMs { 0 };
+    TInt iPrepareMs { 0 };
+    TInt iPlayMs { 0 };
+    TInt iCompleteMs { 0 };
+    TInt iCompleteError { 0 };
+    TSize iSize;
+    TReal32 iRate { 0 };
+    TInt iBitrate { 0 };
+    TInt iDurationMs { 0 };
+    TBuf8<40> iMime;
+    static const TInt kSamples = 48;
+    TInt iSamples { 0 };
+    TInt iSampleMs[kSamples] {};
+    TInt iSamplePosition[kSamples] {};
+    static const TInt kFrames = 5;
+    TInt iFrames { 0 };
+    bool iFrameAsked { false };
+    TInt iFrameRequestMs { -1 };
+    TInt iFrameError { 0 };
+    TInt iFrameLatencyMs[kFrames] {};
+    TSize iFrameSize;
+    TInt iFrameMode { 0 };
+    TInt iFrameMean[3] { -1, -1, -1 };
+    bool iScreenCopied { false };
+    TInt iScreenError { 0 };
+    TInt iScreenMean[3] { -1, -1, -1 };
+    static const TInt kEvents = 8;
+    TInt iEvents { 0 };
+    TInt32 iEventType[kEvents] {};
+    TInt iEventError[kEvents] {};
+    TInt iEventMs[kEvents] {};
+};
+
+void RunPlayerL(const PlayerJob& job)
+{
+    RFs fs;
+    User::LeaveIfError(fs.Connect());
+    CleanupClosePushL(fs);
+    gPlayerPhase = "RFbsSession::Connect";
+    User::LeaveIfError(RFbsSession::Connect());
+    gPlayerPhase = "RWsSession::Connect";
+    RWsSession ws;
+    User::LeaveIfError(ws.Connect());
+    CleanupClosePushL(ws);
+    CWsScreenDevice* screen = new (ELeave) CWsScreenDevice(ws);
+    CleanupStack::PushL(screen);
+    User::LeaveIfError(screen->Construct());
+    RWindowGroup group(ws);
+    User::LeaveIfError(group.Construct(reinterpret_cast<TUint32>(&group), EFalse));
+    CleanupClosePushL(group);
+    group.SetOrdinalPosition(0);
+    RWindow window(ws);
+    User::LeaveIfError(window.Construct(group, reinterpret_cast<TUint32>(&window)));
+    CleanupClosePushL(window);
+    window.SetExtent(TPoint(0, 0), screen->SizeInPixels());
+    window.SetBackgroundColor(KRgbBlack);
+    window.Activate();
+    window.BeginRedraw();
+    window.EndRedraw();
+    ws.Flush();
+    CPlayer* player = new (ELeave) CPlayer(job, fs, ws, *screen, window);
+    CleanupStack::PushL(player);
+    player->RunL();
+    CleanupStack::PopAndDestroy(player);
+    CleanupStack::PopAndDestroy(&window);
+    CleanupStack::PopAndDestroy(&group);
+    CleanupStack::Pop(screen);
+    CBase::Delete(screen);
+    CleanupStack::PopAndDestroy(&ws);
+    RFbsSession::Disconnect();
+    CleanupStack::PopAndDestroy(&fs);
+    gPlayerPhase = "";
+}
+
+TInt PlayerThread(TAny* argument)
+{
+    CTrapCleanup* cleanup = CTrapCleanup::New();
+    CActiveScheduler* scheduler = new CActiveScheduler;
+    if (!cleanup || !scheduler)
+        return KErrNoMemory;
+    CActiveScheduler::Install(scheduler);
+    const PlayerJob& job = *static_cast<PlayerJob*>(argument);
+    TRAPD(error, RunPlayerL(job));
+    if (error)
+        Log("    %s: left with %d at %s\n", job.label, static_cast<int>(error), gPlayerPhase);
+    CBase::Delete(scheduler);
+    CBase::Delete(cleanup);
+    REComSession::FinalClose();
+    return error;
+}
+
+PlayerJob MakePlayerJob(const TText* path, bool utility2)
+{
+    PlayerJob job { path, utility2, "" };
+    TPtrC name(path);
+    TBuf8<40> file;
+    file.Copy(name.Mid(name.LocateReverse('\\') + 1).Left(39));
+    snprintf(job.label, sizeof job.label, "%s-%s", utility2 ? "player2" : "player",
+        reinterpret_cast<const char*>(file.PtrZ()));
+    return job;
+}
+
+void RunPlayer(const TText* path, bool utility2)
+{
+    PlayerJob job = MakePlayerJob(path, utility2);
+    JobThreadHandle handle;
+    gPlayerPhase = "starting";
+    if (StartJob(PlayerThread, &job, gPlayerPhase, handle))
+        FinishJob(handle, kJobTimeoutMicroseconds);
+}
+
+const TText* const kClip360 = _S("c:\\data\\devvideoprobe\\avc-main-640x360.mp4");
+const TText* const kClip720 = _S("c:\\data\\devvideoprobe\\avc-high-1280x720.mp4");
+const TText* const kClip1080 = _S("c:\\data\\devvideoprobe\\avc-high-1920x1080.mp4");
+
+// The MMF players on clips with B-frames, then a player and an accelerated
+// DevVideo decoder at once, each order.
+void Players(RArray<DecoderEntry>& decoders, const Stream* ipp)
+{
+    Log("\nCVideoPlayerUtility with a window\n");
+    RunPlayer(kClip360, false);
+    RunPlayer(kClip720, false);
+    RunPlayer(kClip1080, false);
+    Log("\nCVideoPlayerUtility2 with a display window\n");
+    RunPlayer(kClip720, true);
+    RunPlayer(kClip1080, true);
+
+    TInt accelerated = -1;
+    for (TInt d = 0; d < decoders.Count() && accelerated < 0; ++d) {
+        if (decoders[d].accelerated && ipp && Claims(decoders[d], ipp->mime))
+            accelerated = d;
+    }
+    if (accelerated < 0)
+        return;
+    unsigned uid = static_cast<unsigned>(decoders[accelerated].uid.iUid);
+
+    Log("\nCVideoPlayerUtility2 playing, then decoder 0x%08x starting 1.5 s later\n", uid);
+    PlayerJob player = MakePlayerJob(kClip1080, true);
+    JobThreadHandle playerThread;
+    gPlayerPhase = "starting";
+    if (StartJob(PlayerThread, &player, gPlayerPhase, playerThread)) {
+        User::After(1500000);
+        DecodeJob decode { decoders[accelerated].uid, ipp, 1, 0, false, "" };
+        snprintf(decode.label, sizeof decode.label, "%08x-%s-beside-player", uid, ipp->name);
+        RunJob(decode);
+        FinishJob(playerThread, kJobTimeoutMicroseconds);
+    }
+
+    Log("\ndecoder 0x%08x decoding, then CVideoPlayerUtility starting 0.5 s later\n", uid);
+    DecodeJob decode { decoders[accelerated].uid, ipp, 1, 0, false, "" };
+    snprintf(decode.label, sizeof decode.label, "%08x-%s-before-player", uid, ipp->name);
+    JobThreadHandle decodeThread;
+    gPhase = "starting";
+    if (StartJob(JobThread, &decode, gPhase, decodeThread)) {
+        User::After(500000);
+        RunPlayer(kClip720, false);
+        FinishJob(decodeThread, kJobTimeoutMicroseconds);
     }
 }
 
@@ -1009,14 +1517,16 @@ void RunL()
     }
 
     DecodeAll(decoders, streams, loaded);
-    for (TInt i = 0; i < loaded && !PastDeadline(); ++i) {
-        if (!strcmp(streams[i].name, "avc-main-ipp-640x360.264")) {
-            Concurrency(decoders, streams[i]);
-            break;
-        }
+    const Stream* ipp = nullptr;
+    for (TInt i = 0; i < loaded; ++i) {
+        if (!strcmp(streams[i].name, "avc-main-ipp-640x360.264"))
+            ipp = &streams[i];
     }
+    if (ipp && !PastDeadline())
+        Concurrency(decoders, *ipp);
     if (PastDeadline())
-        Log("\nstopped at the %d s limit\n", kRunSeconds);
+        Log("\nDevVideo decodes stopped at the %d s limit\n", kRunSeconds);
+    Players(decoders, ipp);
 
     for (TInt i = 0; i < loaded; ++i)
         Release(streams[i]);
