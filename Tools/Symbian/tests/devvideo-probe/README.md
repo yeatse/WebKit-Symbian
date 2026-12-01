@@ -14,7 +14,8 @@ Tools/Symbian/tests/devvideo-probe/build.sh
 The build needs host FFmpeg with libx264 for the test streams, which the SIS
 installs to `C:\Data\devvideoprobe`. Install `devvideoprobe.sis` and run
 `devvideoprobe` in fshell. It shows no window and exits within about four
-minutes. Each decode runs in a thread of its own and stops after 20 s; a
+minutes. Each decode runs in a thread of its own and stops after 20 s, or
+once the decoder has neither taken input nor returned a picture for 3 s; a
 thread still blocked in a DevVideo call after 30 s is killed and reported as
 `stuck in <step>`. The results are in
 `C:\Data\devvideoprobe.txt`:
@@ -24,15 +25,18 @@ thread still blocked in a DevVideo call after 30 s is killed and reported as
   standard information (where profile and level limits may show), then every
   post-processor with its formats and operations;
 - for each stream (H.264 baseline 320x180, main 640x360, high 1280x720 and
-  1920x1080, MPEG-4 Visual 640x360, H.263 352x288; 3 s each, access unit
-  delimiters in the H.264 streams) and each decoder that claims its format:
+  1920x1080, the main and high ones both with two B-frames and as `ipp`
+  without B-frames; MPEG-4 Visual 640x360, H.263 352x288; 3 s each, access
+  unit delimiters in the H.264 streams, whose decoding and presentation
+  timestamps come from `<stream>.ts`) and each decoder that claims its format:
   the output formats offered, the buffer options, and a decode into the first
   YUV or RGB memory format, one coded picture per input buffer, as fast as
-  the decoder takes them: the pictures returned, the decoding rate, the first
-  picture's format, size and mean luma, and the DevVideo picture counters;
+  the decoder takes them: the pictures returned, when the last one came and
+  the rate up to it, the first picture's format, size and mean luma, the
+  first output timestamps, and the DevVideo picture counters;
   streams larger than a decoder's maximum picture size are skipped;
-- 1 to 4 accelerated H.264 decoders decoding the 640x360 stream together,
-  until one fails.
+- 1 to 4 accelerated H.264 decoders decoding the first second of the
+  640x360 `ipp` stream together, until one fails.
 
 The middle picture of each decode is written to
 `C:\Data\devvideoprobe\out\<decoder>-<stream>-<width>x<height>.yuv` (or

@@ -101,6 +101,9 @@ struct Stream {
     RArray<TInt> starts;
     TInt maxUnit { 0 };
     TSize picture;
+    // Decoding and presentation timestamps per unit, in microseconds, from <stream>.ts.
+    RArray<TInt64> dts;
+    RArray<TInt64> pts;
 
     TInt Units() const { return starts.Count(); }
     TPtrC8 Unit(TInt i) const
@@ -146,6 +149,41 @@ void Split(Stream& stream)
         stream.maxUnit = Max(stream.maxUnit, stream.Unit(u).Length());
 }
 
+// One "dts pts" line per unit; dropped unless it covers every unit.
+void LoadTimestamps(RFs& fs, const TDesC& path, Stream& stream)
+{
+    TFileName name(path);
+    name.Append(_L(".ts"));
+    RFile file;
+    if (file.Open(fs, name, EFileRead | EFileShareReadersOnly) != KErrNone)
+        return;
+    TInt size = 0;
+    file.Size(size);
+    HBufC8* text = HBufC8::New(size);
+    if (text) {
+        TPtr8 buffer = text->Des();
+        if (file.Read(buffer, size) == KErrNone) {
+            TLex8 lex(buffer);
+            TInt64 dts, pts;
+            while (lex.Val(dts) == KErrNone) {
+                lex.SkipSpace();
+                if (lex.Val(pts) != KErrNone)
+                    break;
+                lex.SkipSpace();
+                stream.dts.Append(dts);
+                stream.pts.Append(pts);
+            }
+        }
+        User::Free(text);
+    }
+    file.Close();
+    if (stream.pts.Count() != stream.Units()) {
+        Log("%s: %d timestamps for %d units, ignored\n", stream.name, stream.pts.Count(), stream.Units());
+        stream.dts.Reset();
+        stream.pts.Reset();
+    }
+}
+
 bool Load(RFs& fs, const TDesC& path, const char* mime, Stream& stream)
 {
     RFile file;
@@ -168,6 +206,7 @@ bool Load(RFs& fs, const TDesC& path, const char* mime, Stream& stream)
     snprintf(stream.name, sizeof stream.name, "%s", reinterpret_cast<const char*>(name.PtrZ()));
     snprintf(stream.mime, sizeof stream.mime, "%s", mime);
     Split(stream);
+    LoadTimestamps(fs, path, stream);
     return stream.Units() > 0;
 }
 
@@ -175,6 +214,8 @@ void Release(Stream& stream)
 {
     User::Free(stream.data);
     stream.starts.Close();
+    stream.dts.Close();
+    stream.pts.Close();
 }
 
 void SavePicture(RFs& fs, const char* label, const TPictureData& data)
@@ -300,9 +341,17 @@ public:
         Log("    %s: %s, error %d (%s), init %.1f ms, %d/%d units written, %d pictures", iLabel,
             iState == State::Ended ? "ended" : iState == State::Failed ? "failed" : "unfinished", iError, iFailedAt,
             iInitMilliseconds, iWritten, iUnitLimit, iPictures);
-        if (iPictures && iDecodeMilliseconds > 0)
-            Log(", %.1f ms decoding, %.1f fps", iDecodeMilliseconds, iPictures * 1000.0 / iDecodeMilliseconds);
+        if (iPictures) {
+            double milliseconds = Milliseconds(iDecodeStart, iLastPicture);
+            Log(", last after %.1f ms, %.1f fps", milliseconds, milliseconds > 0 ? iPictures * 1000.0 / milliseconds : 0.0);
+        }
         Log("\n");
+        if (iVerbose && iPictures) {
+            Log("      output timestamps (ms):");
+            for (TInt i = 0; i < Min(iPictures, kLoggedTimestamps); ++i)
+                Log(" %d", iTimestamps[i]);
+            Log("\n");
+        }
         if (iPictures)
             Log("      first picture: format 0x%08x, %dx%d, %d bytes, luma mean %d, timestamp %d ms\n",
                 static_cast<unsigned>(iFirstFormat), iFirstSize.iWidth, iFirstSize.iHeight, iFirstBytes, iFirstLumaMean, iFirstTimestamp);
@@ -315,9 +364,13 @@ public:
         }
     }
 
+    // A decoder that neither takes input nor returns pictures for this long is given up on.
+    bool Idle(TUint32 now) const { return iState == State::Decoding && Milliseconds(iLastActivity, now) > 3000; }
+
     State iState { State::Created };
     TInt iError { KErrNone };
     TInt iPictures { 0 };
+    TUint32 iLastActivity { 0 };
 
 private:
     bool Fail(const char* step)
@@ -334,7 +387,6 @@ private:
         if (Finished())
             return;
         iState = state;
-        iDecodeMilliseconds = Milliseconds(iDecodeStart, User::FastCounter());
         iOwner.SessionDone(*this);
     }
 
@@ -359,9 +411,10 @@ private:
                 return 0;
             buffer->iData.Copy(unit);
             TInt64 timestamp = TInt64(iWritten) * 1000000 / 15;
+            bool known = iStream.pts.Count();
             buffer->iOptions = TVideoInputBuffer::EDecodingTimestamp | TVideoInputBuffer::EPresentationTimestamp;
-            buffer->iDecodingTimestamp = timestamp;
-            buffer->iPresentationTimestamp = timestamp;
+            buffer->iDecodingTimestamp = known ? iStream.dts[iWritten] : timestamp;
+            buffer->iPresentationTimestamp = known ? iStream.pts[iWritten] : timestamp;
             gPhase = "WriteCodedDataL";
             TRAP(error, iDevVideo->WriteCodedDataL(buffer));
             if (error) {
@@ -371,6 +424,7 @@ private:
                 return 0;
             }
             ++iWritten;
+            iLastActivity = User::FastCounter();
         }
         if (iState == State::Decoding && iWritten == iUnitLimit && !iInputEnded) {
             iInputEnded = true;
@@ -415,6 +469,9 @@ private:
                     iFirstLumaMean = luma ? static_cast<TInt>(sum / luma) : -1;
                 }
             }
+            if (iPictures < kLoggedTimestamps)
+                iTimestamps[iPictures] = static_cast<TInt>(picture->iTimestamp.Int64() / 1000);
+            iLastPicture = iLastActivity = User::FastCounter();
             if (iVerbose && iPictures == iUnitLimit / 2)
                 SavePicture(iFs, iLabel, data);
             ++iPictures;
@@ -439,7 +496,7 @@ private:
             return;
         }
         iState = State::Decoding;
-        iDecodeStart = User::FastCounter();
+        iDecodeStart = iLastActivity = User::FastCounter();
         iFeeder = CIdle::New(CActive::EPriorityStandard);
         if (!iFeeder) {
             iError = KErrNoMemory;
@@ -471,36 +528,14 @@ private:
     TUint32 iStart { 0 };
     TUint32 iDecodeStart { 0 };
     double iInitMilliseconds { 0 };
-    double iDecodeMilliseconds { 0 };
+    TUint32 iLastPicture { 0 };
+    static const TInt kLoggedTimestamps = 12;
+    TInt iTimestamps[kLoggedTimestamps] {};
     TUint32 iFirstFormat { 0 };
     TSize iFirstSize;
     TInt iFirstBytes { 0 };
     TInt iFirstLumaMean { -1 };
     TInt iFirstTimestamp { 0 };
-};
-
-class CTimeout : public CTimer {
-public:
-    // CBase's new takes the native user heap; free there, not with the C++ runtime.
-    static void operator delete(TAny* pointer) noexcept { User::Free(pointer); }
-    static void operator delete(TAny* pointer, TLeave) noexcept { User::Free(pointer); }
-    static CTimeout* NewL(CActiveSchedulerWait& wait)
-    {
-        CTimeout* self = new (ELeave) CTimeout(wait);
-        CleanupStack::PushL(self);
-        self->ConstructL();
-        CleanupStack::Pop(self);
-        return self;
-    }
-
-private:
-    CTimeout(CActiveSchedulerWait& wait) : CTimer(EPriorityStandard), iWait(wait) { CActiveScheduler::Add(this); }
-    void RunL() override
-    {
-        if (iWait.IsStarted())
-            iWait.AsyncStop();
-    }
-    CActiveSchedulerWait& iWait;
 };
 
 // Runs sessions together until all finish or the timeout passes.
@@ -521,13 +556,29 @@ public:
         }
         if (AllFinished())
             return;
-        CTimeout* timeout = CTimeout::NewL(iWait);
-        timeout->After(kDecodeTimeoutMicroseconds);
+        iStarted = User::FastCounter();
+        CPeriodic* check = CPeriodic::NewL(CActive::EPriorityStandard);
+        check->Start(500000, 500000, TCallBack(CheckCallback, this));
         iWait.Start();
-        CBase::Delete(timeout);
+        CBase::Delete(check);
     }
 
 private:
+    static TInt CheckCallback(TAny* self) { return static_cast<CRunner*>(self)->Check(); }
+    TInt Check()
+    {
+        TUint32 now = User::FastCounter();
+        bool idle = true;
+        for (TInt i = 0; i < iSessions->Count(); ++i) {
+            const CDecodeSession& session = *(*iSessions)[i];
+            if (!session.Finished() && !session.Idle(now))
+                idle = false;
+        }
+        if ((idle || Milliseconds(iStarted, now) * 1000 > kDecodeTimeoutMicroseconds) && iWait.IsStarted())
+            iWait.AsyncStop();
+        return 1;
+    }
+
     bool AllFinished() const
     {
         for (TInt i = 0; i < iSessions->Count(); ++i) {
@@ -544,6 +595,7 @@ private:
 
     RPointerArray<CDecodeSession>* iSessions { nullptr };
     CActiveSchedulerWait iWait;
+    TUint32 iStarted { 0 };
 };
 
 struct DecoderEntry {
@@ -672,8 +724,11 @@ struct Fixture {
 const Fixture kFixtures[] = {
     { _S("c:\\data\\devvideoprobe\\avc-baseline-320x180.264"), "video/H264", TSize(320, 180) },
     { _S("c:\\data\\devvideoprobe\\avc-main-640x360.264"), "video/H264", TSize(640, 360) },
+    { _S("c:\\data\\devvideoprobe\\avc-main-ipp-640x360.264"), "video/H264", TSize(640, 360) },
     { _S("c:\\data\\devvideoprobe\\avc-high-1280x720.264"), "video/H264", TSize(1280, 720) },
+    { _S("c:\\data\\devvideoprobe\\avc-high-ipp-1280x720.264"), "video/H264", TSize(1280, 720) },
     { _S("c:\\data\\devvideoprobe\\avc-high-1920x1080.264"), "video/H264", TSize(1920, 1080) },
+    { _S("c:\\data\\devvideoprobe\\avc-high-ipp-1920x1080.264"), "video/H264", TSize(1920, 1080) },
     { _S("c:\\data\\devvideoprobe\\mpeg4-simple-640x360.m4v"), "video/mp4v-es", TSize(640, 360) },
     { _S("c:\\data\\devvideoprobe\\h263-352x288.263"), "video/H263-2000", TSize(352, 288) },
 };
@@ -876,7 +931,7 @@ void RunL()
 
     DecodeAll(decoders, streams, loaded);
     for (TInt i = 0; i < loaded && !PastDeadline(); ++i) {
-        if (strstr(streams[i].name, "640x360") && strstr(streams[i].mime, "264")) {
+        if (!strcmp(streams[i].name, "avc-main-ipp-640x360.264")) {
             Concurrency(decoders, streams[i]);
             break;
         }
