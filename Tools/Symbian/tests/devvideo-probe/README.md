@@ -37,8 +37,10 @@ thread still blocked in a DevVideo call after 30 s is killed and reported as
   first output timestamps, and the DevVideo picture counters;
   streams larger than a decoder's maximum picture size are skipped;
   accelerated decoders also decode each `ipp` stream into planar YUV 4:2:0
-  (`-420p`) and the main 640x360 B-frame stream without timestamps
-  (`-untimed`);
+  (`-420p`), and the main 640x360 B-frame stream three more times: asking
+  for pictures every 20 ms as well (`-poll`), with room for 16 pictures
+  after the decoder (`-postbuffer`), and as arbitrary stream sections
+  (`-arbitrary`); the rate leaves out writing the saved picture;
 - 1 to 4 accelerated H.264 decoders decoding the first second of the
   640x360 `ipp` stream together, until one fails.
 

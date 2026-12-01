@@ -95,7 +95,12 @@ bool SameButAspect(const RArray<TUncompressedVideoFormat>& formats, TInt index)
 // How a decode deviates from the default: the first memory format, with timestamps.
 struct Variant {
     bool planar { false };
-    bool timestamps { true };
+    // Asks for pictures every 20 ms besides on MdvpoNewPictures.
+    bool poll { false };
+    // Room for 16 decoded pictures after the decoder, for reordering.
+    bool postDecodeBuffer { false };
+    // Declares the input as arbitrary stream sections instead of coded pictures.
+    bool arbitrary { false };
 };
 
 // One elementary stream split into the units DevVideo takes as coded pictures.
@@ -267,6 +272,7 @@ public:
     }
     ~CDecodeSession()
     {
+        CBase::Delete(iPoller);
         CBase::Delete(iFeeder);
         CBase::Delete(iDevVideo);
     }
@@ -283,7 +289,8 @@ public:
             return;
         CCompressedVideoFormat* format = CCompressedVideoFormat::NewL(TPtrC8(reinterpret_cast<const TUint8*>(iStream.mime)));
         gPhase = "SetInputFormatL";
-        TRAP(iError, iDevVideo->SetInputFormatL(iHwDevice, *format, EDuCodedPicture, EDuElementaryStream, ETrue));
+        TVideoDataUnitType unit = iVariant.arbitrary ? EDuArbitraryStreamSection : EDuCodedPicture;
+        TRAP(iError, iDevVideo->SetInputFormatL(iHwDevice, *format, unit, EDuElementaryStream, ETrue));
         CBase::Delete(format);
         if (Fail("SetInputFormatL"))
             return;
@@ -315,7 +322,7 @@ public:
             return;
         }
         if (iVerbose)
-            Log("    using output format %d%s\n", chosen, iVariant.timestamps ? "" : ", no timestamps");
+            Log("    using output format %d\n", chosen);
         gPhase = "SetOutputFormatL";
         TRAP(iError, iDevVideo->SetOutputFormatL(iHwDevice, formats[chosen]));
         formats.Close();
@@ -333,11 +340,16 @@ public:
             Log("    buffer options: pre-decode %u, max post-decode %u, max input %u, min input buffers %u\n",
                 static_cast<unsigned>(options.iPreDecodeBufferSize), static_cast<unsigned>(options.iMaxPostDecodeBufferSize),
                 static_cast<unsigned>(options.iMaxInputBufferSize), static_cast<unsigned>(options.iMinNumInputBuffers));
-        if (options.iMaxInputBufferSize < static_cast<TUint>(iStream.maxUnit)) {
-            options.iMaxInputBufferSize = iStream.maxUnit;
+        if (options.iMaxInputBufferSize < static_cast<TUint>(iStream.maxUnit) || iVariant.postDecodeBuffer) {
+            if (options.iMaxInputBufferSize < static_cast<TUint>(iStream.maxUnit))
+                options.iMaxInputBufferSize = iStream.maxUnit;
+            if (iVariant.postDecodeBuffer)
+                options.iMaxPostDecodeBufferSize = 16 * 2 * iStream.picture.iWidth * iStream.picture.iHeight;
             TRAP(iError, iDevVideo->SetBufferOptionsL(options));
             if (iVerbose)
-                Log("    SetBufferOptionsL(max input %d) %d\n", iStream.maxUnit, iError);
+                Log("    SetBufferOptionsL(max input %u, max post-decode %u) %d\n",
+                    static_cast<unsigned>(options.iMaxInputBufferSize),
+                    static_cast<unsigned>(options.iMaxPostDecodeBufferSize), iError);
             iError = KErrNone;
         }
         iState = State::Initializing;
@@ -358,6 +370,8 @@ public:
             Log(", last after %.1f ms, %.1f fps", milliseconds, milliseconds > 0 ? iPictures * 1000.0 / milliseconds : 0.0);
         }
         Log("\n");
+        if (iLosses || iVariant.poll)
+            Log("      %d picture or slice losses reported, %d pictures found by polling\n", iLosses, iPolled);
         if (iVerbose && iPictures) {
             Log("      output timestamps (ms):");
             for (TInt i = 0; i < Min(iPictures, kLoggedTimestamps); ++i)
@@ -424,8 +438,7 @@ private:
             buffer->iData.Copy(unit);
             TInt64 timestamp = TInt64(iWritten) * 1000000 / 15;
             bool known = iStream.pts.Count();
-            buffer->iOptions = iVariant.timestamps
-                ? TVideoInputBuffer::EDecodingTimestamp | TVideoInputBuffer::EPresentationTimestamp : 0;
+            buffer->iOptions = TVideoInputBuffer::EDecodingTimestamp | TVideoInputBuffer::EPresentationTimestamp;
             buffer->iDecodingTimestamp = known ? iStream.dts[iWritten] : timestamp;
             buffer->iPresentationTimestamp = known ? iStream.pts[iWritten] : timestamp;
             gPhase = "WriteCodedDataL";
@@ -485,8 +498,14 @@ private:
             if (iPictures < kLoggedTimestamps)
                 iTimestamps[iPictures] = static_cast<TInt>(picture->iTimestamp.Int64() / 1000);
             iLastPicture = iLastActivity = User::FastCounter();
-            if (iVerbose && iPictures == iUnitLimit / 2)
+            if (iPolling)
+                ++iPolled;
+            if (iVerbose && iPictures == iUnitLimit / 2) {
+                TUint32 before = User::FastCounter();
                 SavePicture(iFs, iLabel, data);
+                // The rate leaves out the file write.
+                iDecodeStart += User::FastCounter() - before;
+            }
             ++iPictures;
             iDevVideo->ReturnPicture(picture);
         }
@@ -520,6 +539,22 @@ private:
         gPhase = "Start";
         iDevVideo->Start();
         iFeeder->Start(TCallBack(FeedCallback, this));
+        if (iVariant.poll) {
+            iPoller = CPeriodic::New(CActive::EPriorityStandard);
+            if (iPoller)
+                iPoller->Start(20000, 20000, TCallBack(PollCallback, this));
+        }
+    }
+
+    static TInt PollCallback(TAny* self)
+    {
+        CDecodeSession* session = static_cast<CDecodeSession*>(self);
+        if (session->iState == State::Decoding) {
+            session->iPolling = true;
+            session->MdvpoNewPictures();
+            session->iPolling = false;
+        }
+        return 1;
     }
 
     void MdvpoStreamEnd() override { Finish(State::Ended); }
@@ -539,6 +574,9 @@ private:
     CIdle* iFeeder { nullptr };
     TInt iWritten { 0 };
     TInt iLosses { 0 };
+    CPeriodic* iPoller { nullptr };
+    bool iPolling { false };
+    TInt iPolled { 0 };
     TUint32 iStart { 0 };
     TUint32 iDecodeStart { 0 };
     double iInitMilliseconds { 0 };
@@ -873,14 +911,25 @@ void DecodeAll(RArray<DecoderEntry>& decoders, Stream* streams, TInt streamCount
                 continue;
             // Planar 4:2:0 moves a quarter less than the default 4:2:2 interleaved output.
             if (strstr(stream.name, "-ipp-")) {
-                DecodeJob planar { decoders[d].uid, &stream, 1, 0, true, "", Variant { true, true } };
+                DecodeJob planar { decoders[d].uid, &stream, 1, 0, true, "", Variant { true, false, false, false } };
                 snprintf(planar.label, sizeof planar.label, "%08x-%s-420p", uid, stream.name);
                 RunJob(planar);
             }
+            // Which change, if any, lets the decoder get past the first B-frames.
             if (!strcmp(stream.name, "avc-main-640x360.264")) {
-                DecodeJob untimed { decoders[d].uid, &stream, 1, 0, true, "", Variant { false, false } };
-                snprintf(untimed.label, sizeof untimed.label, "%08x-%s-untimed", uid, stream.name);
-                RunJob(untimed);
+                const struct {
+                    const char* suffix;
+                    Variant variant;
+                } kTries[] = {
+                    { "poll", Variant { false, true, false, false } },
+                    { "postbuffer", Variant { false, false, true, false } },
+                    { "arbitrary", Variant { false, false, false, true } },
+                };
+                for (const auto& attempt : kTries) {
+                    DecodeJob job { decoders[d].uid, &stream, 1, 0, true, "", attempt.variant };
+                    snprintf(job.label, sizeof job.label, "%08x-%s-%s", uid, stream.name, attempt.suffix);
+                    RunJob(job);
+                }
             }
         }
     }
