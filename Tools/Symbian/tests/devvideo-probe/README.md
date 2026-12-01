@@ -26,7 +26,8 @@ thread still blocked in a DevVideo call after 30 s is killed and reported as
   post-processor with its formats and operations;
 - for each stream (H.264 baseline 320x180, main 640x360, high 1280x720 and
   1920x1080, the main and high ones both with two B-frames and as `ipp`
-  without B-frames; MPEG-4 Visual 640x360, H.263 352x288; 3 s each, access
+  without B-frames, plus main 640x360 with one B-frame (`b1`) and with two
+  B-frames that are never references (`flat`); MPEG-4 Visual 640x360, H.263 352x288; 3 s each, access
   unit delimiters in the H.264 streams, whose decoding and presentation
   timestamps come from `<stream>.ts`) and each decoder that claims its format:
   the output formats offered, the buffer options, and a decode into the first
@@ -35,6 +36,9 @@ thread still blocked in a DevVideo call after 30 s is killed and reported as
   the rate up to it, the first picture's format, size and mean luma, the
   first output timestamps, and the DevVideo picture counters;
   streams larger than a decoder's maximum picture size are skipped;
+  accelerated decoders also decode each `ipp` stream into planar YUV 4:2:0
+  (`-420p`) and the main 640x360 B-frame stream without timestamps
+  (`-untimed`);
 - 1 to 4 accelerated H.264 decoders decoding the first second of the
   640x360 `ipp` stream together, until one fails.
 

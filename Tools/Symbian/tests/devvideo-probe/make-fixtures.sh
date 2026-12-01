@@ -12,10 +12,10 @@ encode() {
 # <name>.ts holds each unit's decoding and presentation timestamps in
 # microseconds from the first, from an MP4 mux of the same encode.
 avc() {
-    local name=$1 size=$2 rate=$3 profile=$4 level=$5 bitrate=$6 bframes=$7
+    local name=$1 size=$2 rate=$3 profile=$4 level=$5 bitrate=$6 bframes=$7 x264=${8:-}
     local mp4="$out/$name.mp4"
     encode "$name.mp4" "$size" "$rate" -c:v libx264 -profile:v "$profile" -level:v "$level" \
-        -b:v "$bitrate" -g "$rate" -bf "$bframes" -x264-params aud=1
+        -b:v "$bitrate" -g "$rate" -bf "$bframes" -x264-params "aud=1$x264"
     ffmpeg -hide_banner -loglevel error -nostdin -y -i "$mp4" -c:v copy -bsf:v h264_mp4toannexb -f h264 "$out/$name"
     ffprobe -v error -select_streams v -show_entries packet=dts_time,pts_time -of csv=p=0 "$mp4" |
         awk -F, 'NR == 1 { base = $2 } { printf "%d %d\n", ($2 - base) * 1000000 + 0.5, ($1 - base) * 1000000 + 0.5 }' \
@@ -25,6 +25,8 @@ avc() {
 avc avc-baseline-320x180.264 320x180 15 baseline 3.0 384k 0
 avc avc-main-640x360.264 640x360 30 main 3.1 1200k 2
 avc avc-main-ipp-640x360.264 640x360 30 main 3.1 1200k 0
+avc avc-main-b1-640x360.264 640x360 30 main 3.1 1200k 1
+avc avc-main-flat-640x360.264 640x360 30 main 3.1 1200k 2 :b-pyramid=none
 avc avc-high-1280x720.264 1280x720 30 high 3.1 2500k 2
 avc avc-high-ipp-1280x720.264 1280x720 30 high 3.1 2500k 0
 avc avc-high-1920x1080.264 1920x1080 30 high 4.0 5000k 2

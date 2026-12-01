@@ -92,6 +92,12 @@ bool SameButAspect(const RArray<TUncompressedVideoFormat>& formats, TInt index)
     return false;
 }
 
+// How a decode deviates from the default: the first memory format, with timestamps.
+struct Variant {
+    bool planar { false };
+    bool timestamps { true };
+};
+
 // One elementary stream split into the units DevVideo takes as coded pictures.
 struct Stream {
     char name[40];
@@ -252,8 +258,9 @@ public:
     static void operator delete(TAny* pointer, TLeave) noexcept { User::Free(pointer); }
     enum class State { Created, Initializing, Decoding, Ended, Failed };
 
-    CDecodeSession(MSessionOwner& owner, RFs& fs, TUid decoder, const Stream& stream, TInt unitLimit, const char* label)
-        : iOwner(owner), iFs(fs), iDecoder(decoder), iStream(stream)
+    CDecodeSession(MSessionOwner& owner, RFs& fs, TUid decoder, const Stream& stream, TInt unitLimit, const char* label,
+        Variant variant)
+        : iOwner(owner), iFs(fs), iDecoder(decoder), iStream(stream), iVariant(variant)
         , iUnitLimit(unitLimit > 0 ? Min(unitLimit, stream.Units()) : stream.Units())
     {
         snprintf(iLabel, sizeof iLabel, "%s", label);
@@ -295,15 +302,20 @@ public:
                 LogFormat(formats[i]);
                 Log(aspects > 1 ? " (%d aspect ratios)\n" : "\n", aspects);
             }
-            if (chosen < 0 && (formats[i].iDataFormat == EYuvRawData || formats[i].iDataFormat == ERgbRawData))
+            bool memory = formats[i].iDataFormat == EYuvRawData || formats[i].iDataFormat == ERgbRawData;
+            if (iVariant.planar)
+                memory = formats[i].iDataFormat == EYuvRawData && formats[i].iYuvFormat.iDataLayout == EYuvDataPlanar;
+            if (chosen < 0 && memory)
                 chosen = i;
         }
         if (chosen < 0) {
             formats.Close();
             iError = KErrNotSupported;
-            Fail("no memory output format");
+            Fail(iVariant.planar ? "no planar output format" : "no memory output format");
             return;
         }
+        if (iVerbose)
+            Log("    using output format %d%s\n", chosen, iVariant.timestamps ? "" : ", no timestamps");
         gPhase = "SetOutputFormatL";
         TRAP(iError, iDevVideo->SetOutputFormatL(iHwDevice, formats[chosen]));
         formats.Close();
@@ -412,7 +424,8 @@ private:
             buffer->iData.Copy(unit);
             TInt64 timestamp = TInt64(iWritten) * 1000000 / 15;
             bool known = iStream.pts.Count();
-            buffer->iOptions = TVideoInputBuffer::EDecodingTimestamp | TVideoInputBuffer::EPresentationTimestamp;
+            buffer->iOptions = iVariant.timestamps
+                ? TVideoInputBuffer::EDecodingTimestamp | TVideoInputBuffer::EPresentationTimestamp : 0;
             buffer->iDecodingTimestamp = known ? iStream.dts[iWritten] : timestamp;
             buffer->iPresentationTimestamp = known ? iStream.pts[iWritten] : timestamp;
             gPhase = "WriteCodedDataL";
@@ -517,6 +530,7 @@ private:
     const Stream& iStream;
     TInt iUnitLimit;
     char iLabel[64];
+    Variant iVariant;
     const char* iFailedAt { "" };
     bool iVerbose { false };
     bool iInputEnded { false };
@@ -725,6 +739,8 @@ const Fixture kFixtures[] = {
     { _S("c:\\data\\devvideoprobe\\avc-baseline-320x180.264"), "video/H264", TSize(320, 180) },
     { _S("c:\\data\\devvideoprobe\\avc-main-640x360.264"), "video/H264", TSize(640, 360) },
     { _S("c:\\data\\devvideoprobe\\avc-main-ipp-640x360.264"), "video/H264", TSize(640, 360) },
+    { _S("c:\\data\\devvideoprobe\\avc-main-b1-640x360.264"), "video/H264", TSize(640, 360) },
+    { _S("c:\\data\\devvideoprobe\\avc-main-flat-640x360.264"), "video/H264", TSize(640, 360) },
     { _S("c:\\data\\devvideoprobe\\avc-high-1280x720.264"), "video/H264", TSize(1280, 720) },
     { _S("c:\\data\\devvideoprobe\\avc-high-ipp-1280x720.264"), "video/H264", TSize(1280, 720) },
     { _S("c:\\data\\devvideoprobe\\avc-high-1920x1080.264"), "video/H264", TSize(1920, 1080) },
@@ -742,6 +758,7 @@ struct DecodeJob {
     TInt unitLimit;
     bool verbose;
     char label[64];
+    Variant variant;
     TInt working { 0 };
 };
 
@@ -759,7 +776,7 @@ void RunJobL(DecodeJob& job)
             snprintf(label, sizeof label, "instance %d", static_cast<int>(i + 1));
         else
             snprintf(label, sizeof label, "%s", job.label);
-        sessions.Append(new (ELeave) CDecodeSession(*runner, fs, job.decoder, *job.stream, job.unitLimit, label));
+        sessions.Append(new (ELeave) CDecodeSession(*runner, fs, job.decoder, *job.stream, job.unitLimit, label, job.variant));
     }
     runner->RunL(sessions, job.verbose);
     gPhase = "report";
@@ -852,6 +869,19 @@ void DecodeAll(RArray<DecoderEntry>& decoders, Stream* streams, TInt streamCount
             DecodeJob job { decoders[d].uid, &stream, 1, 0, true, "" };
             snprintf(job.label, sizeof job.label, "%08x-%s", uid, stream.name);
             RunJob(job);
+            if (!decoders[d].accelerated)
+                continue;
+            // Planar 4:2:0 moves a quarter less than the default 4:2:2 interleaved output.
+            if (strstr(stream.name, "-ipp-")) {
+                DecodeJob planar { decoders[d].uid, &stream, 1, 0, true, "", Variant { true, true } };
+                snprintf(planar.label, sizeof planar.label, "%08x-%s-420p", uid, stream.name);
+                RunJob(planar);
+            }
+            if (!strcmp(stream.name, "avc-main-640x360.264")) {
+                DecodeJob untimed { decoders[d].uid, &stream, 1, 0, true, "", Variant { false, false } };
+                snprintf(untimed.label, sizeof untimed.label, "%08x-%s-untimed", uid, stream.name);
+                RunJob(untimed);
+            }
         }
     }
 }
