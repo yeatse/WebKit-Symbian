@@ -1,0 +1,50 @@
+# DevVideo decoders
+
+Answers what a MediaSource or WebCodecs backend could get from the phone's
+video decoders through DevVideoPlay, below the MMF controllers that
+`CVideoPlayerUtility2` uses: which decoders exist and which are accelerated,
+what output they offer, whether decoded pictures can be read from memory, how
+fast, and how many accelerated decoders run at once.
+
+```sh
+export SYMBIAN_SDK_PREFIX=/path/to/sdk
+Tools/Symbian/tests/devvideo-probe/build.sh
+```
+
+The build needs host FFmpeg with libx264 for the test streams, which the SIS
+installs to `C:\Data\devvideoprobe`. Install `devvideoprobe.sis` and run
+`devvideoprobe` in fshell. It shows no window and exits within about four
+minutes. Each decode runs in a thread of its own and stops after 20 s; a
+thread still blocked in a DevVideo call after 30 s is killed and reported as
+`stuck in <step>`. The results are in
+`C:\Data\devvideoprobe.txt`:
+
+- every decoder with its identifier, manufacturer, accelerated and direct
+  display flags, maximum picture size, bitrate and rates, formats, and coding
+  standard information (where profile and level limits may show), then every
+  post-processor with its formats and operations;
+- for each stream (H.264 baseline 320x180, main 640x360, high 1280x720 and
+  1920x1080, MPEG-4 Visual 640x360, H.263 352x288; 3 s each, access unit
+  delimiters in the H.264 streams) and each decoder that claims its format:
+  the output formats offered, the buffer options, and a decode into the first
+  YUV or RGB memory format, one coded picture per input buffer, as fast as
+  the decoder takes them: the pictures returned, the decoding rate, the first
+  picture's format, size and mean luma, and the DevVideo picture counters;
+  streams larger than a decoder's maximum picture size are skipped;
+- 1 to 4 accelerated H.264 decoders decoding the 640x360 stream together,
+  until one fails.
+
+The middle picture of each decode is written to
+`C:\Data\devvideoprobe\out\<decoder>-<stream>-<width>x<height>.yuv` (or
+`.rgb`). For planar YUV 4:2:0 view it with:
+
+```sh
+ffplay -f rawvideo -pixel_format yuv420p -video_size 640x360 file.yuv
+```
+
+A decoder that offers only surface buffers (`surface buffer` in the format
+list, no memory format) is reported as `no memory output format`; that output
+needs the surface custom interface, which this probe does not exercise.
+
+In EKA2L1 the Broadcom decoders fail `Initialize` with -5 because the
+hardware driver is not emulated; the software decoders decode.

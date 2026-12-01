@@ -1,0 +1,920 @@
+// DevVideo probe: lists the DevVideoPlay decoders and post-processors, then
+// decodes elementary streams from C:\Data\devvideoprobe with each decoder that
+// claims their format, into memory, and reports the output formats offered,
+// the pictures returned and the decoding rate. Last, it runs several
+// accelerated H.264 decoders at once to find how many the hardware allows.
+// Every decode stops after 20 s and the run after 4 minutes, so the probe
+// always exits. Results: C:\Data\devvideoprobe.txt; one decoded picture per
+// decode in C:\Data\devvideoprobe\out.
+#include <e32base.h>
+#include <e32std.h>
+#include <f32file.h>
+#include <hal.h>
+#include <ecom/ecom.h>
+#include <mmf/devvideo/devvideoplay.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+namespace {
+
+FILE* gLog;
+void Log(const char* format, ...) __attribute__((format(printf, 1, 2)));
+void Log(const char* format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    vfprintf(gLog, format, args);
+    va_end(args);
+    fflush(gLog);
+}
+
+TInt gCounterFrequency = 1000;
+TUint32 gDeadline;
+TInt gTickPeriod = 1000;
+const TInt kRunSeconds = 240;
+const TInt kDecodeTimeoutMicroseconds = 20000000;
+
+double Milliseconds(TUint32 start, TUint32 end) { return (end - start) * 1000.0 / gCounterFrequency; }
+
+// Last DevVideo step a decoding job entered, reported when the job hangs.
+const char* volatile gPhase = "";
+
+bool PastDeadline() { return static_cast<TInt32>(User::NTickCount() - gDeadline) > 0; }
+
+void LogDes(const TDesC& text)
+{
+    for (TInt i = 0; i < text.Length(); ++i)
+        fputc(text[i] < 128 ? static_cast<char>(text[i]) : '?', gLog);
+}
+
+void LogBytes(const TDesC8& data)
+{
+    for (TInt i = 0; i < data.Length(); ++i) {
+        TUint8 c = data[i];
+        if (c >= 32 && c < 127)
+            fputc(c, gLog);
+        else
+            fprintf(gLog, "\\x%02x", c);
+    }
+}
+
+void LogFormat(const TUncompressedVideoFormat& format)
+{
+    if (format.iDataFormat == EYuvRawData) {
+        const TYuvFormat& yuv = format.iYuvFormat;
+        Log("YUV raw pattern 0x%x layout 0x%x coefficients 0x%x aspect %u/%u", yuv.iPattern, yuv.iDataLayout,
+            yuv.iCoefficients, yuv.iAspectRatioNum, yuv.iAspectRatioDenom);
+    } else if (format.iDataFormat == ESurfaceBuffer)
+        Log("surface buffer");
+    else
+        Log("RGB 0x%08x", static_cast<unsigned>(format.iRgbFormat));
+}
+
+// Several decoders list each format once per pixel aspect ratio.
+bool SameIgnoringAspect(const TUncompressedVideoFormat& a, const TUncompressedVideoFormat& b)
+{
+    if (a.iDataFormat != b.iDataFormat)
+        return false;
+    if (a.iDataFormat != EYuvRawData)
+        return a.iDataFormat == ESurfaceBuffer || a.iRgbFormat == b.iRgbFormat;
+    return a.iYuvFormat.iPattern == b.iYuvFormat.iPattern && a.iYuvFormat.iDataLayout == b.iYuvFormat.iDataLayout
+        && a.iYuvFormat.iCoefficients == b.iYuvFormat.iCoefficients;
+}
+
+bool SameButAspect(const RArray<TUncompressedVideoFormat>& formats, TInt index)
+{
+    for (TInt i = 0; i < index; ++i) {
+        if (SameIgnoringAspect(formats[i], formats[index]))
+            return true;
+    }
+    return false;
+}
+
+// One elementary stream split into the units DevVideo takes as coded pictures.
+struct Stream {
+    char name[40];
+    char mime[40];
+    TUint8* data { nullptr };
+    TInt size { 0 };
+    RArray<TInt> starts;
+    TInt maxUnit { 0 };
+    TSize picture;
+
+    TInt Units() const { return starts.Count(); }
+    TPtrC8 Unit(TInt i) const
+    {
+        TInt end = i + 1 < starts.Count() ? starts[i + 1] : size;
+        return TPtrC8(data + starts[i], end - starts[i]);
+    }
+};
+
+TInt StartCodeLength(const TUint8* p, TInt left)
+{
+    if (left >= 4 && !p[0] && !p[1] && !p[2] && p[3] == 1)
+        return 4;
+    if (left >= 3 && !p[0] && !p[1] && p[2] == 1)
+        return 3;
+    return 0;
+}
+
+// H.264: an access unit starts at an access unit delimiter (the streams are
+// encoded with them). MPEG-4 Visual: at a VOP start code. H.263: at a picture
+// start code. Headers before the first picture go with it.
+void Split(Stream& stream)
+{
+    bool avc = strstr(stream.mime, "264");
+    bool h263 = strstr(stream.mime, "263");
+    bool first = true;
+    for (TInt i = 0; i + 4 < stream.size; ++i) {
+        const TUint8* p = stream.data + i;
+        bool start = false;
+        if (h263)
+            start = !p[0] && !p[1] && (p[2] & 0xfc) == 0x80;
+        else if (TInt length = StartCodeLength(p, stream.size - i)) {
+            TUint8 code = p[length];
+            start = avc ? (code & 0x1f) == 9 : code == 0xb6;
+        }
+        if (!start)
+            continue;
+        stream.starts.Append(first ? 0 : i);
+        first = false;
+        i += 3;
+    }
+    for (TInt u = 0; u < stream.Units(); ++u)
+        stream.maxUnit = Max(stream.maxUnit, stream.Unit(u).Length());
+}
+
+bool Load(RFs& fs, const TDesC& path, const char* mime, Stream& stream)
+{
+    RFile file;
+    if (file.Open(fs, path, EFileRead | EFileShareReadersOnly) != KErrNone)
+        return false;
+    TInt size = 0;
+    file.Size(size);
+    stream.data = static_cast<TUint8*>(User::Alloc(size));
+    TPtr8 buffer(stream.data, size);
+    if (!stream.data || file.Read(buffer, size) != KErrNone || buffer.Length() != size) {
+        file.Close();
+        User::Free(stream.data);
+        stream.data = nullptr;
+        return false;
+    }
+    file.Close();
+    stream.size = size;
+    TBuf8<40> name;
+    name.Copy(path.Mid(path.LocateReverse('\\') + 1).Left(39));
+    snprintf(stream.name, sizeof stream.name, "%s", reinterpret_cast<const char*>(name.PtrZ()));
+    snprintf(stream.mime, sizeof stream.mime, "%s", mime);
+    Split(stream);
+    return stream.Units() > 0;
+}
+
+void Release(Stream& stream)
+{
+    User::Free(stream.data);
+    stream.starts.Close();
+}
+
+void SavePicture(RFs& fs, const char* label, const TPictureData& data)
+{
+    if (data.iDataFormat != EYuvRawData && data.iDataFormat != ERgbRawData)
+        return;
+    if (!data.iRawData)
+        return;
+    char name[96];
+    snprintf(name, sizeof name, "c:\\data\\devvideoprobe\\out\\%s-%dx%d.%s", label, data.iDataSize.iWidth,
+        data.iDataSize.iHeight, data.iDataFormat == EYuvRawData ? "yuv" : "rgb");
+    TBuf<96> path;
+    path.Copy(TPtrC8(reinterpret_cast<const TUint8*>(name)));
+    fs.MkDirAll(path);
+    RFile file;
+    if (file.Replace(fs, path, EFileWrite) == KErrNone) {
+        file.Write(*data.iRawData);
+        file.Close();
+    }
+}
+
+class CDecodeSession;
+
+class MSessionOwner {
+public:
+    virtual void SessionDone(CDecodeSession&) = 0;
+};
+
+// One CMMFDevVideoPlay decoding one stream into memory.
+class CDecodeSession : public CBase, public MMMFDevVideoPlayObserver {
+public:
+    // CBase's new takes the native user heap; free there, not with the C++ runtime.
+    static void operator delete(TAny* pointer) noexcept { User::Free(pointer); }
+    static void operator delete(TAny* pointer, TLeave) noexcept { User::Free(pointer); }
+    enum class State { Created, Initializing, Decoding, Ended, Failed };
+
+    CDecodeSession(MSessionOwner& owner, RFs& fs, TUid decoder, const Stream& stream, TInt unitLimit, const char* label)
+        : iOwner(owner), iFs(fs), iDecoder(decoder), iStream(stream)
+        , iUnitLimit(unitLimit > 0 ? Min(unitLimit, stream.Units()) : stream.Units())
+    {
+        snprintf(iLabel, sizeof iLabel, "%s", label);
+    }
+    ~CDecodeSession()
+    {
+        CBase::Delete(iFeeder);
+        CBase::Delete(iDevVideo);
+    }
+
+    // Selects and configures the decoder, then starts the asynchronous Initialize().
+    void StartL(bool verbose)
+    {
+        iVerbose = verbose;
+        gPhase = "CMMFDevVideoPlay::NewL";
+        iDevVideo = CMMFDevVideoPlay::NewL(*this);
+        gPhase = "SelectDecoderL";
+        TRAP(iError, iHwDevice = iDevVideo->SelectDecoderL(iDecoder));
+        if (Fail("SelectDecoderL"))
+            return;
+        CCompressedVideoFormat* format = CCompressedVideoFormat::NewL(TPtrC8(reinterpret_cast<const TUint8*>(iStream.mime)));
+        gPhase = "SetInputFormatL";
+        TRAP(iError, iDevVideo->SetInputFormatL(iHwDevice, *format, EDuCodedPicture, EDuElementaryStream, ETrue));
+        CBase::Delete(format);
+        if (Fail("SetInputFormatL"))
+            return;
+        RArray<TUncompressedVideoFormat> formats;
+        gPhase = "GetOutputFormatListL";
+        TRAP(iError, iDevVideo->GetOutputFormatListL(iHwDevice, formats));
+        if (iError && iVerbose)
+            Log("    GetOutputFormatListL %d\n", iError);
+        TInt chosen = -1;
+        for (TInt i = 0; i < formats.Count(); ++i) {
+            if (iVerbose && !SameButAspect(formats, i)) {
+                TInt aspects = 1;
+                for (TInt j = i + 1; j < formats.Count(); ++j)
+                    aspects += SameIgnoringAspect(formats[i], formats[j]);
+                Log("    output format %d: ", i);
+                LogFormat(formats[i]);
+                Log(aspects > 1 ? " (%d aspect ratios)\n" : "\n", aspects);
+            }
+            if (chosen < 0 && (formats[i].iDataFormat == EYuvRawData || formats[i].iDataFormat == ERgbRawData))
+                chosen = i;
+        }
+        if (chosen < 0) {
+            formats.Close();
+            iError = KErrNotSupported;
+            Fail("no memory output format");
+            return;
+        }
+        gPhase = "SetOutputFormatL";
+        TRAP(iError, iDevVideo->SetOutputFormatL(iHwDevice, formats[chosen]));
+        formats.Close();
+        if (Fail("SetOutputFormatL"))
+            return;
+        gPhase = "SetVideoDestScreenL";
+        TRAP(iError, iDevVideo->SetVideoDestScreenL(EFalse));
+        if (Fail("SetVideoDestScreenL(EFalse)"))
+            return;
+        iDevVideo->SynchronizeDecoding(EFalse);
+        CMMFDevVideoPlay::TBufferOptions options;
+        gPhase = "GetBufferOptions";
+        iDevVideo->GetBufferOptions(options);
+        if (iVerbose)
+            Log("    buffer options: pre-decode %u, max post-decode %u, max input %u, min input buffers %u\n",
+                static_cast<unsigned>(options.iPreDecodeBufferSize), static_cast<unsigned>(options.iMaxPostDecodeBufferSize),
+                static_cast<unsigned>(options.iMaxInputBufferSize), static_cast<unsigned>(options.iMinNumInputBuffers));
+        if (options.iMaxInputBufferSize < static_cast<TUint>(iStream.maxUnit)) {
+            options.iMaxInputBufferSize = iStream.maxUnit;
+            TRAP(iError, iDevVideo->SetBufferOptionsL(options));
+            if (iVerbose)
+                Log("    SetBufferOptionsL(max input %d) %d\n", iStream.maxUnit, iError);
+            iError = KErrNone;
+        }
+        iState = State::Initializing;
+        iStart = User::FastCounter();
+        gPhase = "Initialize";
+        iDevVideo->Initialize();
+    }
+
+    bool Finished() const { return iState == State::Ended || iState == State::Failed; }
+
+    void Report()
+    {
+        Log("    %s: %s, error %d (%s), init %.1f ms, %d/%d units written, %d pictures", iLabel,
+            iState == State::Ended ? "ended" : iState == State::Failed ? "failed" : "unfinished", iError, iFailedAt,
+            iInitMilliseconds, iWritten, iUnitLimit, iPictures);
+        if (iPictures && iDecodeMilliseconds > 0)
+            Log(", %.1f ms decoding, %.1f fps", iDecodeMilliseconds, iPictures * 1000.0 / iDecodeMilliseconds);
+        Log("\n");
+        if (iPictures)
+            Log("      first picture: format 0x%08x, %dx%d, %d bytes, luma mean %d, timestamp %d ms\n",
+                static_cast<unsigned>(iFirstFormat), iFirstSize.iWidth, iFirstSize.iHeight, iFirstBytes, iFirstLumaMean, iFirstTimestamp);
+        if (iDevVideo && iState != State::Failed && iState != State::Created) {
+            CMMFDevVideoPlay::TPictureCounters counters;
+            iDevVideo->GetPictureCounters(counters);
+            Log("      counters: decoded %u, skipped %u, displayed %u, total %u\n",
+                static_cast<unsigned>(counters.iPicturesDecoded), static_cast<unsigned>(counters.iPicturesSkipped),
+                static_cast<unsigned>(counters.iPicturesDisplayed), static_cast<unsigned>(counters.iTotalPictures));
+        }
+    }
+
+    State iState { State::Created };
+    TInt iError { KErrNone };
+    TInt iPictures { 0 };
+
+private:
+    bool Fail(const char* step)
+    {
+        if (iError == KErrNone)
+            return false;
+        iFailedAt = step;
+        iState = State::Failed;
+        return true;
+    }
+
+    void Finish(State state)
+    {
+        if (Finished())
+            return;
+        iState = state;
+        iDecodeMilliseconds = Milliseconds(iDecodeStart, User::FastCounter());
+        iOwner.SessionDone(*this);
+    }
+
+    static TInt FeedCallback(TAny* self) { return static_cast<CDecodeSession*>(self)->Feed(); }
+
+    // Writes as many units as there are free input buffers; runs again when
+    // DevVideo reports new buffers.
+    TInt Feed()
+    {
+        while (iState == State::Decoding && iWritten < iUnitLimit) {
+            TPtrC8 unit = iStream.Unit(iWritten);
+            TVideoInputBuffer* buffer = nullptr;
+            gPhase = "GetBufferL";
+            TRAPD(error, buffer = iDevVideo->GetBufferL(unit.Length()));
+            if (error) {
+                iError = error;
+                iFailedAt = "GetBufferL";
+                Finish(State::Failed);
+                return 0;
+            }
+            if (!buffer)
+                return 0;
+            buffer->iData.Copy(unit);
+            TInt64 timestamp = TInt64(iWritten) * 1000000 / 15;
+            buffer->iOptions = TVideoInputBuffer::EDecodingTimestamp | TVideoInputBuffer::EPresentationTimestamp;
+            buffer->iDecodingTimestamp = timestamp;
+            buffer->iPresentationTimestamp = timestamp;
+            gPhase = "WriteCodedDataL";
+            TRAP(error, iDevVideo->WriteCodedDataL(buffer));
+            if (error) {
+                iError = error;
+                iFailedAt = "WriteCodedDataL";
+                Finish(State::Failed);
+                return 0;
+            }
+            ++iWritten;
+        }
+        if (iState == State::Decoding && iWritten == iUnitLimit && !iInputEnded) {
+            iInputEnded = true;
+            gPhase = "InputEnd";
+            iDevVideo->InputEnd();
+        }
+        return 0;
+    }
+
+    void MdvpoNewBuffers() override
+    {
+        if (iFeeder && !iFeeder->IsActive())
+            iFeeder->Start(TCallBack(FeedCallback, this));
+    }
+    void MdvpoReturnPicture(TVideoPicture*) override { }
+    void MdvpoSupplementalInformation(const TDesC8&, const TTimeIntervalMicroSeconds&, const TPictureId&) override { }
+    void MdvpoPictureLoss() override { ++iLosses; }
+    void MdvpoPictureLoss(const TArray<TPictureId>&) override { ++iLosses; }
+    void MdvpoSliceLoss(TUint, TUint, const TPictureId&) override { ++iLosses; }
+    void MdvpoReferencePictureSelection(const TDesC8&) override { }
+    void MdvpoTimedSnapshotComplete(TInt, TPictureData*, const TTimeIntervalMicroSeconds&, const TPictureId&) override { }
+
+    void MdvpoNewPictures() override
+    {
+        for (;;) {
+            TVideoPicture* picture = nullptr;
+            gPhase = "NextPictureL";
+            TRAPD(error, picture = iDevVideo->NextPictureL());
+            if (error || !picture)
+                return;
+            const TPictureData& data = picture->iData;
+            if (!iPictures) {
+                iFirstFormat = data.iDataFormat;
+                iFirstSize = data.iDataSize;
+                iFirstTimestamp = static_cast<TInt>(picture->iTimestamp.Int64() / 1000);
+                if ((data.iDataFormat == EYuvRawData || data.iDataFormat == ERgbRawData) && data.iRawData) {
+                    iFirstBytes = data.iRawData->Length();
+                    TInt luma = Min(iFirstBytes, data.iDataSize.iWidth * data.iDataSize.iHeight);
+                    TInt64 sum = 0;
+                    for (TInt i = 0; i < luma; ++i)
+                        sum += (*data.iRawData)[i];
+                    iFirstLumaMean = luma ? static_cast<TInt>(sum / luma) : -1;
+                }
+            }
+            if (iVerbose && iPictures == iUnitLimit / 2)
+                SavePicture(iFs, iLabel, data);
+            ++iPictures;
+            iDevVideo->ReturnPicture(picture);
+        }
+    }
+
+    void MdvpoFatalError(TInt error) override
+    {
+        iError = error;
+        iFailedAt = iState == State::Initializing ? "fatal error while initializing" : "fatal error";
+        Finish(State::Failed);
+    }
+
+    void MdvpoInitComplete(TInt error) override
+    {
+        iInitMilliseconds = Milliseconds(iStart, User::FastCounter());
+        if (error) {
+            iError = error;
+            iFailedAt = "Initialize";
+            Finish(State::Failed);
+            return;
+        }
+        iState = State::Decoding;
+        iDecodeStart = User::FastCounter();
+        iFeeder = CIdle::New(CActive::EPriorityStandard);
+        if (!iFeeder) {
+            iError = KErrNoMemory;
+            iFailedAt = "CIdle";
+            Finish(State::Failed);
+            return;
+        }
+        gPhase = "Start";
+        iDevVideo->Start();
+        iFeeder->Start(TCallBack(FeedCallback, this));
+    }
+
+    void MdvpoStreamEnd() override { Finish(State::Ended); }
+
+    MSessionOwner& iOwner;
+    RFs& iFs;
+    TUid iDecoder;
+    const Stream& iStream;
+    TInt iUnitLimit;
+    char iLabel[64];
+    const char* iFailedAt { "" };
+    bool iVerbose { false };
+    bool iInputEnded { false };
+    CMMFDevVideoPlay* iDevVideo { nullptr };
+    THwDeviceId iHwDevice { 0 };
+    CIdle* iFeeder { nullptr };
+    TInt iWritten { 0 };
+    TInt iLosses { 0 };
+    TUint32 iStart { 0 };
+    TUint32 iDecodeStart { 0 };
+    double iInitMilliseconds { 0 };
+    double iDecodeMilliseconds { 0 };
+    TUint32 iFirstFormat { 0 };
+    TSize iFirstSize;
+    TInt iFirstBytes { 0 };
+    TInt iFirstLumaMean { -1 };
+    TInt iFirstTimestamp { 0 };
+};
+
+class CTimeout : public CTimer {
+public:
+    // CBase's new takes the native user heap; free there, not with the C++ runtime.
+    static void operator delete(TAny* pointer) noexcept { User::Free(pointer); }
+    static void operator delete(TAny* pointer, TLeave) noexcept { User::Free(pointer); }
+    static CTimeout* NewL(CActiveSchedulerWait& wait)
+    {
+        CTimeout* self = new (ELeave) CTimeout(wait);
+        CleanupStack::PushL(self);
+        self->ConstructL();
+        CleanupStack::Pop(self);
+        return self;
+    }
+
+private:
+    CTimeout(CActiveSchedulerWait& wait) : CTimer(EPriorityStandard), iWait(wait) { CActiveScheduler::Add(this); }
+    void RunL() override
+    {
+        if (iWait.IsStarted())
+            iWait.AsyncStop();
+    }
+    CActiveSchedulerWait& iWait;
+};
+
+// Runs sessions together until all finish or the timeout passes.
+class CRunner : public CBase, public MSessionOwner {
+public:
+    // CBase's new takes the native user heap; free there, not with the C++ runtime.
+    static void operator delete(TAny* pointer) noexcept { User::Free(pointer); }
+    static void operator delete(TAny* pointer, TLeave) noexcept { User::Free(pointer); }
+    void RunL(RPointerArray<CDecodeSession>& sessions, bool verbose)
+    {
+        iSessions = &sessions;
+        for (TInt i = 0; i < sessions.Count(); ++i) {
+            TRAPD(error, sessions[i]->StartL(verbose));
+            if (error) {
+                sessions[i]->iError = error;
+                sessions[i]->iState = CDecodeSession::State::Failed;
+            }
+        }
+        if (AllFinished())
+            return;
+        CTimeout* timeout = CTimeout::NewL(iWait);
+        timeout->After(kDecodeTimeoutMicroseconds);
+        iWait.Start();
+        CBase::Delete(timeout);
+    }
+
+private:
+    bool AllFinished() const
+    {
+        for (TInt i = 0; i < iSessions->Count(); ++i) {
+            if (!(*iSessions)[i]->Finished())
+                return false;
+        }
+        return true;
+    }
+    void SessionDone(CDecodeSession&) override
+    {
+        if (AllFinished() && iWait.IsStarted())
+            iWait.AsyncStop();
+    }
+
+    RPointerArray<CDecodeSession>* iSessions { nullptr };
+    CActiveSchedulerWait iWait;
+};
+
+struct DecoderEntry {
+    TUid uid;
+    bool accelerated;
+    TSize maxPicture;
+    RPointerArray<HBufC8> mimes;
+};
+
+void ListL(CMMFDevVideoPlay& devVideo, RArray<DecoderEntry>& decoders)
+{
+    RArray<TUid> uids;
+    CleanupClosePushL(uids);
+    devVideo.GetDecoderListL(uids);
+    Log("\n%d decoders\n", uids.Count());
+    for (TInt i = 0; i < uids.Count(); ++i) {
+        CVideoDecoderInfo* info = nullptr;
+        TRAPD(error, info = devVideo.VideoDecoderInfoLC(uids[i]); CleanupStack::Pop(info));
+        if (error) {
+            Log("decoder 0x%08x: info error %d\n", static_cast<unsigned>(uids[i].iUid), error);
+            continue;
+        }
+        DecoderEntry entry { uids[i], static_cast<bool>(info->Accelerated()), info->MaxPictureSize(), RPointerArray<HBufC8>() };
+        TVersion version = info->Version();
+        Log("decoder 0x%08x \"", static_cast<unsigned>(uids[i].iUid));
+        LogDes(info->Identifier());
+        Log("\" by \"");
+        LogDes(info->Manufacturer());
+        Log("\" %d.%d.%d: accelerated %d, direct display %d, content protected %d, max %dx%d, max bitrate %u, "
+            "picture loss %d, slice loss %d\n",
+            version.iMajor, version.iMinor, version.iBuild, info->Accelerated(), info->SupportsDirectDisplay(),
+            info->SupportsContentProtected(), info->MaxPictureSize().iWidth, info->MaxPictureSize().iHeight,
+            static_cast<unsigned>(info->MaxBitrate()), info->SupportsPictureLoss(), info->SupportsSliceLoss());
+        const RArray<TPictureRateAndSize>& rates = info->MaxPictureRates();
+        for (TInt r = 0; r < rates.Count(); ++r)
+            Log("  max rate %.2f fps at %dx%d\n", rates[r].iPictureRate, rates[r].iPictureSize.iWidth,
+                rates[r].iPictureSize.iHeight);
+        const RPointerArray<CCompressedVideoFormat>& formats = info->SupportedFormats();
+        for (TInt f = 0; f < formats.Count(); ++f) {
+            Log("  format \"");
+            LogBytes(formats[f]->MimeType());
+            Log("\"");
+            if (formats[f]->OptionalData().Length()) {
+                Log(" optional ");
+                LogBytes(formats[f]->OptionalData());
+            }
+            Log("\n");
+            HBufC8* mime = formats[f]->MimeType().Alloc();
+            if (mime)
+                entry.mimes.Append(mime);
+        }
+        RArray<TInt> screens;
+        TRAP(error, info->GetSupportedScreensL(screens));
+        for (TInt s = 0; s < screens.Count(); ++s)
+            Log("  screen %d\n", screens[s]);
+        screens.Close();
+        if (info->CodingStandardSpecificInfo().Length()) {
+            Log("  coding standard info: ");
+            LogBytes(info->CodingStandardSpecificInfo());
+            Log("\n");
+        }
+        if (info->ImplementationSpecificInfo().Length()) {
+            Log("  implementation info: ");
+            LogBytes(info->ImplementationSpecificInfo());
+            Log("\n");
+        }
+        CBase::Delete(info);
+        decoders.Append(entry);
+    }
+    CleanupStack::PopAndDestroy(&uids);
+
+    RArray<TUid> postProcessors;
+    CleanupClosePushL(postProcessors);
+    devVideo.GetPostProcessorListL(postProcessors);
+    Log("\n%d post-processors\n", postProcessors.Count());
+    for (TInt i = 0; i < postProcessors.Count(); ++i) {
+        CPostProcessorInfo* info = nullptr;
+        TRAPD(error, info = devVideo.PostProcessorInfoLC(postProcessors[i]); CleanupStack::Pop(info));
+        if (error) {
+            Log("post-processor 0x%08x: info error %d\n", static_cast<unsigned>(postProcessors[i].iUid), error);
+            continue;
+        }
+        Log("post-processor 0x%08x \"", static_cast<unsigned>(postProcessors[i].iUid));
+        LogDes(info->Identifier());
+        Log("\" by \"");
+        LogDes(info->Manufacturer());
+        Log("\": accelerated %d, direct display %d, arbitrary scaling %d, rotations 0x%x\n", info->Accelerated(),
+            info->SupportsDirectDisplay(), info->SupportsArbitraryScaling(), static_cast<unsigned>(info->SupportedRotations()));
+        const RArray<TUncompressedVideoFormat>& formats = info->SupportedFormats();
+        for (TInt f = 0; f < formats.Count(); ++f) {
+            Log("  input format: ");
+            LogFormat(formats[f]);
+            Log("\n");
+        }
+        const RArray<TUint32>& combinations = info->SupportedCombinations();
+        for (TInt c = 0; c < combinations.Count(); ++c)
+            Log("  combination 0x%08x\n", static_cast<unsigned>(combinations[c]));
+        const TYuvToRgbCapabilities& yuv = info->YuvToRgbCapabilities();
+        Log("  YUV to RGB: patterns 0x%x, coefficients 0x%x, RGB formats 0x%x\n",
+            static_cast<unsigned>(yuv.iSamplingPatterns), static_cast<unsigned>(yuv.iCoefficients),
+            static_cast<unsigned>(yuv.iRgbFormats));
+        CBase::Delete(info);
+    }
+    CleanupStack::PopAndDestroy(&postProcessors);
+}
+
+bool Claims(const DecoderEntry& decoder, const char* mime)
+{
+    TPtrC8 wanted(reinterpret_cast<const TUint8*>(mime));
+    for (TInt i = 0; i < decoder.mimes.Count(); ++i) {
+        const TDesC8& offered = *decoder.mimes[i];
+        TInt end = offered.Locate(';');
+        TPtrC8 base = end < 0 ? TPtrC8(offered) : offered.Left(end);
+        if (base.CompareF(wanted) == 0)
+            return true;
+    }
+    return false;
+}
+
+struct Fixture {
+    const TText* path;
+    const char* mime;
+    TSize picture;
+};
+
+const Fixture kFixtures[] = {
+    { _S("c:\\data\\devvideoprobe\\avc-baseline-320x180.264"), "video/H264", TSize(320, 180) },
+    { _S("c:\\data\\devvideoprobe\\avc-main-640x360.264"), "video/H264", TSize(640, 360) },
+    { _S("c:\\data\\devvideoprobe\\avc-high-1280x720.264"), "video/H264", TSize(1280, 720) },
+    { _S("c:\\data\\devvideoprobe\\avc-high-1920x1080.264"), "video/H264", TSize(1920, 1080) },
+    { _S("c:\\data\\devvideoprobe\\mpeg4-simple-640x360.m4v"), "video/mp4v-es", TSize(640, 360) },
+    { _S("c:\\data\\devvideoprobe\\h263-352x288.263"), "video/H263-2000", TSize(352, 288) },
+};
+
+// One decoding job, run in a thread of its own so that a decoder blocking in
+// a synchronous call cannot stop the probe.
+struct DecodeJob {
+    TUid decoder;
+    const Stream* stream;
+    TInt count;
+    TInt unitLimit;
+    bool verbose;
+    char label[64];
+    TInt working { 0 };
+};
+
+void RunJobL(DecodeJob& job)
+{
+    RFs fs;
+    User::LeaveIfError(fs.Connect());
+    CleanupClosePushL(fs);
+    CRunner* runner = new (ELeave) CRunner;
+    CleanupStack::PushL(runner);
+    RPointerArray<CDecodeSession> sessions;
+    for (TInt i = 0; i < job.count; ++i) {
+        char label[64];
+        if (!job.label[0])
+            snprintf(label, sizeof label, "instance %d", static_cast<int>(i + 1));
+        else
+            snprintf(label, sizeof label, "%s", job.label);
+        sessions.Append(new (ELeave) CDecodeSession(*runner, fs, job.decoder, *job.stream, job.unitLimit, label));
+    }
+    runner->RunL(sessions, job.verbose);
+    gPhase = "report";
+    for (TInt i = 0; i < sessions.Count(); ++i) {
+        sessions[i]->Report();
+        if (sessions[i]->iPictures > 0 && sessions[i]->iState != CDecodeSession::State::Failed)
+            ++job.working;
+    }
+    gPhase = "destroying the decoders";
+    sessions.ResetAndDestroy();
+    CleanupStack::PopAndDestroy(2, &fs);
+    gPhase = "";
+}
+
+TInt JobThread(TAny* argument)
+{
+    CTrapCleanup* cleanup = CTrapCleanup::New();
+    CActiveScheduler* scheduler = new CActiveScheduler;
+    if (!cleanup || !scheduler)
+        return KErrNoMemory;
+    CActiveScheduler::Install(scheduler);
+    TRAPD(error, RunJobL(*static_cast<DecodeJob*>(argument)));
+    if (error)
+        Log("    job left with %d at %s\n", static_cast<int>(error), gPhase);
+    CBase::Delete(scheduler);
+    CBase::Delete(cleanup);
+    REComSession::FinalClose();
+    return error;
+}
+
+const TInt kJobTimeoutMicroseconds = kDecodeTimeoutMicroseconds + 10000000;
+
+void RunJob(DecodeJob& job)
+{
+    static TInt serial;
+    TBuf<24> name;
+    name.Format(_L("devvideojob%d"), ++serial);
+    gPhase = "starting";
+    RThread thread;
+    // A heap of its own, so that killing the thread cannot leave a shared heap locked.
+    TInt error = thread.Create(name, JobThread, 0x10000, 0x10000, 0x1000000, &job);
+    if (error) {
+        Log("    RThread::Create %d\n", static_cast<int>(error));
+        return;
+    }
+    TRequestStatus exit;
+    thread.Logon(exit);
+    RTimer timer;
+    timer.CreateLocal();
+    TRequestStatus timeout;
+    timer.After(timeout, kJobTimeoutMicroseconds);
+    thread.Resume();
+    User::WaitForRequest(exit, timeout);
+    if (exit == KRequestPending) {
+        Log("    stuck in %s after %d s: killed\n", gPhase, kJobTimeoutMicroseconds / 1000000);
+        thread.Kill(KErrTimedOut);
+        User::WaitForRequest(exit);
+    } else {
+        timer.Cancel();
+        User::WaitForRequest(timeout);
+        if (thread.ExitType() == EExitPanic) {
+            TExitCategoryName category = thread.ExitCategory();
+            TBuf8<32> category8;
+            category8.Copy(category.Left(31));
+            Log("    panicked %s %d at %s\n", reinterpret_cast<const char*>(category8.PtrZ()),
+                static_cast<int>(thread.ExitReason()), gPhase);
+        }
+    }
+    timer.Close();
+    thread.Close();
+}
+
+void DecodeAll(RArray<DecoderEntry>& decoders, Stream* streams, TInt streamCount)
+{
+    for (TInt s = 0; s < streamCount && !PastDeadline(); ++s) {
+        Stream& stream = streams[s];
+        Log("\n%s (%s): %d bytes, %d units, largest %d\n", stream.name, stream.mime, stream.size, stream.Units(),
+            stream.maxUnit);
+        for (TInt d = 0; d < decoders.Count() && !PastDeadline(); ++d) {
+            if (!Claims(decoders[d], stream.mime))
+                continue;
+            unsigned uid = static_cast<unsigned>(decoders[d].uid.iUid);
+            Log("  decoder 0x%08x%s\n", uid, decoders[d].accelerated ? " (accelerated)" : "");
+            // A decoder given a picture above its maximum can end the whole process.
+            const TSize& max = decoders[d].maxPicture;
+            if (max.iWidth && (stream.picture.iWidth > max.iWidth || stream.picture.iHeight > max.iHeight)) {
+                Log("    skipped: larger than the maximum %dx%d\n", max.iWidth, max.iHeight);
+                continue;
+            }
+            DecodeJob job { decoders[d].uid, &stream, 1, 0, true, "" };
+            snprintf(job.label, sizeof job.label, "%08x-%s", uid, stream.name);
+            RunJob(job);
+        }
+    }
+}
+
+// Runs 1..4 accelerated decoders of one kind together on the first 30 units of a stream.
+void Concurrency(RArray<DecoderEntry>& decoders, const Stream& stream)
+{
+    for (TInt d = 0; d < decoders.Count(); ++d) {
+        if (!decoders[d].accelerated || !Claims(decoders[d], stream.mime))
+            continue;
+        Log("\nconcurrent decoders 0x%08x on %s\n", static_cast<unsigned>(decoders[d].uid.iUid), stream.name);
+        for (TInt count = 1; count <= 4 && !PastDeadline(); ++count) {
+            Log("  %d at once\n", static_cast<int>(count));
+            DecodeJob job { decoders[d].uid, &stream, count, 30, false, "" };
+            RunJob(job);
+            if (job.working < count)
+                break;
+        }
+    }
+}
+
+class CNullObserver : public CBase, public MMMFDevVideoPlayObserver {
+public:
+    // CBase's new takes the native user heap; free there, not with the C++ runtime.
+    static void operator delete(TAny* pointer) noexcept { User::Free(pointer); }
+    static void operator delete(TAny* pointer, TLeave) noexcept { User::Free(pointer); }
+private:
+    void MdvpoNewBuffers() override { }
+    void MdvpoReturnPicture(TVideoPicture*) override { }
+    void MdvpoSupplementalInformation(const TDesC8&, const TTimeIntervalMicroSeconds&, const TPictureId&) override { }
+    void MdvpoPictureLoss() override { }
+    void MdvpoPictureLoss(const TArray<TPictureId>&) override { }
+    void MdvpoSliceLoss(TUint, TUint, const TPictureId&) override { }
+    void MdvpoReferencePictureSelection(const TDesC8&) override { }
+    void MdvpoTimedSnapshotComplete(TInt, TPictureData*, const TTimeIntervalMicroSeconds&, const TPictureId&) override { }
+    void MdvpoNewPictures() override { }
+    void MdvpoFatalError(TInt) override { }
+    void MdvpoInitComplete(TInt) override { }
+    void MdvpoStreamEnd() override { }
+};
+
+void RunL()
+{
+    RFs fs;
+    User::LeaveIfError(fs.Connect());
+    CleanupClosePushL(fs);
+
+    RArray<DecoderEntry> decoders;
+    {
+        CNullObserver* observer = new (ELeave) CNullObserver;
+        CleanupStack::PushL(observer);
+        CMMFDevVideoPlay* devVideo = CMMFDevVideoPlay::NewL(*observer);
+        CleanupStack::PushL(devVideo);
+        TRAPD(error, ListL(*devVideo, decoders));
+        if (error)
+            Log("listing failed: %d\n", error);
+        CleanupStack::PopAndDestroy(2, observer);
+    }
+
+    const TInt fixtureCount = sizeof kFixtures / sizeof kFixtures[0];
+    Stream streams[fixtureCount];
+    TInt loaded = 0;
+    for (TInt i = 0; i < fixtureCount; ++i) {
+        TPtrC path(kFixtures[i].path);
+        if (Load(fs, path, kFixtures[i].mime, streams[loaded])) {
+            streams[loaded].picture = kFixtures[i].picture;
+            ++loaded;
+        }
+        else {
+            Log("\nmissing or unreadable: ");
+            LogDes(path);
+            Log("\n");
+            Release(streams[loaded]);
+            streams[loaded] = Stream();
+        }
+    }
+
+    DecodeAll(decoders, streams, loaded);
+    for (TInt i = 0; i < loaded && !PastDeadline(); ++i) {
+        if (strstr(streams[i].name, "640x360") && strstr(streams[i].mime, "264")) {
+            Concurrency(decoders, streams[i]);
+            break;
+        }
+    }
+    if (PastDeadline())
+        Log("\nstopped at the %d s limit\n", kRunSeconds);
+
+    for (TInt i = 0; i < loaded; ++i)
+        Release(streams[i]);
+    for (TInt i = 0; i < decoders.Count(); ++i) {
+        for (TInt m = 0; m < decoders[i].mimes.Count(); ++m)
+            User::Free(decoders[i].mimes[m]);
+        decoders[i].mimes.Close();
+    }
+    decoders.Close();
+    CleanupStack::PopAndDestroy(&fs);
+}
+
+}
+
+int main()
+{
+    gLog = fopen("c:/data/devvideoprobe.txt", "w");
+    if (!gLog)
+        return 1;
+    HAL::Get(HALData::EFastCounterFrequency, gCounterFrequency);
+    HAL::Get(HALData::ENanoTickPeriod, gTickPeriod);
+    gDeadline = User::NTickCount() + kRunSeconds * (1000000 / (gTickPeriod > 0 ? gTickPeriod : 1000));
+    Log("devvideoprobe start, fast counter %d Hz\n", gCounterFrequency);
+
+    CTrapCleanup* cleanup = CTrapCleanup::New();
+    CActiveScheduler* scheduler = new CActiveScheduler;
+    CActiveScheduler::Install(scheduler);
+    TRAPD(error, RunL());
+    Log("\ndone %d\n", error);
+    CBase::Delete(scheduler);
+    CBase::Delete(cleanup);
+    REComSession::FinalClose();
+    fclose(gLog);
+    return 0;
+}
