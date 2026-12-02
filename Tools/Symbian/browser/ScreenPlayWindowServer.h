@@ -11,11 +11,11 @@ class TSurfaceConfiguration;
 // The window server's ScreenPlay surface calls, looked up in ws32.dll by
 // ordinal when a presenter starts instead of imported.
 //
-// On the Nokia 808 the loader refuses (KErrNotSupported) an executable that
-// imports UnregisterSurface, GetBackgroundSurface or
-// SetBackgroundSurface(TSurfaceConfiguration) at these ordinals, although
-// RLibrary::Lookup resolves all of them there and their code matches other
-// devices'. Open() returns KErrNotSupported unless every call is present, so
+// The loader refuses (KErrNotSupported) a non-ROM executable that imports
+// UnregisterSurface, GetBackgroundSurface or SetBackgroundSurface(...) from
+// the ROM's ws32.dll: it checks the export after each imported ordinal, and
+// the overlay calls after these are absent. RLibrary::Lookup indexes
+// correctly. Open() returns KErrNotSupported unless every call is present, so
 // the browser draws through bitmaps instead.
 class RScreenPlayWindowServer {
 public:

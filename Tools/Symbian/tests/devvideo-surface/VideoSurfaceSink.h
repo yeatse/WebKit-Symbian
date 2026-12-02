@@ -30,6 +30,8 @@
 #include <mmf/devvideo/devvideoplay.h>
 #include <w32std.h>
 
+#include "ScreenPlayWindowServer.h"
+
 // The post-processor surface custom interface of Symbian^3, missing from the SDK headers.
 const TUid KUidMMFVideoSurfaceSupport = { 0x1028340E };
 
@@ -115,6 +117,7 @@ private:
     RWsSession& iWs;
     CWsScreenDevice& iScreen;
     RWindow& iWindow;
+    RScreenPlayWindowServer iWindowServer;
     CMMFDevVideoPlay* iDevVideo { nullptr };
     CSystemClockSource* iClock { nullptr };
     THwDeviceId iDecoder { 0 };

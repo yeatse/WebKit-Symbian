@@ -24,6 +24,7 @@
 
 #include "VideoSurfaceSink.h"
 
+#include <graphics/surfaceconfiguration.h>
 #include <mmf/devvideo/devvideobase.h>
 
 namespace {
@@ -71,6 +72,7 @@ CVideoSurfaceSink* CVideoSurfaceSink::NewL(MVideoSurfaceSinkObserver& observer, 
 {
     CVideoSurfaceSink* self = new (ELeave) CVideoSurfaceSink(observer, ws, screen, window);
     CleanupStack::PushL(self);
+    User::LeaveIfError(self->iWindowServer.Open());
     self->iDevVideo = CMMFDevVideoPlay::NewL(*self);
     self->iClock = CSystemClockSource::NewL();
     CleanupStack::Pop(self);
@@ -93,6 +95,7 @@ CVideoSurfaceSink::~CVideoSurfaceSink()
     HideSurface();
     CBase::Delete(iDevVideo);
     CBase::Delete(iClock);
+    iWindowServer.Close();
 }
 
 void CVideoSurfaceSink::InitializeL(const TDesC8& mime, TUid decoder, TUid postProcessor)
@@ -174,9 +177,12 @@ void CVideoSurfaceSink::ShowSurface()
     TVideoAspectRatio aspect;
     TRAPD(error, iSurfaceSupport->MmvssGetSurfaceParametersL(iSurface, iCropRect, aspect));
     if (!error) {
-        error = iWs.RegisterSurface(iScreen.GetScreenNumber(), iSurface);
+        error = iWindowServer.RegisterSurface(iWs, iScreen.GetScreenNumber(), iSurface);
+        TSurfaceConfiguration configuration;
         if (!error)
-            error = iWindow.SetBackgroundSurface(iSurface);
+            error = configuration.SetSurfaceId(iSurface);
+        if (!error)
+            error = iWindowServer.SetBackgroundSurface(iWindow, configuration, ETrue);
     }
     if (error) {
         iObserver.SinkFailed(error);
@@ -191,8 +197,8 @@ void CVideoSurfaceSink::HideSurface()
     if (!iSurfaceShown)
         return;
     iSurfaceShown = false;
-    iWindow.RemoveBackgroundSurface(ETrue);
-    iWs.UnregisterSurface(iScreen.GetScreenNumber(), iSurface);
+    iWindowServer.RemoveBackgroundSurface(iWindow, ETrue);
+    iWindowServer.UnregisterSurface(iWs, iScreen.GetScreenNumber(), iSurface);
     iWs.Flush();
     TRAP_IGNORE(iSurfaceSupport->MmvssSurfaceRemovedL(iSurface));
 }
