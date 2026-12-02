@@ -34,3 +34,9 @@ keep_mp4=1 avc avc-high-1920x1080.264 1920x1080 30 high 4.0 5000k 2
 avc avc-high-ipp-1920x1080.264 1920x1080 30 high 4.0 5000k 0
 encode mpeg4-simple-640x360.m4v 640x360 30 -c:v mpeg4 -b:v 1000k -g 30 -bf 0 -f m4v
 encode h263-352x288.263 352x288 15 -c:v h263 -b:v 384k -g 15 -f h263
+# The B-frame streams with max_num_reorder_frames 0 in their SPS.
+for stream in avc-main-640x360 avc-high-1280x720 avc-high-1920x1080; do
+    r0=${stream%-*}-r0-${stream##*-}
+    python3 "$(dirname "$0")/rewrite-reorder.py" "$out/$stream.264" "$out/$r0.264"
+    cp "$out/$stream.264.ts" "$out/$r0.264.ts"
+done

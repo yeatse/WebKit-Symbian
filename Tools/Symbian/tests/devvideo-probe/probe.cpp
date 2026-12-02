@@ -50,6 +50,9 @@ const TInt kDecodeTimeoutMicroseconds = 20000000;
 
 double Milliseconds(TUint32 start, TUint32 end) { return (end - start) * 1000.0 / gCounterFrequency; }
 
+// "devvideoprobe all" runs every test; otherwise only the open questions.
+bool gAll = false;
+
 // Last DevVideo step a decoding job entered, reported when the job hangs.
 const char* volatile gPhase = "";
 
@@ -630,7 +633,7 @@ private:
     TUint32 iDecodeStart { 0 };
     double iInitMilliseconds { 0 };
     TUint32 iLastPicture { 0 };
-    static const TInt kLoggedTimestamps = 12;
+    static const TInt kLoggedTimestamps = 24;
     TInt iTimestamps[kLoggedTimestamps] {};
     TUint32 iFirstFormat { 0 };
     TSize iFirstSize;
@@ -832,6 +835,9 @@ const Fixture kFixtures[] = {
     { _S("c:\\data\\devvideoprobe\\avc-high-ipp-1280x720.264"), "video/H264", TSize(1280, 720) },
     { _S("c:\\data\\devvideoprobe\\avc-high-1920x1080.264"), "video/H264", TSize(1920, 1080) },
     { _S("c:\\data\\devvideoprobe\\avc-high-ipp-1920x1080.264"), "video/H264", TSize(1920, 1080) },
+    { _S("c:\\data\\devvideoprobe\\avc-main-r0-640x360.264"), "video/H264", TSize(640, 360) },
+    { _S("c:\\data\\devvideoprobe\\avc-high-r0-1280x720.264"), "video/H264", TSize(1280, 720) },
+    { _S("c:\\data\\devvideoprobe\\avc-high-r0-1920x1080.264"), "video/H264", TSize(1920, 1080) },
     { _S("c:\\data\\devvideoprobe\\mpeg4-simple-640x360.m4v"), "video/mp4v-es", TSize(640, 360) },
     { _S("c:\\data\\devvideoprobe\\h263-352x288.263"), "video/H263-2000", TSize(352, 288) },
 };
@@ -962,6 +968,8 @@ void DecodeAll(RArray<DecoderEntry>& decoders, Stream* streams, TInt streamCount
 {
     for (TInt s = 0; s < streamCount && !PastDeadline(); ++s) {
         Stream& stream = streams[s];
+        if (!gAll && !strstr(stream.name, "-r0-"))
+            continue;
         Log("\n%s (%s): %d bytes, %d units, largest %d\n", stream.name, stream.mime, stream.size, stream.Units(),
             stream.maxUnit);
         for (TInt d = 0; d < decoders.Count() && !PastDeadline(); ++d) {
@@ -978,7 +986,7 @@ void DecodeAll(RArray<DecoderEntry>& decoders, Stream* streams, TInt streamCount
             DecodeJob job { decoders[d].uid, &stream, 1, 0, true, "" };
             snprintf(job.label, sizeof job.label, "%08x-%s", uid, stream.name);
             RunJob(job);
-            if (!decoders[d].accelerated)
+            if (!decoders[d].accelerated || !gAll)
                 continue;
             // Planar 4:2:0 moves a quarter less than the default 4:2:2 interleaved output.
             if (strstr(stream.name, "-ipp-")) {
@@ -1060,6 +1068,8 @@ void SaveBitmap(RFs& fs, const char* label, const CFbsBitmap& bitmap, TInt mean[
 struct PlayerJob {
     const TText* path;
     bool utility2;
+    // Pauses at 1 s, takes five GetFrameL frames, then resumes.
+    bool frames;
     char label[48];
 };
 
@@ -1162,6 +1172,7 @@ private:
         iFrameRequestMs = -1;
         if (error) {
             iFrameError = error;
+            Resume();
             return;
         }
         if (!iFrames) {
@@ -1174,6 +1185,18 @@ private:
         iFrameLatencyMs[iFrames++] = latency;
         if (iFrames < kFrames)
             RequestFrame();
+        else
+            Resume();
+    }
+
+    void Resume()
+    {
+        if (!iPaused)
+            return;
+        iPaused = false;
+        gPlayerPhase = "Play after pause";
+        iUtility->Play();
+        gPlayerPhase = "playing";
     }
 
     void RequestFrame()
@@ -1184,6 +1207,7 @@ private:
         if (error) {
             iFrameError = error;
             iFrameRequestMs = -1;
+            Resume();
         }
         gPlayerPhase = "playing";
     }
@@ -1222,8 +1246,16 @@ private:
             iSampleMs[iSamples] = played;
             iSamplePosition[iSamples++] = error ? error : static_cast<TInt>(position.Int64() / 1000);
         }
-        if (played >= 1000 && !iFrames && iFrameRequestMs < 0 && !iFrameError && !iFrameAsked) {
+        if (iFrameRequestMs >= 0 && now - iFrameRequestMs > 3000) {
+            iFrameTimedOut = true;
+            iFrameRequestMs = -1;
+            Resume();
+        }
+        if (iJob.frames && played >= 1000 && !iFrameAsked) {
             iFrameAsked = true;
+            gPlayerPhase = "PauseL";
+            TRAP(iPauseError, iUtility->PauseL());
+            iPaused = !iPauseError;
             RequestFrame();
         }
         if (played >= 1500 && !iScreenCopied) {
@@ -1270,15 +1302,19 @@ private:
             for (TInt i = 0; i < iSamples; ++i)
                 Log(" %d:%d", iSampleMs[i], iSamplePosition[i]);
             Log("\n");
-            Log("      GetFrameL: %d frames, error %d%s", iFrames, iFrameError,
-                iFrameRequestMs >= 0 ? ", a request never completed" : "");
-            if (iFrames) {
-                Log(", mode %d, %dx%d, mean BGR %d %d %d, latency ms", iFrameMode, iFrameSize.iWidth, iFrameSize.iHeight,
-                    iFrameMean[0], iFrameMean[1], iFrameMean[2]);
-                for (TInt i = 0; i < iFrames; ++i)
-                    Log(" %d", iFrameLatencyMs[i]);
+            if (iJob.frames) {
+                Log("      PauseL %d, GetFrameL: %d frames, error %d%s", iPauseError, iFrames, iFrameError,
+                    iFrameTimedOut                 ? ", gave up on a request after 3 s"
+                        : iFrameRequestMs >= 0 ? ", a request never completed"
+                                               : "");
+                if (iFrames) {
+                    Log(", mode %d, %dx%d, mean BGR %d %d %d, latency ms", iFrameMode, iFrameSize.iWidth,
+                        iFrameSize.iHeight, iFrameMean[0], iFrameMean[1], iFrameMean[2]);
+                    for (TInt i = 0; i < iFrames; ++i)
+                        Log(" %d", iFrameLatencyMs[i]);
+                }
+                Log("\n");
             }
-            Log("\n");
             if (iScreenCopied)
                 Log("      screen copy: error %d, mean BGR %d %d %d\n", iScreenError, iScreenMean[0], iScreenMean[1],
                     iScreenMean[2]);
@@ -1317,6 +1353,9 @@ private:
     static const TInt kFrames = 5;
     TInt iFrames { 0 };
     bool iFrameAsked { false };
+    bool iPaused { false };
+    bool iFrameTimedOut { false };
+    TInt iPauseError { 0 };
     TInt iFrameRequestMs { -1 };
     TInt iFrameError { 0 };
     TInt iFrameLatencyMs[kFrames] {};
@@ -1350,7 +1389,10 @@ void RunPlayerL(const PlayerJob& job)
     RWindowGroup group(ws);
     User::LeaveIfError(group.Construct(reinterpret_cast<TUint32>(&group), EFalse));
     CleanupClosePushL(group);
-    group.SetOrdinalPosition(0);
+    // In front of the shell that started the probe.
+    TInt front = group.SetOrdinalPositionErr(0, 10);
+    if (front)
+        Log("    %s: SetOrdinalPositionErr %d\n", job.label, front);
     RWindow window(ws);
     User::LeaveIfError(window.Construct(group, reinterpret_cast<TUint32>(&window)));
     CleanupClosePushL(window);
@@ -1391,20 +1433,20 @@ TInt PlayerThread(TAny* argument)
     return error;
 }
 
-PlayerJob MakePlayerJob(const TText* path, bool utility2)
+PlayerJob MakePlayerJob(const TText* path, bool utility2, bool frames = false)
 {
-    PlayerJob job { path, utility2, "" };
+    PlayerJob job { path, utility2, frames, "" };
     TPtrC name(path);
     TBuf8<40> file;
     file.Copy(name.Mid(name.LocateReverse('\\') + 1).Left(39));
-    snprintf(job.label, sizeof job.label, "%s-%s", utility2 ? "player2" : "player",
-        reinterpret_cast<const char*>(file.PtrZ()));
+    snprintf(job.label, sizeof job.label, "%s-%s%s", utility2 ? "player2" : "player",
+        reinterpret_cast<const char*>(file.PtrZ()), frames ? "-frames" : "");
     return job;
 }
 
-void RunPlayer(const TText* path, bool utility2)
+void RunPlayer(const TText* path, bool utility2, bool frames = false)
 {
-    PlayerJob job = MakePlayerJob(path, utility2);
+    PlayerJob job = MakePlayerJob(path, utility2, frames);
     JobThreadHandle handle;
     gPlayerPhase = "starting";
     if (StartJob(PlayerThread, &job, gPlayerPhase, handle))
@@ -1415,8 +1457,8 @@ const TText* const kClip360 = _S("c:\\data\\devvideoprobe\\avc-main-640x360.mp4"
 const TText* const kClip720 = _S("c:\\data\\devvideoprobe\\avc-high-1280x720.mp4");
 const TText* const kClip1080 = _S("c:\\data\\devvideoprobe\\avc-high-1920x1080.mp4");
 
-// The MMF players on clips with B-frames, then a player and an accelerated
-// DevVideo decoder at once, each order.
+// The MMF players on clips with B-frames, then GetFrameL, then a player and an
+// accelerated DevVideo decoder at once, each order.
 void Players(RArray<DecoderEntry>& decoders, const Stream* ipp)
 {
     Log("\nCVideoPlayerUtility with a window\n");
@@ -1426,6 +1468,11 @@ void Players(RArray<DecoderEntry>& decoders, const Stream* ipp)
     Log("\nCVideoPlayerUtility2 with a display window\n");
     RunPlayer(kClip720, true);
     RunPlayer(kClip1080, true);
+    Log("\nGetFrameL while paused\n");
+    RunPlayer(kClip720, false, true);
+    RunPlayer(kClip720, true, true);
+    if (!gAll)
+        return;
 
     TInt accelerated = -1;
     for (TInt d = 0; d < decoders.Count() && accelerated < 0; ++d) {
@@ -1522,7 +1569,7 @@ void RunL()
         if (!strcmp(streams[i].name, "avc-main-ipp-640x360.264"))
             ipp = &streams[i];
     }
-    if (ipp && !PastDeadline())
+    if (ipp && gAll && !PastDeadline())
         Concurrency(decoders, *ipp);
     if (PastDeadline())
         Log("\nDevVideo decodes stopped at the %d s limit\n", kRunSeconds);
@@ -1549,7 +1596,12 @@ int main()
     HAL::Get(HALData::EFastCounterFrequency, gCounterFrequency);
     HAL::Get(HALData::ENanoTickPeriod, gTickPeriod);
     gDeadline = User::NTickCount() + kRunSeconds * (1000000 / (gTickPeriod > 0 ? gTickPeriod : 1000));
-    Log("devvideoprobe start, fast counter %d Hz\n", gCounterFrequency);
+    TBuf<16> arguments;
+    if (User::CommandLineLength() <= arguments.MaxLength())
+        User::CommandLine(arguments);
+    arguments.Trim();
+    gAll = arguments.CompareF(_L("all")) == 0;
+    Log("devvideoprobe start%s, fast counter %d Hz\n", gAll ? " (all)" : "", gCounterFrequency);
 
     CTrapCleanup* cleanup = CTrapCleanup::New();
     CActiveScheduler* scheduler = new CActiveScheduler;
