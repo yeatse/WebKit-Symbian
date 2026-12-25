@@ -279,6 +279,12 @@ public:
     virtual void confirmComposition(Text) = 0;
     // Removes the composition.
     virtual void cancelComposition() = 0;
+    // Page-text search, implemented by the AVKON find command. Highlights
+    // every match and moves the selection to the next match in the requested
+    // direction. Returns the number of matches, capped for a slow phone.
+    virtual unsigned findText(Text, bool /*forward*/ = true) { return 0; }
+    // Removes the find highlights, e.g. before a different query.
+    virtual void clearFindText() { }
     // The caret in view coordinates.
     virtual Rect caretRect() const = 0;
 };

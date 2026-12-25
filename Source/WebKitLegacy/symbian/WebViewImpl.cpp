@@ -70,6 +70,7 @@
 #include <WebCore/FrameTreeSyncData.h>
 #include <WebCore/EventNames.h>
 #include <WebCore/EventHandler.h>
+#include <WebCore/FindOptions.h>
 #include <WebCore/FocusController.h>
 #include <WebCore/LocalFrame.h>
 #include <WebCore/FrameLoadRequest.h>
@@ -936,6 +937,43 @@ void WebViewImpl::stop()
 {
     m_client.cancelAuthenticationChallenge(0);
     m_page->localMainFrame()->loader().stopAllLoaders();
+}
+
+unsigned WebViewImpl::findText(Text text, bool forward)
+{
+    // The browser shell owns the query prompt. This method uses WebCore's
+    // native text-match markers and selection, so the page itself is not
+    // modified and no script needs to be injected.
+    if (!text.characters || text.length <= 0 || !m_page)
+        return 0;
+    String target = toString(text);
+    if (target.isEmpty())
+        return 0;
+    m_page->unmarkAllTextMatches();
+    FindOptions options;
+    options.add(FindOption::CaseInsensitive);
+    options.add(FindOption::WrapAround);
+    if (!forward)
+        options.add(FindOption::Backwards);
+    constexpr unsigned maximumMatches = 1000;
+    const unsigned matches = m_page->markAllMatchesForText(target, options, true, maximumMatches);
+    if (!matches)
+        return 0;
+    // Start at the current selection and advance to the next match. If the
+    // selection cannot be found, clear markers so the UI does not lie.
+    auto found = m_page->findString(target, options);
+    if (!found.range) {
+        m_page->unmarkAllTextMatches();
+        return 0;
+    }
+    m_page->revealCurrentSelection();
+    return matches;
+}
+
+void WebViewImpl::clearFindText()
+{
+    if (m_page)
+        m_page->unmarkAllTextMatches();
 }
 
 void WebViewImpl::goBack()

@@ -107,6 +107,8 @@ private:
     void load(const char* url) final;
     void reload() final;
     void stop() final;
+    unsigned findText(Text, bool) final;
+    void clearFindText() final;
     void goBack() final;
     void goForward() final;
     bool canGoBack() const final;

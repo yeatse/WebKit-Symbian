@@ -21,6 +21,7 @@
 #include <akndoc.h>
 #include <aknlists.h>
 #include <aknPopup.h>
+#include <AknQueryDialog.h>
 #include <badesca.h>
 #include <bautils.h>
 #include <stdio.h>
@@ -46,6 +47,7 @@ const TInt KUrlBarHeight = 48;
 const TInt KSuggestionMargin = 6;
 const TInt KSuggestionMaxCount = 6;
 const TInt KUrlMaxLength = 2048;
+const TInt KFindMaxLength = 256;
 
 enum TBrowserCommand {
     ECmdOptions = 0x6000,
@@ -65,6 +67,8 @@ enum TBrowserCommand {
     ECmdSelectAll,
     ECmdDownloadStatus,
     ECmdCancelDownload,
+    ECmdFindText,
+    ECmdFindNext,
 };
 
 // Whether a URL needs the network connection: anything but a local file or
@@ -314,6 +318,8 @@ private:
     // Lists the pages and loads the chosen one. aExtraItem, if any, is
     // shown last; returns ETrue if it was chosen.
     TBool ShowPageListL(const TDesC& aTitle, const CPageList& aPages, const TDesC& aExtraItem);
+    void ShowFindDialogL();
+    void FindNextL();
 
     // MWebContainerObserver
     void WebTitleChanged(const TDesC& aTitle) override;
@@ -352,6 +358,7 @@ private:
     TBool iLoading { EFalse };
     TBool iDownloading { EFalse };
     TBuf<96> iDownloadStatus;
+    TBuf<KFindMaxLength> iFindText;
     TInt iProgress { 0 };
     // With curl's trace on, logs that the UI thread still runs.
     CPeriodic* iHeartbeat { nullptr };
@@ -708,8 +715,8 @@ void CBrowserAppUi::BeginTeardown()
 
 void CBrowserAppUi::SetSoftkeysL()
 {
-    iSoftkeys->SetCommandL(CEikButtonGroupContainer::ELeftSoftkeyPosition, ECmdOptions, _L("Options"));
-    iSoftkeys->SetCommandL(CEikButtonGroupContainer::ERightSoftkeyPosition, ECmdBack, _L("Back"));
+    iSoftkeys->SetCommandL(CEikButtonGroupContainer::ELeftSoftkeyPosition, ECmdOptions, _L("选项"));
+    iSoftkeys->SetCommandL(CEikButtonGroupContainer::ERightSoftkeyPosition, ECmdBack, _L("返回"));
     iSoftkeys->MakeCommandVisible(ECmdOptions, ETrue);
     iSoftkeys->MakeCommandVisible(ECmdBack, ETrue);
     iSoftkeys->DrawNow();
@@ -848,8 +855,14 @@ void CBrowserAppUi::HandleCommandL(TInt aCommand)
     case ECmdGoTo:
         FocusUrlBarL();
         break;
+    case ECmdFindText:
+        ShowFindDialogL();
+        break;
+    case ECmdFindNext:
+        FindNextL();
+        break;
     case ECmdBookmarks:
-        ShowPageListL(_L("Bookmarks"), *iBookmarks, KNullDesC);
+        ShowPageListL(_L("书签"), *iBookmarks, KNullDesC);
         break;
     case ECmdAddBookmark:
         if (iUrl)
@@ -860,7 +873,7 @@ void CBrowserAppUi::HandleCommandL(TInt aCommand)
             iBookmarks->Remove(iBookmarks->Find(*iUrl));
         break;
     case ECmdHistory:
-        if (ShowPageListL(_L("History"), *iHistory, _L("Clear history")))
+        if (ShowPageListL(_L("浏览历史"), *iHistory, _L("清除浏览历史")))
             iHistory->Reset();
         break;
     case ECmdBack:
@@ -911,38 +924,44 @@ void CBrowserAppUi::ShowOptionsMenuL()
     CleanupClosePushL(commands);
     CDesCArrayFlat* items = new (ELeave) CDesCArrayFlat(8);
     CleanupStack::PushL(items);
-    items->AppendL(_L("Go to address"));
+    items->AppendL(_L("转至网址"));
     commands.AppendL(ECmdGoTo);
+    items->AppendL(_L("查找字词"));
+    commands.AppendL(ECmdFindText);
+    if (iFindText.Length()) {
+        items->AppendL(_L("查找下一个"));
+        commands.AppendL(ECmdFindNext);
+    }
     if (iBookmarks->Count()) {
-        items->AppendL(_L("Bookmarks"));
+        items->AppendL(_L("书签"));
         commands.AppendL(ECmdBookmarks);
     }
     if (iUrl && iBookmarks->Find(*iUrl) != KErrNotFound) {
-        items->AppendL(_L("Remove bookmark"));
+        items->AppendL(_L("删除书签"));
         commands.AppendL(ECmdRemoveBookmark);
     } else if (iUrl) {
-        items->AppendL(_L("Add bookmark"));
+        items->AppendL(_L("存为书签"));
         commands.AppendL(ECmdAddBookmark);
     }
     if (iHistory->Count()) {
-        items->AppendL(_L("History"));
+        items->AppendL(_L("浏览历史"));
         commands.AppendL(ECmdHistory);
     }
     if (webView.canGoForward()) {
-        items->AppendL(_L("Forward"));
+        items->AppendL(_L("前进"));
         commands.AppendL(ECmdForward);
     }
-    items->AppendL(iLoading ? _L("Stop") : _L("Reload"));
+    items->AppendL(iLoading ? _L("停止") : _L("重新载入"));
     commands.AppendL(iLoading ? ECmdStop : ECmdReload);
     if (iDownloading) {
         items->AppendL(iDownloadStatus);
         commands.AppendL(ECmdDownloadStatus);
-        items->AppendL(_L("Cancel download"));
+        items->AppendL(_L("取消下载"));
         commands.AppendL(ECmdCancelDownload);
     }
     const EditCommand editActions[] = { EditCommand::Cut, EditCommand::Copy, EditCommand::Paste, EditCommand::SelectAll };
     const TInt editCommands[] = { ECmdCut, ECmdCopy, ECmdPaste, ECmdSelectAll };
-    const TPtrC editLabels[] = { _L("Cut"), _L("Copy"), _L("Paste"), _L("Select all") };
+    const TPtrC editLabels[] = { _L("剪切"), _L("复制"), _L("粘贴"), _L("全选") };
     for (TInt i = 0; i < 4; ++i) {
         TBool enabled = iUrlBar->IsFocused() ? iUrlBar->CanEdit(editActions[i]) : webView.canExecuteEditCommand(editActions[i]);
         if (enabled) {
@@ -950,7 +969,7 @@ void CBrowserAppUi::ShowOptionsMenuL()
             commands.AppendL(editCommands[i]);
         }
     }
-    items->AppendL(_L("Exit"));
+    items->AppendL(_L("退出"));
     commands.AppendL(ECmdExit);
     TInt index = -1;
     TRAPD(error, index = ShowPopupListL(KNullDesC, *items, 0));
@@ -960,6 +979,43 @@ void CBrowserAppUi::ShowOptionsMenuL()
     CleanupStack::PopAndDestroy(2, &commands);
     if (command)
         HandleCommandL(command);
+}
+
+void CBrowserAppUi::ShowFindDialogL()
+{
+    TBuf<KFindMaxLength> value;
+    value.Copy(iFindText);
+    CAknTextQueryDialog* dialog = CAknTextQueryDialog::NewL(value);
+    dialog->SetMaxLength(KFindMaxLength);
+    if (!dialog->ExecuteLD(R_BROWSER_PROMPT, _L("查找字词")))
+        return;
+    value.Trim();
+    iFindText.Copy(value);
+    if (!iFindText.Length()) {
+        iWebContainer->WebView().clearFindText();
+        return;
+    }
+    FocusPageL();
+    FindNextL();
+}
+
+void CBrowserAppUi::FindNextL()
+{
+    if (!iFindText.Length()) {
+        ShowFindDialogL();
+        return;
+    }
+    FocusPageL();
+    TPtr searchText = iFindText.Des();
+    Text text = { reinterpret_cast<const uint16_t*>(searchText.Ptr()), searchText.Length() };
+    const TInt matches = static_cast<TInt>(iWebContainer->WebView().findText(text, ETrue));
+    TBuf<64> message;
+    if (matches > 0)
+        message.Format(_L("已找到 %d 处匹配"), matches);
+    else
+        message.Copy(_L("未找到匹配的字词"));
+    CEikonEnv::InfoWinL(message, KNullDesC);
+    FocusPageL();
 }
 
 TBool CBrowserAppUi::ShowPageListL(const TDesC& aTitle, const CPageList& aPages, const TDesC& aExtraItem)
@@ -1041,13 +1097,13 @@ void CBrowserAppUi::WebDownloadProgress(TBool active, uint64_t received, int64_t
     if (iClosing)
         return;
     iDownloading = active;
-    iDownloadStatus.Copy(_L("Downloaded "));
+    iDownloadStatus.Copy(_L("已下载 "));
     iDownloadStatus.AppendNum(static_cast<TInt64>(received));
     if (total >= 0) {
         iDownloadStatus.Append(_L(" / "));
         iDownloadStatus.AppendNum(static_cast<TInt64>(total));
     }
-    iDownloadStatus.Append(_L(" bytes"));
+    iDownloadStatus.Append(_L(" 字节"));
     // A known length uses the URL bar's existing progress line. For unknown
     // length, the Options status gives the actual byte count without a fake %.
     if (active && total > 0)
