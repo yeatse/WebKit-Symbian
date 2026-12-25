@@ -77,6 +77,7 @@ enum TBrowserCommand {
     ECmdToggleFullscreen,
     ECmdToggleImages,
     ECmdPageInfo,
+    ECmdClearCookies,
 };
 
 // Whether a URL needs the network connection: anything but a local file or
@@ -925,6 +926,16 @@ void CBrowserAppUi::HandleCommandL(TInt aCommand)
         if (ShowPageListL(_L("浏览历史"), *iHistory, _L("清除浏览历史")))
             iHistory->Reset();
         break;
+    case ECmdClearCookies:
+        if (CEikonEnv::QueryWinL(_L("清除所有网站的 Cookie？已登录的网站可能需要重新登录。"), _L("清除 Cookie"))) {
+            webView.clearCookies();
+            if (iUrl && iUrl->Length()) {
+                webView.reload();
+                CEikonEnv::InfoWinL(_L("已清除 Cookie"), _L("当前网页已重新载入"));
+            } else
+                CEikonEnv::InfoWinL(_L("已清除 Cookie"), KNullDesC);
+        }
+        break;
     case ECmdBack:
         if (webView.canGoBack())
             webView.goBack();
@@ -1008,6 +1019,8 @@ void CBrowserAppUi::ShowOptionsMenuL()
         items->AppendL(_L("浏览历史"));
         commands.AppendL(ECmdHistory);
     }
+    items->AppendL(_L("清除 Cookie"));
+    commands.AppendL(ECmdClearCookies);
     if (webView.canGoForward()) {
         items->AppendL(_L("前进"));
         commands.AppendL(ECmdForward);

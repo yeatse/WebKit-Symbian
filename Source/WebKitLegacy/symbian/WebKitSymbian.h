@@ -290,6 +290,8 @@ public:
     virtual bool zoomPage(bool /*zoomIn*/) { return false; }
     // Controls whether newly loaded pages fetch and display images.
     virtual void setImagesEnabled(bool) { }
+    // Removes every stored cookie. The next request starts signed out.
+    virtual void clearCookies() { }
     // The caret in view coordinates.
     virtual Rect caretRect() const = 0;
 };

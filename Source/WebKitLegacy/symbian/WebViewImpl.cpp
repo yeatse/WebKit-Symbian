@@ -999,6 +999,12 @@ void WebViewImpl::setImagesEnabled(bool enabled)
     m_page->settings().setLoadsImagesAutomatically(enabled);
 }
 
+void WebViewImpl::clearCookies()
+{
+    // CookieJarDB removes the rows synchronously on this platform.
+    NetworkStorageSessionMap::defaultStorageSession().deleteAllCookies([] { });
+}
+
 void WebViewImpl::goBack()
 {
     m_client.cancelAuthenticationChallenge(0);

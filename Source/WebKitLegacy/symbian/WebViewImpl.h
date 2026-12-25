@@ -111,6 +111,7 @@ private:
     void clearFindText() final;
     bool zoomPage(bool) final;
     void setImagesEnabled(bool) final;
+    void clearCookies() final;
     void goBack() final;
     void goForward() final;
     bool canGoBack() const final;
