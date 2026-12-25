@@ -294,6 +294,9 @@ public:
     virtual void clearCookies() { }
     // Removes site-local storage for every origin.
     virtual void clearLocalStorage() { }
+    // When true, requests carry a desktop browser User-Agent instead of the
+    // default Symbian mobile one. The embedding reloads the current page.
+    virtual void setDesktopUserAgent(bool /*desktop*/) { }
     // The caret in view coordinates.
     virtual Rect caretRect() const = 0;
 };

@@ -82,6 +82,7 @@ enum TBrowserCommand {
     ECmdOrientationLandscape,
     ECmdOrientationPortrait,
     ECmdOrientationAutomatic,
+    ECmdToggleDesktopSite,
 };
 
 // Whether a URL needs the network connection: anything but a local file or
@@ -376,6 +377,7 @@ private:
     TBuf<KFindMaxLength> iFindText;
     TBool iFullscreen { EFalse };
     TBool iImagesEnabled { ETrue };
+    TBool iDesktopSite { EFalse };
     TInt iProgress { 0 };
     // With curl's trace on, logs that the UI thread still runs.
     CPeriodic* iHeartbeat { nullptr };
@@ -908,6 +910,14 @@ void CBrowserAppUi::HandleCommandL(TInt aCommand)
         CEikonEnv::InfoWinL(iImagesEnabled ? _L("已开启图片加载") : _L("已关闭图片加载"),
             _L("当前网页已重新载入"));
         break;
+    case ECmdToggleDesktopSite:
+        iDesktopSite = !iDesktopSite;
+        webView.setDesktopUserAgent(iDesktopSite);
+        if (iUrl && iUrl->Length())
+            webView.reload();
+        CEikonEnv::InfoWinL(iDesktopSite ? _L("已切换到电脑版网页") : _L("已切换到手机版网页"),
+            _L("当前网页已重新载入"));
+        break;
     case ECmdPageInfo:
         if (iUrl)
             CEikonEnv::InfoWinL(iTitle && iTitle->Length() ? *iTitle : *iUrl, *iUrl);
@@ -1034,6 +1044,8 @@ void CBrowserAppUi::ShowOptionsMenuL()
     commands.AppendL(ECmdToggleFullscreen);
     items->AppendL(iImagesEnabled ? _L("不加载图片") : _L("显示图片"));
     commands.AppendL(ECmdToggleImages);
+    items->AppendL(iDesktopSite ? _L("手机版网页") : _L("电脑版网页"));
+    commands.AppendL(ECmdToggleDesktopSite);
     if (iBookmarks->Count()) {
         items->AppendL(_L("书签"));
         commands.AppendL(ECmdBookmarks);

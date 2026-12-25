@@ -1010,6 +1010,11 @@ void WebViewImpl::clearLocalStorage()
     WebKit::WebStorageNamespaceProvider::clearLocalStorageForAllOrigins();
 }
 
+void WebViewImpl::setDesktopUserAgent(bool desktop)
+{
+    m_desktopUserAgent = desktop;
+}
+
 void WebViewImpl::goBack()
 {
     m_client.cancelAuthenticationChallenge(0);

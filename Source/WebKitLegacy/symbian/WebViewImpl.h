@@ -67,6 +67,7 @@ public:
     SymbianDownloadManager& downloads() const { return m_downloads; }
     WebCore::Page& page() const { return *m_page; }
     WebCore::IntSize size() const { return m_size; }
+    bool desktopUserAgent() const { return m_desktopUserAgent; }
 
     // From the WebCore clients.
     void invalidate(const WebCore::IntRect&);
@@ -113,6 +114,7 @@ private:
     void setImagesEnabled(bool) final;
     void clearCookies() final;
     void clearLocalStorage() final;
+    void setDesktopUserAgent(bool) final;
     void goBack() final;
     void goForward() final;
     bool canGoBack() const final;
@@ -176,6 +178,7 @@ private:
 
     unsigned m_touchCapacity { 0 };
     unsigned m_touchGeneration { 0 };
+    bool m_desktopUserAgent { false };
     bool m_touchDOMCancelled { false };
     bool m_touchAllowsDoubleTap { true };
     Vector<TouchPoint> m_touchPoints;
