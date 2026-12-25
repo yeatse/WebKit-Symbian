@@ -1006,8 +1006,7 @@ void CBrowserAppUi::FindNextL()
         return;
     }
     FocusPageL();
-    TPtr searchText = iFindText.Des();
-    Text text = { reinterpret_cast<const uint16_t*>(searchText.Ptr()), searchText.Length() };
+    Text text = { reinterpret_cast<const uint16_t*>(iFindText.Ptr()), iFindText.Length() };
     const TInt matches = static_cast<TInt>(iWebContainer->WebView().findText(text, ETrue));
     TBuf<64> message;
     if (matches > 0)
