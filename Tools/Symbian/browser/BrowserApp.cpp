@@ -21,6 +21,7 @@
 #include <akndoc.h>
 #include <aknlists.h>
 #include <aknPopup.h>
+#include <AknQueryDialog.h>
 #include <badesca.h>
 #include <bautils.h>
 #include <stdio.h>
@@ -46,13 +47,17 @@ const TInt KUrlBarHeight = 48;
 const TInt KSuggestionMargin = 6;
 const TInt KSuggestionMaxCount = 6;
 const TInt KUrlMaxLength = 2048;
+const TInt KFindMaxLength = 256;
+const TInt KBookmarkTitleMaxLength = 256;
 
 enum TBrowserCommand {
     ECmdOptions = 0x6000,
     ECmdGoTo,
+    ECmdHome,
     ECmdBookmarks,
     ECmdAddBookmark,
     ECmdRemoveBookmark,
+    ECmdRenameBookmark,
     ECmdHistory,
     ECmdBack,
     ECmdForward,
@@ -65,6 +70,19 @@ enum TBrowserCommand {
     ECmdSelectAll,
     ECmdDownloadStatus,
     ECmdCancelDownload,
+    ECmdFindText,
+    ECmdFindNext,
+    ECmdZoomIn,
+    ECmdZoomOut,
+    ECmdToggleFullscreen,
+    ECmdToggleImages,
+    ECmdPageInfo,
+    ECmdClearCookies,
+    ECmdClearLocalStorage,
+    ECmdOrientationLandscape,
+    ECmdOrientationPortrait,
+    ECmdOrientationAutomatic,
+    ECmdToggleDesktopSite,
 };
 
 // Whether a URL needs the network connection: anything but a local file or
@@ -314,6 +332,10 @@ private:
     // Lists the pages and loads the chosen one. aExtraItem, if any, is
     // shown last; returns ETrue if it was chosen.
     TBool ShowPageListL(const TDesC& aTitle, const CPageList& aPages, const TDesC& aExtraItem);
+    void ShowFindDialogL();
+    void FindNextL();
+    void ShowRenameBookmarkDialogL();
+    void SetFullscreenL(TBool aOn);
 
     // MWebContainerObserver
     void WebTitleChanged(const TDesC& aTitle) override;
@@ -352,6 +374,10 @@ private:
     TBool iLoading { EFalse };
     TBool iDownloading { EFalse };
     TBuf<96> iDownloadStatus;
+    TBuf<KFindMaxLength> iFindText;
+    TBool iFullscreen { EFalse };
+    TBool iImagesEnabled { ETrue };
+    TBool iDesktopSite { EFalse };
     TInt iProgress { 0 };
     // With curl's trace on, logs that the UI thread still runs.
     CPeriodic* iHeartbeat { nullptr };
@@ -708,8 +734,8 @@ void CBrowserAppUi::BeginTeardown()
 
 void CBrowserAppUi::SetSoftkeysL()
 {
-    iSoftkeys->SetCommandL(CEikButtonGroupContainer::ELeftSoftkeyPosition, ECmdOptions, _L("Options"));
-    iSoftkeys->SetCommandL(CEikButtonGroupContainer::ERightSoftkeyPosition, ECmdBack, _L("Back"));
+    iSoftkeys->SetCommandL(CEikButtonGroupContainer::ELeftSoftkeyPosition, ECmdOptions, _L("选项"));
+    iSoftkeys->SetCommandL(CEikButtonGroupContainer::ERightSoftkeyPosition, ECmdBack, _L("返回"));
     iSoftkeys->MakeCommandVisible(ECmdOptions, ETrue);
     iSoftkeys->MakeCommandVisible(ECmdBack, ETrue);
     iSoftkeys->DrawNow();
@@ -740,9 +766,12 @@ void CBrowserAppUi::LayoutControls()
     TRect rect = ApplicationRect();
     iSoftkeys->SetBoundingRect(rect);
     iSoftkeys->ReduceRect(rect);
-    TRect urlRect = rect;
-    urlRect.SetHeight(KUrlBarHeight);
-    rect.iTl.iY = urlRect.iBr.iY;
+    if (!iFullscreen) {
+        TRect urlRect = rect;
+        urlRect.SetHeight(KUrlBarHeight);
+        rect.iTl.iY = urlRect.iBr.iY;
+        iUrlBar->SetRect(urlRect);
+    }
     if (iSplitInput) {
         // While the split view input is open, the client rectangle is the
         // part of the screen above it.
@@ -750,10 +779,12 @@ void CBrowserAppUi::LayoutControls()
         if (visibleBottom > rect.iTl.iY)
             rect.iBr.iY = Min(rect.iBr.iY, visibleBottom);
     }
-    iUrlBar->SetRect(urlRect);
     iWebContainer->SetRect(rect);
     TRect suggestionsRect = rect;
-    suggestionsRect.SetHeight(Min(rect.Height(), iSuggestions->Count() * iSuggestions->RowHeight()));
+    if (iFullscreen)
+        suggestionsRect.SetSize(TSize(0, 0));
+    else
+        suggestionsRect.SetHeight(Min(rect.Height(), iSuggestions->Count() * iSuggestions->RowHeight()));
     iSuggestions->SetRect(suggestionsRect);
 }
 
@@ -826,6 +857,8 @@ void CBrowserAppUi::NetworkConnectionReady(TInt)
 
 void CBrowserAppUi::FocusUrlBarL()
 {
+    if (iFullscreen)
+        SetFullscreenL(EFalse);
     iWebContainer->SetFocus(EFalse);
     iUrlBar->StartEditingL();
 }
@@ -848,8 +881,49 @@ void CBrowserAppUi::HandleCommandL(TInt aCommand)
     case ECmdGoTo:
         FocusUrlBarL();
         break;
+    case ECmdHome:
+        if (iFullscreen)
+            SetFullscreenL(EFalse);
+        LoadUrlL(_L("file:///C:/Data/WebKit/home.html"));
+        FocusPageL();
+        break;
+    case ECmdFindText:
+        ShowFindDialogL();
+        break;
+    case ECmdFindNext:
+        FindNextL();
+        break;
+    case ECmdZoomIn:
+        webView.zoomPage(ETrue);
+        break;
+    case ECmdZoomOut:
+        webView.zoomPage(EFalse);
+        break;
+    case ECmdToggleFullscreen:
+        SetFullscreenL(!iFullscreen);
+        break;
+    case ECmdToggleImages:
+        iImagesEnabled = !iImagesEnabled;
+        webView.setImagesEnabled(iImagesEnabled);
+        if (iUrl && iUrl->Length())
+            webView.reload();
+        CEikonEnv::InfoWinL(iImagesEnabled ? _L("已开启图片加载") : _L("已关闭图片加载"),
+            _L("当前网页已重新载入"));
+        break;
+    case ECmdToggleDesktopSite:
+        iDesktopSite = !iDesktopSite;
+        webView.setDesktopUserAgent(iDesktopSite);
+        if (iUrl && iUrl->Length())
+            webView.reload();
+        CEikonEnv::InfoWinL(iDesktopSite ? _L("已切换到电脑版网页") : _L("已切换到手机版网页"),
+            _L("当前网页已重新载入"));
+        break;
+    case ECmdPageInfo:
+        if (iUrl)
+            CEikonEnv::InfoWinL(iTitle && iTitle->Length() ? *iTitle : *iUrl, *iUrl);
+        break;
     case ECmdBookmarks:
-        ShowPageListL(_L("Bookmarks"), *iBookmarks, KNullDesC);
+        ShowPageListL(_L("书签"), *iBookmarks, KNullDesC);
         break;
     case ECmdAddBookmark:
         if (iUrl)
@@ -859,10 +933,51 @@ void CBrowserAppUi::HandleCommandL(TInt aCommand)
         if (iUrl && iBookmarks->Find(*iUrl) != KErrNotFound)
             iBookmarks->Remove(iBookmarks->Find(*iUrl));
         break;
+    case ECmdRenameBookmark:
+        ShowRenameBookmarkDialogL();
+        break;
     case ECmdHistory:
-        if (ShowPageListL(_L("History"), *iHistory, _L("Clear history")))
+        if (ShowPageListL(_L("浏览历史"), *iHistory, _L("清除浏览历史")))
             iHistory->Reset();
         break;
+    case ECmdClearCookies:
+        if (CEikonEnv::QueryWinL(_L("清除所有网站的 Cookie？已登录的网站可能需要重新登录。"), _L("清除 Cookie"))) {
+            webView.clearCookies();
+            if (iUrl && iUrl->Length()) {
+                webView.reload();
+                CEikonEnv::InfoWinL(_L("已清除 Cookie"), _L("当前网页已重新载入"));
+            } else
+                CEikonEnv::InfoWinL(_L("已清除 Cookie"), KNullDesC);
+        }
+        break;
+    case ECmdClearLocalStorage:
+        if (CEikonEnv::QueryWinL(_L("清除所有网站的本地存储数据？网站保存的设置可能丢失。"), _L("清除本地存储"))) {
+            webView.clearLocalStorage();
+            if (iUrl && iUrl->Length()) {
+                webView.reload();
+                CEikonEnv::InfoWinL(_L("已清除本地存储"), _L("当前网页已重新载入"));
+            } else
+                CEikonEnv::InfoWinL(_L("已清除本地存储"), KNullDesC);
+        }
+        break;
+    case ECmdOrientationLandscape: {
+        TRAPD(error, SetOrientationL(CAknAppUiBase::EAppUiOrientationLandscape));
+        if (error)
+            BrowserLog("orientation: cannot set landscape (%d)", error);
+        break;
+    }
+    case ECmdOrientationPortrait: {
+        TRAPD(error, SetOrientationL(CAknAppUiBase::EAppUiOrientationPortrait));
+        if (error)
+            BrowserLog("orientation: cannot set portrait (%d)", error);
+        break;
+    }
+    case ECmdOrientationAutomatic: {
+        TRAPD(error, SetOrientationL(CAknAppUiBase::EAppUiOrientationAutomatic));
+        if (error)
+            BrowserLog("orientation: cannot set automatic (%d)", error);
+        break;
+    }
     case ECmdBack:
         if (webView.canGoBack())
             webView.goBack();
@@ -911,38 +1026,74 @@ void CBrowserAppUi::ShowOptionsMenuL()
     CleanupClosePushL(commands);
     CDesCArrayFlat* items = new (ELeave) CDesCArrayFlat(8);
     CleanupStack::PushL(items);
-    items->AppendL(_L("Go to address"));
+    items->AppendL(_L("转至网址"));
     commands.AppendL(ECmdGoTo);
+    items->AppendL(_L("主页"));
+    commands.AppendL(ECmdHome);
+    items->AppendL(_L("查找字词"));
+    commands.AppendL(ECmdFindText);
+    if (iFindText.Length()) {
+        items->AppendL(_L("查找下一个"));
+        commands.AppendL(ECmdFindNext);
+    }
+    items->AppendL(_L("放大"));
+    commands.AppendL(ECmdZoomIn);
+    items->AppendL(_L("缩小"));
+    commands.AppendL(ECmdZoomOut);
+    items->AppendL(iFullscreen ? _L("退出全屏") : _L("全屏"));
+    commands.AppendL(ECmdToggleFullscreen);
+    items->AppendL(iImagesEnabled ? _L("不加载图片") : _L("显示图片"));
+    commands.AppendL(ECmdToggleImages);
+    items->AppendL(iDesktopSite ? _L("手机版网页") : _L("电脑版网页"));
+    commands.AppendL(ECmdToggleDesktopSite);
     if (iBookmarks->Count()) {
-        items->AppendL(_L("Bookmarks"));
+        items->AppendL(_L("书签"));
         commands.AppendL(ECmdBookmarks);
     }
     if (iUrl && iBookmarks->Find(*iUrl) != KErrNotFound) {
-        items->AppendL(_L("Remove bookmark"));
+        items->AppendL(_L("删除书签"));
         commands.AppendL(ECmdRemoveBookmark);
+        items->AppendL(_L("重命名书签"));
+        commands.AppendL(ECmdRenameBookmark);
     } else if (iUrl) {
-        items->AppendL(_L("Add bookmark"));
+        items->AppendL(_L("存为书签"));
         commands.AppendL(ECmdAddBookmark);
     }
     if (iHistory->Count()) {
-        items->AppendL(_L("History"));
+        items->AppendL(_L("浏览历史"));
         commands.AppendL(ECmdHistory);
     }
+    items->AppendL(_L("清除 Cookie"));
+    commands.AppendL(ECmdClearCookies);
+    items->AppendL(_L("清除本地存储"));
+    commands.AppendL(ECmdClearLocalStorage);
+    if (OrientationCanBeChanged()) {
+        items->AppendL(_L("横屏浏览"));
+        commands.AppendL(ECmdOrientationLandscape);
+        items->AppendL(_L("竖屏浏览"));
+        commands.AppendL(ECmdOrientationPortrait);
+        items->AppendL(_L("自动旋转"));
+        commands.AppendL(ECmdOrientationAutomatic);
+    }
     if (webView.canGoForward()) {
-        items->AppendL(_L("Forward"));
+        items->AppendL(_L("前进"));
         commands.AppendL(ECmdForward);
     }
-    items->AppendL(iLoading ? _L("Stop") : _L("Reload"));
+    if (iUrl) {
+        items->AppendL(_L("页面信息"));
+        commands.AppendL(ECmdPageInfo);
+    }
+    items->AppendL(iLoading ? _L("停止") : _L("重新载入"));
     commands.AppendL(iLoading ? ECmdStop : ECmdReload);
     if (iDownloading) {
         items->AppendL(iDownloadStatus);
         commands.AppendL(ECmdDownloadStatus);
-        items->AppendL(_L("Cancel download"));
+        items->AppendL(_L("取消下载"));
         commands.AppendL(ECmdCancelDownload);
     }
     const EditCommand editActions[] = { EditCommand::Cut, EditCommand::Copy, EditCommand::Paste, EditCommand::SelectAll };
     const TInt editCommands[] = { ECmdCut, ECmdCopy, ECmdPaste, ECmdSelectAll };
-    const TPtrC editLabels[] = { _L("Cut"), _L("Copy"), _L("Paste"), _L("Select all") };
+    const TPtrC editLabels[] = { _L("剪切"), _L("复制"), _L("粘贴"), _L("全选") };
     for (TInt i = 0; i < 4; ++i) {
         TBool enabled = iUrlBar->IsFocused() ? iUrlBar->CanEdit(editActions[i]) : webView.canExecuteEditCommand(editActions[i]);
         if (enabled) {
@@ -950,7 +1101,7 @@ void CBrowserAppUi::ShowOptionsMenuL()
             commands.AppendL(editCommands[i]);
         }
     }
-    items->AppendL(_L("Exit"));
+    items->AppendL(_L("退出"));
     commands.AppendL(ECmdExit);
     TInt index = -1;
     TRAPD(error, index = ShowPopupListL(KNullDesC, *items, 0));
@@ -960,6 +1111,76 @@ void CBrowserAppUi::ShowOptionsMenuL()
     CleanupStack::PopAndDestroy(2, &commands);
     if (command)
         HandleCommandL(command);
+}
+
+void CBrowserAppUi::SetFullscreenL(TBool aOn)
+{
+    if (iFullscreen == aOn)
+        return;
+    iFullscreen = aOn;
+    if (aOn) {
+        SuggestL(nullptr);
+        FocusPageL();
+        iUrlBar->MakeVisible(EFalse);
+    } else {
+        iUrlBar->MakeVisible(ETrue);
+    }
+    LayoutControls();
+    FocusPageL();
+}
+
+void CBrowserAppUi::ShowFindDialogL()
+{
+    TBuf<KFindMaxLength> value;
+    value.Copy(iFindText);
+    CAknTextQueryDialog* dialog = CAknTextQueryDialog::NewL(value);
+    dialog->SetMaxLength(KFindMaxLength);
+    if (!dialog->ExecuteLD(R_BROWSER_PROMPT, _L("查找字词")))
+        return;
+    value.Trim();
+    iFindText.Copy(value);
+    if (!iFindText.Length()) {
+        iWebContainer->WebView().clearFindText();
+        return;
+    }
+    FocusPageL();
+    FindNextL();
+}
+
+void CBrowserAppUi::ShowRenameBookmarkDialogL()
+{
+    if (!iUrl)
+        return;
+    const TInt index = iBookmarks->Find(*iUrl);
+    if (index == KErrNotFound)
+        return;
+    TBuf<KBookmarkTitleMaxLength> value;
+    value.Copy(iBookmarks->Label(index).Left(KBookmarkTitleMaxLength));
+    value.Trim();
+    CAknTextQueryDialog* dialog = CAknTextQueryDialog::NewL(value);
+    dialog->SetMaxLength(KBookmarkTitleMaxLength);
+    if (!dialog->ExecuteLD(R_BROWSER_PROMPT, _L("重命名书签")))
+        return;
+    value.Trim();
+    iBookmarks->SetTitleL(*iUrl, value);
+}
+
+void CBrowserAppUi::FindNextL()
+{
+    if (!iFindText.Length()) {
+        ShowFindDialogL();
+        return;
+    }
+    FocusPageL();
+    Text text = { reinterpret_cast<const uint16_t*>(iFindText.Ptr()), iFindText.Length() };
+    const TInt matches = static_cast<TInt>(iWebContainer->WebView().findText(text, ETrue));
+    TBuf<64> message;
+    if (matches > 0)
+        message.Format(_L("已找到 %d 处匹配"), matches);
+    else
+        message.Copy(_L("未找到匹配的字词"));
+    CEikonEnv::InfoWinL(message, KNullDesC);
+    FocusPageL();
 }
 
 TBool CBrowserAppUi::ShowPageListL(const TDesC& aTitle, const CPageList& aPages, const TDesC& aExtraItem)
@@ -1041,13 +1262,13 @@ void CBrowserAppUi::WebDownloadProgress(TBool active, uint64_t received, int64_t
     if (iClosing)
         return;
     iDownloading = active;
-    iDownloadStatus.Copy(_L("Downloaded "));
+    iDownloadStatus.Copy(_L("已下载 "));
     iDownloadStatus.AppendNum(static_cast<TInt64>(received));
     if (total >= 0) {
         iDownloadStatus.Append(_L(" / "));
         iDownloadStatus.AppendNum(static_cast<TInt64>(total));
     }
-    iDownloadStatus.Append(_L(" bytes"));
+    iDownloadStatus.Append(_L(" 字节"));
     // A known length uses the URL bar's existing progress line. For unknown
     // length, the Options status gives the actual byte count without a fake %.
     if (active && total > 0)

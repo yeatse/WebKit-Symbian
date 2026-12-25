@@ -70,6 +70,7 @@
 #include <WebCore/FrameTreeSyncData.h>
 #include <WebCore/EventNames.h>
 #include <WebCore/EventHandler.h>
+#include <WebCore/FindOptions.h>
 #include <WebCore/FocusController.h>
 #include <WebCore/LocalFrame.h>
 #include <WebCore/FrameLoadRequest.h>
@@ -785,13 +786,15 @@ void WebViewImpl::loadErrorPage(const ResourceError& error)
     WTFLogAlways("load failed: %s: %s (%d)", error.failingURL().string().utf8().data(),
         error.localizedDescription().utf8().data(), error.errorCode());
     StringBuilder html;
-    html.append("<!DOCTYPE html><meta name=viewport content='width=device-width'>"
-        "<title>Problem loading page</title><body style='font-family:sans-serif;margin:16px'>"
-        "<h3>This page could not be loaded</h3><p>"_s);
-    html.append(error.localizedDescription().isEmpty() ? "Unknown error"_s : error.localizedDescription());
+    html.append("<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
+        "<meta name=viewport content='width=device-width'><title>网页无法打开</title></head>"
+        "<body style='font-family:sans-serif;margin:16px'>"
+        "<h3>无法打开此网页</h3>"
+        "<p>请检查网络连接，确认网址正确，或稍后重试。</p><p>"_s);
+    html.append(error.localizedDescription().isEmpty() ? "未知错误"_s : error.localizedDescription());
     html.append("</p><p style='word-wrap:break-word;color:#666'>"_s);
     html.append(error.failingURL().string());
-    html.append("</p></body>"_s);
+    html.append("</p></body></html>"_s);
     CString utf8 = html.toString().utf8();
     URL failingURL = error.failingURL();
     ResourceResponse response(URL { failingURL }, "text/html"_s, utf8.length(), "UTF-8"_s);
@@ -936,6 +939,80 @@ void WebViewImpl::stop()
 {
     m_client.cancelAuthenticationChallenge(0);
     m_page->localMainFrame()->loader().stopAllLoaders();
+}
+
+unsigned WebViewImpl::findText(Text text, bool forward)
+{
+    // The browser shell owns the query prompt. This method uses WebCore's
+    // native text-match markers and selection, so the page itself is not
+    // modified and no script needs to be injected.
+    if (!text.characters || text.length <= 0 || !m_page)
+        return 0;
+    String target = toString(text);
+    if (target.isEmpty())
+        return 0;
+    m_page->unmarkAllTextMatches();
+    FindOptions options;
+    options.add(FindOption::CaseInsensitive);
+    options.add(FindOption::WrapAround);
+    if (!forward)
+        options.add(FindOption::Backwards);
+    constexpr unsigned maximumMatches = 1000;
+    const unsigned matches = m_page->markAllMatchesForText(target, options, true, maximumMatches);
+    if (!matches)
+        return 0;
+    // Start at the current selection and advance to the next match. If the
+    // selection cannot be found, clear markers so the UI does not lie.
+    auto found = m_page->findString(target, options);
+    if (!found.range) {
+        m_page->unmarkAllTextMatches();
+        return 0;
+    }
+    m_page->revealCurrentSelection();
+    return matches;
+}
+
+void WebViewImpl::clearFindText()
+{
+    if (m_page)
+        m_page->unmarkAllTextMatches();
+}
+
+bool WebViewImpl::zoomPage(bool zoomIn)
+{
+    LocalFrameView* view = m_page->localMainFrame()->view();
+    if (!view || !m_page->localMainFrame()->document())
+        return false;
+    const float scale = m_page->pageScaleFactor();
+    const float target = clampTo(scale * (zoomIn ? 1.25f : 0.8f), m_minimumScale, m_maximumScale);
+    if (target == scale)
+        return false;
+    const IntPoint point(m_size.width() / 2, m_size.height() / 2);
+    FloatPoint documentPoint = view->scrollPosition() + toIntSize(point);
+    documentPoint.scale(target / scale);
+    m_page->setPageScaleFactor(target, roundedIntPoint(documentPoint) - toIntSize(point));
+    return true;
+}
+
+void WebViewImpl::setImagesEnabled(bool enabled)
+{
+    m_page->settings().setLoadsImagesAutomatically(enabled);
+}
+
+void WebViewImpl::clearCookies()
+{
+    // CookieJarDB removes the rows synchronously on this platform.
+    NetworkStorageSessionMap::defaultStorageSession().deleteAllCookies([] { });
+}
+
+void WebViewImpl::clearLocalStorage()
+{
+    WebKit::WebStorageNamespaceProvider::clearLocalStorageForAllOrigins();
+}
+
+void WebViewImpl::setDesktopUserAgent(bool desktop)
+{
+    m_desktopUserAgent = desktop;
 }
 
 void WebViewImpl::goBack()

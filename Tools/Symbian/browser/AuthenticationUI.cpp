@@ -93,17 +93,17 @@ bool CAuthenticationUI::Run(uint64_t identifier, Text origin, unsigned attempt, 
 TBool CAuthenticationUI::RunL(Text origin, unsigned attempt, TDes& username, TDes& password)
 {
     TBuf<640> heading;
-    heading.Append(_L("HTTP sign in ("));
+    heading.Append(_L("HTTP 登录（"));
     heading.AppendNum(attempt);
-    heading.Append(_L("/3)\n"));
+    heading.Append(_L("/3）\n"));
     heading.Append(TPtrC(reinterpret_cast<const TText*>(origin.characters), origin.length));
     const TInt originHeadingLength = heading.Length();
-    heading.Append(_L("\nUsername"));
+    heading.Append(_L("\n用户名"));
     auto* userDialog = new (ELeave) CAuthenticationQueryDialog(username, iDialog, maximumCredentialLength);
     if (!userDialog->ExecuteLD(R_BROWSER_PROMPT, heading) || iCancelled)
         return EFalse;
     heading.SetLength(originHeadingLength);
-    heading.Append(_L("\nPassword"));
+    heading.Append(_L("\n密码"));
     // ECodeLayout uses the native masked secret editor, not an ordinary EDWIN.
     auto* passwordDialog = new (ELeave) CAuthenticationQueryDialog(password, iDialog, CEikSecretEditor::EMaxSecEdSecArrayLength);
     return passwordDialog->ExecuteLD(R_BROWSER_AUTH_PASSWORD, heading) && !iCancelled;
