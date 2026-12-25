@@ -48,13 +48,16 @@ const TInt KSuggestionMargin = 6;
 const TInt KSuggestionMaxCount = 6;
 const TInt KUrlMaxLength = 2048;
 const TInt KFindMaxLength = 256;
+const TInt KBookmarkTitleMaxLength = 256;
 
 enum TBrowserCommand {
     ECmdOptions = 0x6000,
     ECmdGoTo,
+    ECmdHome,
     ECmdBookmarks,
     ECmdAddBookmark,
     ECmdRemoveBookmark,
+    ECmdRenameBookmark,
     ECmdHistory,
     ECmdBack,
     ECmdForward,
@@ -71,6 +74,7 @@ enum TBrowserCommand {
     ECmdFindNext,
     ECmdZoomIn,
     ECmdZoomOut,
+    ECmdToggleFullscreen,
 };
 
 // Whether a URL needs the network connection: anything but a local file or
@@ -322,6 +326,8 @@ private:
     TBool ShowPageListL(const TDesC& aTitle, const CPageList& aPages, const TDesC& aExtraItem);
     void ShowFindDialogL();
     void FindNextL();
+    void ShowRenameBookmarkDialogL();
+    void SetFullscreenL(TBool aOn);
 
     // MWebContainerObserver
     void WebTitleChanged(const TDesC& aTitle) override;
@@ -361,6 +367,7 @@ private:
     TBool iDownloading { EFalse };
     TBuf<96> iDownloadStatus;
     TBuf<KFindMaxLength> iFindText;
+    TBool iFullscreen { EFalse };
     TInt iProgress { 0 };
     // With curl's trace on, logs that the UI thread still runs.
     CPeriodic* iHeartbeat { nullptr };
@@ -749,9 +756,12 @@ void CBrowserAppUi::LayoutControls()
     TRect rect = ApplicationRect();
     iSoftkeys->SetBoundingRect(rect);
     iSoftkeys->ReduceRect(rect);
-    TRect urlRect = rect;
-    urlRect.SetHeight(KUrlBarHeight);
-    rect.iTl.iY = urlRect.iBr.iY;
+    if (!iFullscreen) {
+        TRect urlRect = rect;
+        urlRect.SetHeight(KUrlBarHeight);
+        rect.iTl.iY = urlRect.iBr.iY;
+        iUrlBar->SetRect(urlRect);
+    }
     if (iSplitInput) {
         // While the split view input is open, the client rectangle is the
         // part of the screen above it.
@@ -759,10 +769,12 @@ void CBrowserAppUi::LayoutControls()
         if (visibleBottom > rect.iTl.iY)
             rect.iBr.iY = Min(rect.iBr.iY, visibleBottom);
     }
-    iUrlBar->SetRect(urlRect);
     iWebContainer->SetRect(rect);
     TRect suggestionsRect = rect;
-    suggestionsRect.SetHeight(Min(rect.Height(), iSuggestions->Count() * iSuggestions->RowHeight()));
+    if (iFullscreen)
+        suggestionsRect.SetSize(TSize(0, 0));
+    else
+        suggestionsRect.SetHeight(Min(rect.Height(), iSuggestions->Count() * iSuggestions->RowHeight()));
     iSuggestions->SetRect(suggestionsRect);
 }
 
@@ -835,6 +847,8 @@ void CBrowserAppUi::NetworkConnectionReady(TInt)
 
 void CBrowserAppUi::FocusUrlBarL()
 {
+    if (iFullscreen)
+        SetFullscreenL(EFalse);
     iWebContainer->SetFocus(EFalse);
     iUrlBar->StartEditingL();
 }
@@ -857,6 +871,12 @@ void CBrowserAppUi::HandleCommandL(TInt aCommand)
     case ECmdGoTo:
         FocusUrlBarL();
         break;
+    case ECmdHome:
+        if (iFullscreen)
+            SetFullscreenL(EFalse);
+        LoadUrlL(_L("file:///C:/Data/WebKit/home.html"));
+        FocusPageL();
+        break;
     case ECmdFindText:
         ShowFindDialogL();
         break;
@@ -869,6 +889,9 @@ void CBrowserAppUi::HandleCommandL(TInt aCommand)
     case ECmdZoomOut:
         webView.zoomPage(EFalse);
         break;
+    case ECmdToggleFullscreen:
+        SetFullscreenL(!iFullscreen);
+        break;
     case ECmdBookmarks:
         ShowPageListL(_L("书签"), *iBookmarks, KNullDesC);
         break;
@@ -879,6 +902,9 @@ void CBrowserAppUi::HandleCommandL(TInt aCommand)
     case ECmdRemoveBookmark:
         if (iUrl && iBookmarks->Find(*iUrl) != KErrNotFound)
             iBookmarks->Remove(iBookmarks->Find(*iUrl));
+        break;
+    case ECmdRenameBookmark:
+        ShowRenameBookmarkDialogL();
         break;
     case ECmdHistory:
         if (ShowPageListL(_L("浏览历史"), *iHistory, _L("清除浏览历史")))
@@ -934,6 +960,8 @@ void CBrowserAppUi::ShowOptionsMenuL()
     CleanupStack::PushL(items);
     items->AppendL(_L("转至网址"));
     commands.AppendL(ECmdGoTo);
+    items->AppendL(_L("主页"));
+    commands.AppendL(ECmdHome);
     items->AppendL(_L("查找字词"));
     commands.AppendL(ECmdFindText);
     if (iFindText.Length()) {
@@ -944,6 +972,8 @@ void CBrowserAppUi::ShowOptionsMenuL()
     commands.AppendL(ECmdZoomIn);
     items->AppendL(_L("缩小"));
     commands.AppendL(ECmdZoomOut);
+    items->AppendL(iFullscreen ? _L("退出全屏") : _L("全屏"));
+    commands.AppendL(ECmdToggleFullscreen);
     if (iBookmarks->Count()) {
         items->AppendL(_L("书签"));
         commands.AppendL(ECmdBookmarks);
@@ -951,6 +981,8 @@ void CBrowserAppUi::ShowOptionsMenuL()
     if (iUrl && iBookmarks->Find(*iUrl) != KErrNotFound) {
         items->AppendL(_L("删除书签"));
         commands.AppendL(ECmdRemoveBookmark);
+        items->AppendL(_L("重命名书签"));
+        commands.AppendL(ECmdRenameBookmark);
     } else if (iUrl) {
         items->AppendL(_L("存为书签"));
         commands.AppendL(ECmdAddBookmark);
@@ -993,6 +1025,22 @@ void CBrowserAppUi::ShowOptionsMenuL()
         HandleCommandL(command);
 }
 
+void CBrowserAppUi::SetFullscreenL(TBool aOn)
+{
+    if (iFullscreen == aOn)
+        return;
+    iFullscreen = aOn;
+    if (aOn) {
+        SuggestL(nullptr);
+        FocusPageL();
+        iUrlBar->MakeVisible(EFalse);
+    } else {
+        iUrlBar->MakeVisible(ETrue);
+    }
+    LayoutControls();
+    FocusPageL();
+}
+
 void CBrowserAppUi::ShowFindDialogL()
 {
     TBuf<KFindMaxLength> value;
@@ -1009,6 +1057,24 @@ void CBrowserAppUi::ShowFindDialogL()
     }
     FocusPageL();
     FindNextL();
+}
+
+void CBrowserAppUi::ShowRenameBookmarkDialogL()
+{
+    if (!iUrl)
+        return;
+    const TInt index = iBookmarks->Find(*iUrl);
+    if (index == KErrNotFound)
+        return;
+    TBuf<KBookmarkTitleMaxLength> value;
+    value.Copy(iBookmarks->Label(index).Left(KBookmarkTitleMaxLength));
+    value.Trim();
+    CAknTextQueryDialog* dialog = CAknTextQueryDialog::NewL(value);
+    dialog->SetMaxLength(KBookmarkTitleMaxLength);
+    if (!dialog->ExecuteLD(R_BROWSER_PROMPT, _L("重命名书签")))
+        return;
+    value.Trim();
+    iBookmarks->SetTitleL(*iUrl, value);
 }
 
 void CBrowserAppUi::FindNextL()

@@ -786,13 +786,15 @@ void WebViewImpl::loadErrorPage(const ResourceError& error)
     WTFLogAlways("load failed: %s: %s (%d)", error.failingURL().string().utf8().data(),
         error.localizedDescription().utf8().data(), error.errorCode());
     StringBuilder html;
-    html.append("<!DOCTYPE html><meta name=viewport content='width=device-width'>"
-        "<title>Problem loading page</title><body style='font-family:sans-serif;margin:16px'>"
-        "<h3>This page could not be loaded</h3><p>"_s);
-    html.append(error.localizedDescription().isEmpty() ? "Unknown error"_s : error.localizedDescription());
+    html.append("<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
+        "<meta name=viewport content='width=device-width'><title>网页无法打开</title></head>"
+        "<body style='font-family:sans-serif;margin:16px'>"
+        "<h3>无法打开此网页</h3>"
+        "<p>请检查网络连接，确认网址正确，或稍后重试。</p><p>"_s);
+    html.append(error.localizedDescription().isEmpty() ? "未知错误"_s : error.localizedDescription());
     html.append("</p><p style='word-wrap:break-word;color:#666'>"_s);
     html.append(error.failingURL().string());
-    html.append("</p></body>"_s);
+    html.append("</p></body></html>"_s);
     CString utf8 = html.toString().utf8();
     URL failingURL = error.failingURL();
     ResourceResponse response(URL { failingURL }, "text/html"_s, utf8.length(), "UTF-8"_s);
