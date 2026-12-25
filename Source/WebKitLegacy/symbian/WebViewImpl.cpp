@@ -994,6 +994,11 @@ bool WebViewImpl::zoomPage(bool zoomIn)
     return true;
 }
 
+void WebViewImpl::setImagesEnabled(bool enabled)
+{
+    m_page->settings().setLoadsImagesAutomatically(enabled);
+}
+
 void WebViewImpl::goBack()
 {
     m_client.cancelAuthenticationChallenge(0);

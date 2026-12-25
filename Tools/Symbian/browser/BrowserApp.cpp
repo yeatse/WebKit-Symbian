@@ -75,6 +75,8 @@ enum TBrowserCommand {
     ECmdZoomIn,
     ECmdZoomOut,
     ECmdToggleFullscreen,
+    ECmdToggleImages,
+    ECmdPageInfo,
 };
 
 // Whether a URL needs the network connection: anything but a local file or
@@ -368,6 +370,7 @@ private:
     TBuf<96> iDownloadStatus;
     TBuf<KFindMaxLength> iFindText;
     TBool iFullscreen { EFalse };
+    TBool iImagesEnabled { ETrue };
     TInt iProgress { 0 };
     // With curl's trace on, logs that the UI thread still runs.
     CPeriodic* iHeartbeat { nullptr };
@@ -892,6 +895,18 @@ void CBrowserAppUi::HandleCommandL(TInt aCommand)
     case ECmdToggleFullscreen:
         SetFullscreenL(!iFullscreen);
         break;
+    case ECmdToggleImages:
+        iImagesEnabled = !iImagesEnabled;
+        webView.setImagesEnabled(iImagesEnabled);
+        if (iUrl && iUrl->Length())
+            webView.reload();
+        CEikonEnv::InfoWinL(iImagesEnabled ? _L("已开启图片加载") : _L("已关闭图片加载"),
+            _L("当前网页已重新载入"));
+        break;
+    case ECmdPageInfo:
+        if (iUrl)
+            CEikonEnv::InfoWinL(iTitle && iTitle->Length() ? *iTitle : *iUrl, *iUrl);
+        break;
     case ECmdBookmarks:
         ShowPageListL(_L("书签"), *iBookmarks, KNullDesC);
         break;
@@ -974,6 +989,8 @@ void CBrowserAppUi::ShowOptionsMenuL()
     commands.AppendL(ECmdZoomOut);
     items->AppendL(iFullscreen ? _L("退出全屏") : _L("全屏"));
     commands.AppendL(ECmdToggleFullscreen);
+    items->AppendL(iImagesEnabled ? _L("不加载图片") : _L("显示图片"));
+    commands.AppendL(ECmdToggleImages);
     if (iBookmarks->Count()) {
         items->AppendL(_L("书签"));
         commands.AppendL(ECmdBookmarks);
@@ -994,6 +1011,10 @@ void CBrowserAppUi::ShowOptionsMenuL()
     if (webView.canGoForward()) {
         items->AppendL(_L("前进"));
         commands.AppendL(ECmdForward);
+    }
+    if (iUrl) {
+        items->AppendL(_L("页面信息"));
+        commands.AppendL(ECmdPageInfo);
     }
     items->AppendL(iLoading ? _L("停止") : _L("重新载入"));
     commands.AppendL(iLoading ? ECmdStop : ECmdReload);

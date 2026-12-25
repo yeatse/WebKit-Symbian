@@ -288,6 +288,8 @@ public:
     // Zooms the page around the centre of the view by one step. Returns
     // true when the page scale actually changed.
     virtual bool zoomPage(bool /*zoomIn*/) { return false; }
+    // Controls whether newly loaded pages fetch and display images.
+    virtual void setImagesEnabled(bool) { }
     // The caret in view coordinates.
     virtual Rect caretRect() const = 0;
 };
