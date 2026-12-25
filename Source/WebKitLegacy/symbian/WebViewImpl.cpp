@@ -1005,6 +1005,11 @@ void WebViewImpl::clearCookies()
     NetworkStorageSessionMap::defaultStorageSession().deleteAllCookies([] { });
 }
 
+void WebViewImpl::clearLocalStorage()
+{
+    WebKit::WebStorageNamespaceProvider::clearLocalStorageForAllOrigins();
+}
+
 void WebViewImpl::goBack()
 {
     m_client.cancelAuthenticationChallenge(0);

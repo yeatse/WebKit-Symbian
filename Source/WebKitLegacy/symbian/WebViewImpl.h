@@ -112,6 +112,7 @@ private:
     bool zoomPage(bool) final;
     void setImagesEnabled(bool) final;
     void clearCookies() final;
+    void clearLocalStorage() final;
     void goBack() final;
     void goForward() final;
     bool canGoBack() const final;

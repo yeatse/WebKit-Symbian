@@ -78,6 +78,10 @@ enum TBrowserCommand {
     ECmdToggleImages,
     ECmdPageInfo,
     ECmdClearCookies,
+    ECmdClearLocalStorage,
+    ECmdOrientationLandscape,
+    ECmdOrientationPortrait,
+    ECmdOrientationAutomatic,
 };
 
 // Whether a URL needs the network connection: anything but a local file or
@@ -936,6 +940,34 @@ void CBrowserAppUi::HandleCommandL(TInt aCommand)
                 CEikonEnv::InfoWinL(_L("已清除 Cookie"), KNullDesC);
         }
         break;
+    case ECmdClearLocalStorage:
+        if (CEikonEnv::QueryWinL(_L("清除所有网站的本地存储数据？网站保存的设置可能丢失。"), _L("清除本地存储"))) {
+            webView.clearLocalStorage();
+            if (iUrl && iUrl->Length()) {
+                webView.reload();
+                CEikonEnv::InfoWinL(_L("已清除本地存储"), _L("当前网页已重新载入"));
+            } else
+                CEikonEnv::InfoWinL(_L("已清除本地存储"), KNullDesC);
+        }
+        break;
+    case ECmdOrientationLandscape: {
+        TRAPD(error, SetOrientationL(CAknAppUiBase::EAppUiOrientationLandscape));
+        if (error)
+            BrowserLog("orientation: cannot set landscape (%d)", error);
+        break;
+    }
+    case ECmdOrientationPortrait: {
+        TRAPD(error, SetOrientationL(CAknAppUiBase::EAppUiOrientationPortrait));
+        if (error)
+            BrowserLog("orientation: cannot set portrait (%d)", error);
+        break;
+    }
+    case ECmdOrientationAutomatic: {
+        TRAPD(error, SetOrientationL(CAknAppUiBase::EAppUiOrientationAutomatic));
+        if (error)
+            BrowserLog("orientation: cannot set automatic (%d)", error);
+        break;
+    }
     case ECmdBack:
         if (webView.canGoBack())
             webView.goBack();
@@ -1021,6 +1053,16 @@ void CBrowserAppUi::ShowOptionsMenuL()
     }
     items->AppendL(_L("清除 Cookie"));
     commands.AppendL(ECmdClearCookies);
+    items->AppendL(_L("清除本地存储"));
+    commands.AppendL(ECmdClearLocalStorage);
+    if (OrientationCanBeChanged()) {
+        items->AppendL(_L("横屏浏览"));
+        commands.AppendL(ECmdOrientationLandscape);
+        items->AppendL(_L("竖屏浏览"));
+        commands.AppendL(ECmdOrientationPortrait);
+        items->AppendL(_L("自动旋转"));
+        commands.AppendL(ECmdOrientationAutomatic);
+    }
     if (webView.canGoForward()) {
         items->AppendL(_L("前进"));
         commands.AppendL(ECmdForward);

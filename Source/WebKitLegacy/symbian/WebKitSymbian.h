@@ -292,6 +292,8 @@ public:
     virtual void setImagesEnabled(bool) { }
     // Removes every stored cookie. The next request starts signed out.
     virtual void clearCookies() { }
+    // Removes site-local storage for every origin.
+    virtual void clearLocalStorage() { }
     // The caret in view coordinates.
     virtual Rect caretRect() const = 0;
 };
