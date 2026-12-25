@@ -161,9 +161,10 @@ static bool isSupportedCodec(const String& codec)
         if (!hex(value[i]))
             return false;
     }
-    // Only claim the baseline profile (0x42); actual decoder selection can
-    // still fail, so supportsTypeAndCodecs returns MayBeSupported.
-    return value.substring(5, 2) == "42"_s;
+    // Let MMF decide which AVC profiles its decoder actually accepts.
+    // Returning MayBeSupported only allows WebCore to try the stream; the
+    // backend reports FormatError/DecodeError if the decoder rejects it.
+    return true;
 }
 
 class MediaPlayerFactorySymbian final : public MediaPlayerFactory {
