@@ -69,6 +69,8 @@ enum TBrowserCommand {
     ECmdCancelDownload,
     ECmdFindText,
     ECmdFindNext,
+    ECmdZoomIn,
+    ECmdZoomOut,
 };
 
 // Whether a URL needs the network connection: anything but a local file or
@@ -861,6 +863,12 @@ void CBrowserAppUi::HandleCommandL(TInt aCommand)
     case ECmdFindNext:
         FindNextL();
         break;
+    case ECmdZoomIn:
+        webView.zoomPage(ETrue);
+        break;
+    case ECmdZoomOut:
+        webView.zoomPage(EFalse);
+        break;
     case ECmdBookmarks:
         ShowPageListL(_L("书签"), *iBookmarks, KNullDesC);
         break;
@@ -932,6 +940,10 @@ void CBrowserAppUi::ShowOptionsMenuL()
         items->AppendL(_L("查找下一个"));
         commands.AppendL(ECmdFindNext);
     }
+    items->AppendL(_L("放大"));
+    commands.AppendL(ECmdZoomIn);
+    items->AppendL(_L("缩小"));
+    commands.AppendL(ECmdZoomOut);
     if (iBookmarks->Count()) {
         items->AppendL(_L("书签"));
         commands.AppendL(ECmdBookmarks);

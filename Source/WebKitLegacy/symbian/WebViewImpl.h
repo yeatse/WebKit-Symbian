@@ -109,6 +109,7 @@ private:
     void stop() final;
     unsigned findText(Text, bool) final;
     void clearFindText() final;
+    bool zoomPage(bool) final;
     void goBack() final;
     void goForward() final;
     bool canGoBack() const final;

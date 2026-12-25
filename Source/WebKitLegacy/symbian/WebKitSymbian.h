@@ -285,6 +285,9 @@ public:
     virtual unsigned findText(Text, bool /*forward*/ = true) { return 0; }
     // Removes the find highlights, e.g. before a different query.
     virtual void clearFindText() { }
+    // Zooms the page around the centre of the view by one step. Returns
+    // true when the page scale actually changed.
+    virtual bool zoomPage(bool /*zoomIn*/) { return false; }
     // The caret in view coordinates.
     virtual Rect caretRect() const = 0;
 };

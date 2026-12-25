@@ -976,6 +976,22 @@ void WebViewImpl::clearFindText()
         m_page->unmarkAllTextMatches();
 }
 
+bool WebViewImpl::zoomPage(bool zoomIn)
+{
+    LocalFrameView* view = m_page->localMainFrame()->view();
+    if (!view || !m_page->localMainFrame()->document())
+        return false;
+    const float scale = m_page->pageScaleFactor();
+    const float target = clampTo(scale * (zoomIn ? 1.25f : 0.8f), m_minimumScale, m_maximumScale);
+    if (target == scale)
+        return false;
+    const IntPoint point(m_size.width() / 2, m_size.height() / 2);
+    FloatPoint documentPoint = view->scrollPosition() + toIntSize(point);
+    documentPoint.scale(target / scale);
+    m_page->setPageScaleFactor(target, roundedIntPoint(documentPoint) - toIntSize(point));
+    return true;
+}
+
 void WebViewImpl::goBack()
 {
     m_client.cancelAuthenticationChallenge(0);
