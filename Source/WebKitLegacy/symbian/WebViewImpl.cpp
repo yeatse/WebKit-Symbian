@@ -430,6 +430,15 @@ WebViewImpl::WebViewImpl(WebViewClient& client, int width, int height)
     , m_compositorIdleTimer([this] { requestCompositedDisplay(); })
 #endif
     , m_scaleTimer([this] { updateScale(); })
+    , m_renderingUpdateTimer([this] {
+#if USE(GRAPHICS_LAYER_TEXTURE_MAPPER)
+        if (m_compositor) {
+            m_compositor->scheduleRenderingUpdate();
+            return;
+        }
+#endif
+        m_page->isolatedUpdateRendering();
+    })
 {
     auto storageProvider = PageStorageSessionProvider::create();
     auto configuration = pageConfigurationWithEmptyClients(PageIdentifier::generate(), PAL::SessionID::defaultSessionID());
@@ -497,6 +506,7 @@ WebViewImpl::~WebViewImpl()
     m_client.cancelAuthenticationChallenge(0);
     m_downloads->detach();
     m_scaleTimer.stop();
+    m_renderingUpdateTimer.stop();
     cancelTouches();
     disableCompositing();
     m_page->localMainFrame()->loader().detachFromParent();
@@ -723,7 +733,9 @@ void WebViewImpl::scheduleRenderingUpdate()
         return;
     }
 #endif
-    m_page->isolatedUpdateRendering();
+    // Layers under construction ask for this: an update here would re-enter them.
+    if (!m_renderingUpdateTimer.isActive())
+        m_renderingUpdateTimer.startOneShot(0_s);
 }
 
 LocalFrame& WebViewImpl::focusedFrame() const

@@ -180,6 +180,7 @@ private:
     // those without one, and start scaled to fit the view.
     WebCore::ViewportArguments m_viewportArguments;
     WebCore::Timer m_scaleTimer;
+    WebCore::Timer m_renderingUpdateTimer;
     float m_initialScale { 1 };
     float m_minimumScale { 1 };
     float m_maximumScale { 1 };
