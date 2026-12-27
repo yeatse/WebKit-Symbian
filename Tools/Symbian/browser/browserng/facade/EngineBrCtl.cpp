@@ -671,6 +671,7 @@ void CEngineBrCtl::ReportContentDisplayed()
         return;
     iAwaitingContent = EFalse;
     ReportLoadEvent(TBrCtlDefs::EEventNewContentDisplayed);
+    UpdateSoftkeys();
     }
 
 void CEngineBrCtl::HandleEngineEventL(const TMessage& aMessage, const CEngineTexts& aTexts)
