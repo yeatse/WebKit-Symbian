@@ -996,6 +996,18 @@ void CEngineBrCtl::SetVisible()
     Channel().Send(EVisible, iView, visible);
     }
 
+// In milliseconds. The window server's time: a busy phone delivers several
+// events at once, and the speed of the finger comes from their times.
+TUint32 CEngineBrCtl::PointerTime() const
+    {
+    TTime time;
+    time.UniversalTime();
+    const TWsEvent& event = iCoeEnv->LastEvent();
+    if (event.Type() == EEventPointer)
+        time = event.Time();
+    return I64LOW(time.Int64() / 1000);
+    }
+
 void CEngineBrCtl::HandlePagePointer(const TPointerEvent& aEvent)
     {
     const TAdvancedPointerEvent* advanced = aEvent.AdvancedPointerEvent();
@@ -1009,7 +1021,7 @@ void CEngineBrCtl::HandlePagePointer(const TPointerEvent& aEvent)
     touch.iPointer = pointer;
     touch.iGesture = iGestures[pointer] + (aEvent.iType == TPointerEvent::EButton1Down);
     touch.iPosition = position;
-    touch.iTime = User::NTickCount();
+    touch.iTime = PointerTime();
     iClient->AddTouch(touch);
     TDrag* drag = iClient->Drags();
     drag = drag ? drag + pointer : NULL;

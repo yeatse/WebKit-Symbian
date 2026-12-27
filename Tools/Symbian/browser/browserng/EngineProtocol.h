@@ -156,7 +156,7 @@ struct TTouch {
     TInt32 iPointer;
     TInt32 iGesture;
     TInt32 iPosition;
-    TUint32 iTime; // User::NTickCount()
+    TUint32 iTime; // Milliseconds
 };
 struct TTouches {
     volatile TUint32 iWritten;

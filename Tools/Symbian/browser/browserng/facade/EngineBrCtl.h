@@ -131,6 +131,7 @@ private:
 
     // MPageWindowObserver
     void HandlePagePointer(const TPointerEvent& aEvent);
+    TUint32 PointerTime() const;
 
     // CCoeControl
     TInt CountComponentControls() const;

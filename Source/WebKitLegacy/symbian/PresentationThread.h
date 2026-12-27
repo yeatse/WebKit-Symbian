@@ -150,6 +150,8 @@ private:
     bool m_panX WTF_GUARDED_BY_LOCK(m_lock) { true };
     bool m_panY WTF_GUARDED_BY_LOCK(m_lock) { true };
     MonotonicTime m_waitDeadline WTF_GUARDED_BY_LOCK(m_lock);
+    MonotonicTime m_waitStart WTF_GUARDED_BY_LOCK(m_lock);
+    MonotonicTime m_lastTimeout WTF_GUARDED_BY_LOCK(m_lock);
     WebCore::IntPoint m_touchStart WTF_GUARDED_BY_LOCK(m_lock);
     WebCore::IntPoint m_touchPosition WTF_GUARDED_BY_LOCK(m_lock);
     WebCore::FloatPoint m_grabbedPosition WTF_GUARDED_BY_LOCK(m_lock);
@@ -188,6 +190,8 @@ private:
     // Of one scroll, for the frame stats.
     struct Stats {
         unsigned frames { 0 };
+        int from { 0 };
+        Seconds waited;
         unsigned scenes { 0 };
         unsigned gaps { 0 }; // Frames with tiles missing.
         MonotonicTime start;

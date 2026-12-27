@@ -21,7 +21,12 @@ static constexpr Seconds frameInterval = 1_s / 60;
 // leaves time for loading, and tiles cover more than one step.
 static constexpr Seconds commitInterval = 32_ms;
 // A page that is too busy to say whether it wants a touch loses it.
-static constexpr Seconds decisionTimeout = 200_ms;
+// How long a pan waits for the page's touch listeners, and how long while
+// the main thread has just been too busy to answer.
+static constexpr Seconds decisionTimeout = 100_ms;
+static constexpr Seconds decisionTimeoutWhileBusy = 40_ms;
+static constexpr Seconds decisionTimeoutOnScroller = 350_ms;
+static constexpr Seconds busyTime = 3_s;
 static constexpr int slop = 8;
 static constexpr float flingTimeConstant = 0.45; // s
 static constexpr float minimumFlingVelocity = 60; // pixels a second
@@ -251,7 +256,9 @@ FloatSize PresentationThread::velocityAt(uint32_t time) const
     const TrackedPoint* first = &last;
     for (unsigned i = 2; i <= std::min<unsigned>(m_tracked, m_track.size()); ++i) {
         auto& point = m_track[(m_tracked - i) % m_track.size()];
-        if (last.time - point.time > window)
+        // The point before the last one counts at any age: the samples between
+        // may have been merged into the last.
+        if (i > 2 && last.time - point.time > window)
             break;
         first = &point;
     }
@@ -265,11 +272,14 @@ FloatSize PresentationThread::velocityAt(uint32_t time) const
 
 void PresentationThread::beginPan()
 {
-    m_waiting = false;
     m_panning = true;
     m_grabbedPosition = m_position;
     m_stats = { };
     m_stats.start = MonotonicTime::now();
+    m_stats.from = m_position.y();
+    if (m_waiting)
+        m_stats.waited = m_stats.start - m_waitStart;
+    m_waiting = false;
 }
 
 void PresentationThread::startFling(const FloatSize& velocity)
@@ -361,14 +371,23 @@ void PresentationThread::handleTouch(const TouchSample& sample)
         // Mostly along one axis is along that axis only.
         m_panX = distanceX * 2 > distanceY;
         m_panY = distanceY * 2 > distanceX;
-        m_grabPoint = point;
+        // One sample can be far away when the browser gets several at once.
+        m_grabPoint = m_touchStart + IntSize(clampTo(moved.width(), -slop, slop), clampTo(moved.height(), -slop, slop));
         IntPoint start = m_touchStart + (roundedIntPoint(m_position) - m_page.scrollPosition);
-        bool ask = m_page.mainThreadDecides || m_page.scrollers.containsIf([&](auto& rect) { return rect.contains(start); });
+        const bool onScroller = m_page.scrollers.containsIf([&](auto& rect) { return rect.contains(start); });
+        const bool ask = m_page.mainThreadDecides || onScroller;
         if (!ask || currentGesture().owner == Owner::Thread)
             decide(Owner::Thread);
         else {
             m_waiting = true;
-            m_waitDeadline = MonotonicTime::now() + decisionTimeout;
+            m_waitStart = MonotonicTime::now();
+            const bool pageCanMove = m_panY || m_page.minimum.x() != m_page.maximum.x();
+            if (!pageCanMove)
+                m_waitDeadline = m_waitStart + 2_s;
+            else if (onScroller)
+                m_waitDeadline = m_waitStart + decisionTimeoutOnScroller;
+            else
+                m_waitDeadline = m_waitStart + (m_waitStart - m_lastTimeout < busyTime ? decisionTimeoutWhileBusy : decisionTimeout);
         }
         break;
     }
@@ -391,8 +410,11 @@ void PresentationThread::handleTouch(const TouchSample& sample)
 
 void PresentationThread::advance(MonotonicTime now)
 {
-    if (m_waiting && (currentGesture().owner != Owner::Undecided || now >= m_waitDeadline))
+    if (m_waiting && (currentGesture().owner != Owner::Undecided || now >= m_waitDeadline)) {
+        if (currentGesture().owner == Owner::Undecided)
+            m_lastTimeout = now;
         decide(Owner::Thread);
+    }
     if (!m_flinging)
         return;
     // Drawn a frame from now.
@@ -481,9 +503,10 @@ void PresentationThread::run()
                 scene ? wakeAt(now) : wakeAt(now + frameInterval);
             if (m_client && position != m_pagePosition && !m_commitQueued)
                 wakeAt(m_nextCommit);
-            if (!m_flinging && !m_panning && !m_touching && m_stats.frames > 1 && frameStatsEnabled()) {
-                WTFLogAlways("scroll: %u frames in %.0f ms, worst %.0f ms, %u scenes, %u with gaps", m_stats.frames,
-                    (m_stats.last - m_stats.start).milliseconds(), m_stats.worst.milliseconds(), m_stats.scenes, m_stats.gaps);
+            if (!m_flinging && !m_panning && !m_touching && m_stats.start && frameStatsEnabled()) {
+                WTFLogAlways("scroll: %u frames in %.0f ms, worst %.0f ms, %u scenes, %u with gaps, from %d to %d of %d, waited %.0f ms", m_stats.frames,
+                    m_stats.last ? (m_stats.last - m_stats.start).milliseconds() : 0, m_stats.worst.milliseconds(), m_stats.scenes, m_stats.gaps,
+                    m_stats.from, static_cast<int>(m_position.y()), m_page.maximum.y(), m_stats.waited.milliseconds());
                 m_stats = { };
             }
         }
