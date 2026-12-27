@@ -51,6 +51,7 @@ python3 "$REPO/scripts/make-sis.py" \
   --file "$browser/browser_loc.rsc=c:\\resource\\apps\\browser_loc.rsc" \
   --file "$browser/browser_ui.rsc=c:\\resource\\apps\\browser_ui.rsc" \
   --file "$REPO/browser/test.html=c:\\data\\webkit\\test.html" \
+  --file "$REPO/browser/home.html=c:\\data\\webkit\\home.html" \
   "${bench[@]}" \
   --file "$cacert=c:\\resource\\webkit\\cacert.pem" \
   --file "$REPO/resources/fonts.conf=c:\\resource\\fontconfig\\fonts.conf"
