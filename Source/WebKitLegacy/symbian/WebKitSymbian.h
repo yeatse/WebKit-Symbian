@@ -279,6 +279,24 @@ public:
     virtual void confirmComposition(Text) = 0;
     // Removes the composition.
     virtual void cancelComposition() = 0;
+    // Page-text search, implemented by the AVKON find command. Highlights
+    // every match and moves the selection to the next match in the requested
+    // direction. Returns the number of matches, capped for a slow phone.
+    virtual unsigned findText(Text, bool /*forward*/ = true) { return 0; }
+    // Removes the find highlights, e.g. before a different query.
+    virtual void clearFindText() { }
+    // Zooms the page around the centre of the view by one step. Returns
+    // true when the page scale actually changed.
+    virtual bool zoomPage(bool /*zoomIn*/) { return false; }
+    // Controls whether newly loaded pages fetch and display images.
+    virtual void setImagesEnabled(bool) { }
+    // Removes every stored cookie. The next request starts signed out.
+    virtual void clearCookies() { }
+    // Removes site-local storage for every origin.
+    virtual void clearLocalStorage() { }
+    // When true, requests carry a desktop browser User-Agent instead of the
+    // default Symbian mobile one. The embedding reloads the current page.
+    virtual void setDesktopUserAgent(bool /*desktop*/) { }
     // The caret in view coordinates.
     virtual Rect caretRect() const = 0;
 };

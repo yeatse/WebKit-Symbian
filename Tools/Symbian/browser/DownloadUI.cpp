@@ -32,13 +32,13 @@ public:
         User::LeaveIfError(path.Set(entry.iName, &directory, nullptr));
         const TDesC& fullName = path.FullName();
         if (!isValidDownloadDestination(reinterpret_cast<const uint16_t*>(fullName.Ptr()), fullName.Length())) {
-            InformationL(_L("Choose a valid local filename."));
+            InformationL(_L("请选择有效的本地文件名。"));
             return EFalse;
         }
         TEntry existing;
         TInt error = m_fs.Entry(fullName, existing);
         if (!error) {
-            InformationL(_L("File already exists. Choose another name."));
+            InformationL(_L("文件已存在，请选择其他文件名。"));
             return EFalse;
         }
         User::LeaveIfError(error == KErrNotFound ? KErrNone : error);
@@ -85,7 +85,7 @@ bool ChooseNativeDownloadDestination(Text suggestedFilename, TextResult& result,
             TInt lookup = fs.Entry(path, existing);
             if (!lookup) {
                 accepted = EFalse;
-                InformationL(_L("File already exists. Choose another name."));
+                InformationL(_L("文件已存在，请选择其他文件名。"));
                 if (selection + 1 == maximumSelections)
                     User::Leave(KErrAlreadyExists);
                 continue;
@@ -104,12 +104,12 @@ void ShowNativeDownloadResult(Text path, DownloadFailure failure, int nativeErro
 {
     TBuf<512> message;
     if (failure == DownloadFailure::None) {
-        message.Copy(_L("Saved: "));
+        message.Copy(_L("已保存："));
         message.Append(NativeText(path).Left(256));
     } else if (failure == DownloadFailure::Cancelled)
-        message.Copy(_L("Download cancelled."));
+        message.Copy(_L("已取消下载。"));
     else {
-        message.Copy(_L("Download failed: "));
+        message.Copy(_L("下载失败："));
         message.Append(NativeText(description).Left(300));
         if (nativeError) {
             message.Append(_L(" ("));
@@ -118,7 +118,7 @@ void ShowNativeDownloadResult(Text path, DownloadFailure failure, int nativeErro
         }
     }
     if (cleanupError) {
-        message.Append(_L(" Temporary file cleanup failed: "));
+        message.Append(_L(" 临时文件清理失败："));
         message.AppendNum(cleanupError);
     }
     TRAP_IGNORE(InformationL(message));

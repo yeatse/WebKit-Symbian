@@ -35,6 +35,7 @@ def check(work, icu_data):
         source.write_bytes(data)
         expected[target] = data
     expected[r"c:\data\webkit\test.html"] = (SYMBIAN / "browser/test.html").read_bytes()
+    expected[r"c:\data\webkit\home.html"] = (SYMBIAN / "browser/home.html").read_bytes()
     for page in sorted((SYMBIAN / "tests/benchmarks").glob("*.html")) + sorted((SYMBIAN / "tests/benchmarks").glob("*.js")):
         expected["c:\\data\\webkit\\bench\\" + page.name] = page.read_bytes()
     expected[r"c:\resource\fontconfig\fonts.conf"] = (SYMBIAN / "resources/fonts.conf").read_bytes()

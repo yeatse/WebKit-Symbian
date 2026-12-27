@@ -3,10 +3,10 @@ CHARACTER_SET UTF8
 #include <AppInfo.rh>
 RESOURCE LOCALISABLE_APP_INFO
 {
-  short_caption = "WebKit";
+  short_caption = "浏览器";
   caption_and_icon = CAPTION_AND_ICON_INFO
   {
-    caption = "WebKit Browser";
+    caption = "WebKit 浏览器";
     number_of_icons = 0;
   };
 }

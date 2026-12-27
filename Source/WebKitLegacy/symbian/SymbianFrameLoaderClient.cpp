@@ -303,6 +303,8 @@ bool SymbianFrameLoaderClient::canShowMIMEType(const String& mimeType) const
 
 String SymbianFrameLoaderClient::userAgent(const URL&) const
 {
+    if (m_view.desktopUserAgent())
+        return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"_s;
     return standardUserAgent();
 }
 
