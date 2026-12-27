@@ -272,9 +272,14 @@ build_libpsl() {
 }
 
 build_webp() {
-  fetch https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.2.0.tar.gz libwebp-1.2.0
-  # No SIMD: ARM11 has no NEON.
-  cmake_build libwebp-1.2.0 -DWEBP_ENABLE_SIMD=OFF -DWEBP_BUILD_ANIM_UTILS=OFF \
+  fetch_checked https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz \
+    libwebp-1.6.0.tar.gz libwebp-1.6.0 \
+    e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+  local dir=$src/libwebp-1.6.0
+  [ -f "$dir/src/dsp/armv6.c" ] || patch -d "$dir" -p1 < "$REPO/patches/libwebp-1.6.0/0001-armv6-simd.patch"
+  # ARM11 has no NEON, but the SIMD instructions of ARMv6.
+  cmake_build libwebp-1.6.0 -DWEBP_ENABLE_SIMD=OFF \
+    -DCMAKE_C_FLAGS="$cflags -fno-strict-aliasing -DWEBP_USE_ARMV6" -DWEBP_BUILD_ANIM_UTILS=OFF \
     -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF \
     -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF \
     -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF

@@ -1,0 +1,956 @@
+diff --color -ruN a/src/dsp/Makefile.am b/src/dsp/Makefile.am
+--- a/src/dsp/Makefile.am	2025-07-08 08:20:00
++++ b/src/dsp/Makefile.am	2026-12-27 21:48:56
+@@ -25,6 +25,7 @@
+ 
+ COMMON_SOURCES =
+ COMMON_SOURCES += alpha_processing.c
++COMMON_SOURCES += armv6.c
+ COMMON_SOURCES += cpu.c
+ COMMON_SOURCES += cpu.h
+ COMMON_SOURCES += dec.c
+diff --color -ruN a/src/dsp/armv6.c b/src/dsp/armv6.c
+--- a/src/dsp/armv6.c	1970-01-01 07:30:00
++++ b/src/dsp/armv6.c	2026-12-27 21:48:56
+@@ -0,0 +1,869 @@
++// ARMv6 (ARM11) version of the decoding functions, with the SIMD instructions
++// that work on four bytes or two halfwords in a core register.
++//
++// The results are the same as those of the C code for every valid file.
++
++#include "src/dsp/dsp.h"
++
++#if defined(WEBP_USE_ARMV6)
++
++#include <string.h>
++
++#include "src/dsp/lossless.h"
++#include "src/dsp/yuv.h"
++
++//------------------------------------------------------------------------------
++// Instructions
++
++#define ARMV6_OP2(NAME, INSTR)                                          \
++  static WEBP_INLINE uint32_t NAME(uint32_t a, uint32_t b) {            \
++    uint32_t r;                                                         \
++    __asm__(INSTR " %0, %1, %2" : "=r"(r) : "r"(a), "r"(b));            \
++    return r;                                                           \
++  }
++
++ARMV6_OP2(Uadd8, "uadd8")
++ARMV6_OP2(Uqadd8, "uqadd8")
++ARMV6_OP2(Uqsub8, "uqsub8")
++ARMV6_OP2(Uhadd8, "uhadd8")
++ARMV6_OP2(Usub8, "usub8")
++ARMV6_OP2(Qadd8, "qadd8")
++ARMV6_OP2(Qsub8, "qsub8")
++ARMV6_OP2(Shadd8, "shadd8")
++ARMV6_OP2(Sadd16, "sadd16")
++ARMV6_OP2(Ssub16, "ssub16")
++ARMV6_OP2(Shadd16, "shadd16")
++ARMV6_OP2(Usad8, "usad8")
++ARMV6_OP2(Smulbb, "smulbb")
++ARMV6_OP2(Smultb, "smultb")
++ARMV6_OP2(Smulwb, "smulwb")
++ARMV6_OP2(Smulwt, "smulwt")
++
++static WEBP_INLINE uint32_t Uxtb16(uint32_t a) {
++  uint32_t r;
++  __asm__("uxtb16 %0, %1" : "=r"(r) : "r"(a));
++  return r;
++}
++
++static WEBP_INLINE uint32_t Uxtb16Ror8(uint32_t a) {
++  uint32_t r;
++  __asm__("uxtb16 %0, %1, ror #8" : "=r"(r) : "r"(a));
++  return r;
++}
++
++static WEBP_INLINE int SxtbRor8(uint32_t a) {
++  int r;
++  __asm__("sxtb %0, %1, ror #8" : "=r"(r) : "r"(a));
++  return r;
++}
++
++// The low halfwords of a and b.
++static WEBP_INLINE uint32_t PackLow(uint32_t a, uint32_t b) {
++  uint32_t r;
++  __asm__("pkhbt %0, %1, %2, lsl #16" : "=r"(r) : "r"(a), "r"(b));
++  return r;
++}
++
++// The high halfwords of a and b.
++static WEBP_INLINE uint32_t PackHigh(uint32_t a, uint32_t b) {
++  uint32_t r;
++  __asm__("pkhtb %0, %1, %2, asr #16" : "=r"(r) : "r"(b), "r"(a));
++  return r;
++}
++
++// Clips both signed halfwords to [0, 255].
++static WEBP_INLINE uint32_t Clip8x2(uint32_t a) {
++  uint32_t r;
++  __asm__("usat16 %0, #8, %1" : "=r"(r) : "r"(a));
++  return r;
++}
++
++// Clips both signed halfwords to [0, 2047].
++static WEBP_INLINE uint32_t Clip11x2(uint32_t a) {
++  uint32_t r;
++  __asm__("usat16 %0, #11, %1" : "=r"(r) : "r"(a));
++  return r;
++}
++
++// Clips (a >> shift) to 'bits' bits.
++#define USAT_ASR(R, BITS, A, SHIFT) \
++  __asm__("usat %0, #" #BITS ", %1, asr #" #SHIFT : "=r"(R) : "r"(A))
++
++// 0xff for each byte of a that is zero, 0 for the others. Not with SEL: the
++// assembler of the Symbian SDKs encodes its reserved bits wrongly.
++static WEBP_INLINE uint32_t ZeroMask(uint32_t a) {
++  const uint32_t is_zero = Uqsub8(0x01010101u, a);
++  return (is_zero << 8) - is_zero;
++}
++
++static WEBP_INLINE uint32_t AbsDiff(uint32_t a, uint32_t b) {
++  return Uqsub8(a, b) | Uqsub8(b, a);
++}
++
++#define LOAD32(P) (*(const uint32_t*)(const void*)(P))
++#define STORE32(P, V) (*(uint32_t*)(void*)(P) = (V))
++#define IS_ALIGNED(P, N) ((((uintptr_t)(P)) & ((N) - 1)) == 0)
++
++//------------------------------------------------------------------------------
++// Transforms
++
++// Adds the halfwords (x0, x2) and (x1, x3), which have three fractional bits,
++// to four pixels.
++static WEBP_INLINE void AddRow(uint8_t* dst, uint32_t x02, uint32_t x13) {
++  const uint32_t pixels = LOAD32(dst);
++  const uint32_t mask = 0x00ff00ffu;
++  const uint32_t p02 = Clip11x2(Sadd16(x02, Uxtb16(pixels) << 3));
++  const uint32_t p13 = Clip11x2(Sadd16(x13, Uxtb16Ror8(pixels) << 3));
++  STORE32(dst, ((p02 >> 3) & mask) | (((p13 >> 3) & mask) << 8));
++}
++
++#define TRANSFORM_K1 WEBP_TRANSFORM_AC3_C1
++#define TRANSFORM_K2 WEBP_TRANSFORM_AC3_C2
++
++static WEBP_INLINE uint32_t Mul1x2(uint32_t a) {
++  return Sadd16(a, PackLow(Smulwb(TRANSFORM_K1, a), Smulwt(TRANSFORM_K1, a)));
++}
++
++static WEBP_INLINE uint32_t Mul2x2(uint32_t a) {
++  return PackLow(Smulwb(TRANSFORM_K2, a), Smulwt(TRANSFORM_K2, a));
++}
++
++// One pass over two columns.
++#define TRANSFORM_PASS(I0, I1, I2, I3, O0, O1, O2, O3) do {   \
++  const uint32_t a_ = Sadd16(I0, I2);                         \
++  const uint32_t b_ = Ssub16(I0, I2);                         \
++  const uint32_t c_ = Ssub16(Mul2x2(I1), Mul1x2(I3));         \
++  const uint32_t d_ = Sadd16(Mul1x2(I1), Mul2x2(I3));         \
++  O0 = Sadd16(a_, d_);                                        \
++  O1 = Sadd16(b_, c_);                                        \
++  O2 = Ssub16(b_, c_);                                        \
++  O3 = Ssub16(a_, d_);                                        \
++} while (0)
++
++static WEBP_INLINE void TransformTwoRows(uint32_t p0, uint32_t p1, uint32_t q0,
++                                         uint32_t q1, uint8_t* dst) {
++  uint32_t x0, x1, x2, x3;
++  const uint32_t dc = Sadd16(PackLow(p0, p1), 0x00040004u);
++  const uint32_t i1 = PackHigh(p0, p1);
++  const uint32_t i2 = PackLow(q0, q1);
++  const uint32_t i3 = PackHigh(q0, q1);
++  TRANSFORM_PASS(dc, i1, i2, i3, x0, x1, x2, x3);
++  AddRow(dst, PackLow(x0, x2), PackLow(x1, x3));
++  AddRow(dst + BPS, PackHigh(x0, x2), PackHigh(x1, x3));
++}
++
++static void TransformOne_ARMv6(const int16_t* WEBP_RESTRICT in,
++                               uint8_t* WEBP_RESTRICT dst) {
++  uint32_t p[4], q[4];
++  TRANSFORM_PASS(LOAD32(in + 0), LOAD32(in + 4), LOAD32(in + 8),
++                 LOAD32(in + 12), p[0], p[1], p[2], p[3]);
++  TRANSFORM_PASS(LOAD32(in + 2), LOAD32(in + 6), LOAD32(in + 10),
++                 LOAD32(in + 14), q[0], q[1], q[2], q[3]);
++  TransformTwoRows(p[0], p[1], q[0], q[1], dst);
++  TransformTwoRows(p[2], p[3], q[2], q[3], dst + 2 * BPS);
++}
++
++static void TransformTwo_ARMv6(const int16_t* WEBP_RESTRICT in,
++                               uint8_t* WEBP_RESTRICT dst, int do_two) {
++  TransformOne_ARMv6(in, dst);
++  if (do_two) TransformOne_ARMv6(in + 16, dst + 4);
++}
++
++static void TransformAC3_ARMv6(const int16_t* WEBP_RESTRICT in,
++                               uint8_t* WEBP_RESTRICT dst) {
++  const int a = in[0] + 4;
++  const int c4 = WEBP_TRANSFORM_AC3_MUL2(in[4]);
++  const int d4 = WEBP_TRANSFORM_AC3_MUL1(in[4]);
++  const int c1 = WEBP_TRANSFORM_AC3_MUL2(in[1]);
++  const int d1 = WEBP_TRANSFORM_AC3_MUL1(in[1]);
++  const uint32_t x02 = PackLow(d1, -c1);
++  const uint32_t x13 = PackLow(c1, -d1);
++  int rows[4];
++  int y;
++  rows[0] = a + d4;
++  rows[1] = a + c4;
++  rows[2] = a - c4;
++  rows[3] = a - d4;
++  for (y = 0; y < 4; ++y) {
++    const uint32_t dc = PackLow(rows[y], rows[y]);
++    AddRow(dst + y * BPS, Sadd16(dc, x02), Sadd16(dc, x13));
++  }
++}
++
++static void TransformDC_ARMv6(const int16_t* WEBP_RESTRICT in,
++                              uint8_t* WEBP_RESTRICT dst) {
++  const int dc = (in[0] + 4) >> 3;
++  int y;
++  if (dc >= 0) {
++    const uint32_t v = 0x01010101u * (dc > 255 ? 255 : dc);
++    for (y = 0; y < 4; ++y, dst += BPS) STORE32(dst, Uqadd8(LOAD32(dst), v));
++  } else {
++    const uint32_t v = 0x01010101u * (dc < -255 ? 255 : -dc);
++    for (y = 0; y < 4; ++y, dst += BPS) STORE32(dst, Uqsub8(LOAD32(dst), v));
++  }
++}
++
++//------------------------------------------------------------------------------
++// Intra predictions
++
++static WEBP_INLINE void TrueMotion(uint8_t* dst, int size) {
++  const uint8_t* const top = dst - BPS;
++  const int top_left = top[-1];
++  int y;
++  for (y = 0; y < size; ++y) {
++    const int delta = dst[-1] - top_left;
++    const uint32_t delta2 = PackLow(delta, delta);
++    int x;
++    for (x = 0; x < size; x += 4) {
++      const uint32_t t = LOAD32(top + x);
++      const uint32_t p02 = Clip8x2(Sadd16(Uxtb16(t), delta2));
++      const uint32_t p13 = Clip8x2(Sadd16(Uxtb16Ror8(t), delta2));
++      STORE32(dst + x, p02 | (p13 << 8));
++    }
++    dst += BPS;
++  }
++}
++
++static void TM4_ARMv6(uint8_t* dst) { TrueMotion(dst, 4); }
++static void TM8uv_ARMv6(uint8_t* dst) { TrueMotion(dst, 8); }
++static void TM16_ARMv6(uint8_t* dst) { TrueMotion(dst, 16); }
++
++static WEBP_INLINE void FillRow(uint8_t* dst, uint32_t v, int size) {
++  STORE32(dst + 0, v);
++  STORE32(dst + 4, v);
++  if (size == 16) {
++    STORE32(dst + 8, v);
++    STORE32(dst + 12, v);
++  }
++}
++
++static WEBP_INLINE void Fill(uint8_t* dst, int value, int size) {
++  const uint32_t v = 0x01010101u * value;
++  int y;
++  for (y = 0; y < size; ++y, dst += BPS) FillRow(dst, v, size);
++}
++
++static WEBP_INLINE void Horizontal(uint8_t* dst, int size) {
++  int y;
++  for (y = 0; y < size; ++y, dst += BPS) {
++    FillRow(dst, 0x01010101u * dst[-1], size);
++  }
++}
++
++static WEBP_INLINE void Vertical(uint8_t* dst, int size) {
++  const uint32_t t0 = LOAD32(dst - BPS + 0);
++  const uint32_t t1 = LOAD32(dst - BPS + 4);
++  const uint32_t t2 = (size == 16) ? LOAD32(dst - BPS + 8) : 0;
++  const uint32_t t3 = (size == 16) ? LOAD32(dst - BPS + 12) : 0;
++  int y;
++  for (y = 0; y < size; ++y, dst += BPS) {
++    STORE32(dst + 0, t0);
++    STORE32(dst + 4, t1);
++    if (size == 16) {
++      STORE32(dst + 8, t2);
++      STORE32(dst + 12, t3);
++    }
++  }
++}
++
++static WEBP_INLINE int SumTop(const uint8_t* dst, int size) {
++  int sum = 0;
++  int x;
++  for (x = 0; x < size; x += 4) sum += Usad8(LOAD32(dst - BPS + x), 0);
++  return sum;
++}
++
++static WEBP_INLINE int SumLeft(const uint8_t* dst, int size) {
++  int sum = 0;
++  int y;
++  for (y = 0; y < size; ++y) sum += dst[-1 + y * BPS];
++  return sum;
++}
++
++static void VE16_ARMv6(uint8_t* dst) { Vertical(dst, 16); }
++static void HE16_ARMv6(uint8_t* dst) { Horizontal(dst, 16); }
++static void DC16_ARMv6(uint8_t* dst) {
++  Fill(dst, (SumTop(dst, 16) + SumLeft(dst, 16) + 16) >> 5, 16);
++}
++static void DC16NoTop_ARMv6(uint8_t* dst) {
++  Fill(dst, (SumLeft(dst, 16) + 8) >> 4, 16);
++}
++static void DC16NoLeft_ARMv6(uint8_t* dst) {
++  Fill(dst, (SumTop(dst, 16) + 8) >> 4, 16);
++}
++static void DC16NoTopLeft_ARMv6(uint8_t* dst) { Fill(dst, 0x80, 16); }
++
++static void VE8uv_ARMv6(uint8_t* dst) { Vertical(dst, 8); }
++static void HE8uv_ARMv6(uint8_t* dst) { Horizontal(dst, 8); }
++static void DC8uv_ARMv6(uint8_t* dst) {
++  Fill(dst, (SumTop(dst, 8) + SumLeft(dst, 8) + 8) >> 4, 8);
++}
++static void DC8uvNoTop_ARMv6(uint8_t* dst) {
++  Fill(dst, (SumLeft(dst, 8) + 4) >> 3, 8);
++}
++static void DC8uvNoLeft_ARMv6(uint8_t* dst) {
++  Fill(dst, (SumTop(dst, 8) + 4) >> 3, 8);
++}
++static void DC8uvNoTopLeft_ARMv6(uint8_t* dst) { Fill(dst, 0x80, 8); }
++
++//------------------------------------------------------------------------------
++// Loop filters, on four pixels along the edge at a time
++
++#define SIGN_BITS 0x80808080u
++#define SPLAT(V) (0x01010101u * (uint32_t)(V))
++
++// 4 * |p0 - q0| + |p1 - q1| <= 2 * thresh + 1
++static WEBP_INLINE uint32_t EdgeExcess(uint32_t p1, uint32_t p0, uint32_t q0,
++                                       uint32_t q1, uint32_t thresh4) {
++  const uint32_t d0 = AbsDiff(p0, q0);
++  const uint32_t d1 = (AbsDiff(p1, q1) >> 1) & 0x7f7f7f7fu;
++  return Uqsub8(Uqadd8(Uqadd8(d0, d0), d1), thresh4);
++}
++
++// Signed bytes, shifted right by 3.
++static WEBP_INLINE uint32_t Asr3(uint32_t a) {
++  return Shadd8(Shadd8(Shadd8(a, 0), 0), 0);
++}
++
++static WEBP_INLINE void ApplyFilter2(uint32_t a, uint32_t* const p0,
++                                     uint32_t* const q0) {
++  *q0 = Qsub8(*q0, Asr3(Qadd8(a, SPLAT(4))));
++  *p0 = Qadd8(*p0, Asr3(Qadd8(a, SPLAT(3))));
++}
++
++// base + 3 * (q0 - p0), clipped
++static WEBP_INLINE uint32_t BaseDelta(uint32_t base, uint32_t p0, uint32_t q0) {
++  const uint32_t d = Qsub8(q0, p0);
++  return Qadd8(Qadd8(Qadd8(base, d), d), d);
++}
++
++static WEBP_INLINE int SimpleFilter(uint32_t* const p1, uint32_t* const p0,
++                                    uint32_t* const q0, uint32_t* const q1,
++                                    uint32_t thresh4) {
++  const uint32_t mask = ZeroMask(EdgeExcess(*p1, *p0, *q0, *q1, thresh4));
++  uint32_t p0s, q0s, a;
++  if (mask == 0) return 0;
++  p0s = *p0 ^ SIGN_BITS;
++  q0s = *q0 ^ SIGN_BITS;
++  a = BaseDelta(Qsub8(*p1 ^ SIGN_BITS, *q1 ^ SIGN_BITS), p0s, q0s) & mask;
++  ApplyFilter2(a, &p0s, &q0s);
++  *p0 = p0s ^ SIGN_BITS;
++  *q0 = q0s ^ SIGN_BITS;
++  return 1;
++}
++
++// Rows or columns across the edge: v[0..3] are p3..p0 and v[4..7] are q0..q3.
++static WEBP_INLINE uint32_t FilterMask(const uint32_t v[8], uint32_t thresh4,
++                                       uint32_t ithresh4, uint32_t hev4,
++                                       uint32_t* const not_hev) {
++  const uint32_t dp = AbsDiff(v[2], v[3]);
++  const uint32_t dq = AbsDiff(v[5], v[4]);
++  uint32_t excess = EdgeExcess(v[2], v[3], v[4], v[5], thresh4);
++  excess |= Uqsub8(dp, ithresh4) | Uqsub8(dq, ithresh4);
++  excess |= Uqsub8(AbsDiff(v[0], v[1]), ithresh4);
++  excess |= Uqsub8(AbsDiff(v[1], v[2]), ithresh4);
++  excess |= Uqsub8(AbsDiff(v[7], v[6]), ithresh4);
++  excess |= Uqsub8(AbsDiff(v[6], v[5]), ithresh4);
++  *not_hev = ZeroMask(Uqsub8(dp, hev4) | Uqsub8(dq, hev4));
++  return ZeroMask(excess);
++}
++
++// Inner edges. Changes v[2..5].
++static WEBP_INLINE int Filter24(uint32_t v[8], uint32_t thresh4,
++                                uint32_t ithresh4, uint32_t hev4) {
++  uint32_t not_hev;
++  const uint32_t mask = FilterMask(v, thresh4, ithresh4, hev4, &not_hev);
++  uint32_t p1, p0, q0, q1, a, a1, a3;
++  if (mask == 0) return 0;
++  p1 = v[2] ^ SIGN_BITS;
++  p0 = v[3] ^ SIGN_BITS;
++  q0 = v[4] ^ SIGN_BITS;
++  q1 = v[5] ^ SIGN_BITS;
++  a = BaseDelta(Qsub8(p1, q1) & ~not_hev, p0, q0) & mask;
++  a1 = Asr3(Qadd8(a, SPLAT(4)));
++  v[4] = Qsub8(q0, a1) ^ SIGN_BITS;
++  v[3] = Qadd8(p0, Asr3(Qadd8(a, SPLAT(3)))) ^ SIGN_BITS;
++  a3 = Shadd8(a1, SPLAT(1)) & not_hev;
++  v[2] = Qadd8(p1, a3) ^ SIGN_BITS;
++  v[5] = Qsub8(q1, a3) ^ SIGN_BITS;
++  return 1;
++}
++
++// (k * a + 63) >> 7 for the signed bytes a, given as a + 128 in two halves.
++static WEBP_INLINE uint32_t MulShift7(uint32_t even, uint32_t odd, int k) {
++  const uint32_t e = ((even * k + 0x003f003fu) >> 7) & 0x007f007fu;
++  const uint32_t o = ((odd * k + 0x003f003fu) >> 7) & 0x007f007fu;
++  return Usub8(e | (o << 8), SPLAT(k));
++}
++
++// Macroblock edges. Changes v[1..6].
++static WEBP_INLINE int Filter26(uint32_t v[8], uint32_t thresh4,
++                                uint32_t ithresh4, uint32_t hev4) {
++  uint32_t not_hev;
++  const uint32_t mask = FilterMask(v, thresh4, ithresh4, hev4, &not_hev);
++  uint32_t p0, q0, a, a6;
++  if (mask == 0) return 0;
++  p0 = v[3] ^ SIGN_BITS;
++  q0 = v[4] ^ SIGN_BITS;
++  a = BaseDelta(Qsub8(v[2] ^ SIGN_BITS, v[5] ^ SIGN_BITS), p0, q0) & mask;
++  if ((a & ~not_hev) != 0) ApplyFilter2(a & ~not_hev, &p0, &q0);
++  a6 = a & not_hev;
++  if (a6 != 0) {
++    const uint32_t biased = a6 ^ SIGN_BITS;
++    const uint32_t even = Uxtb16(biased);
++    const uint32_t odd = Uxtb16Ror8(biased);
++    const uint32_t a1 = MulShift7(even, odd, 27);
++    const uint32_t a2 = MulShift7(even, odd, 18);
++    const uint32_t a3 = MulShift7(even, odd, 9);
++    p0 = Qadd8(p0, a1);
++    q0 = Qsub8(q0, a1);
++    v[2] = Qadd8(v[2] ^ SIGN_BITS, a2) ^ SIGN_BITS;
++    v[5] = Qsub8(v[5] ^ SIGN_BITS, a2) ^ SIGN_BITS;
++    v[1] = Qadd8(v[1] ^ SIGN_BITS, a3) ^ SIGN_BITS;
++    v[6] = Qsub8(v[6] ^ SIGN_BITS, a3) ^ SIGN_BITS;
++  }
++  v[3] = p0 ^ SIGN_BITS;
++  v[4] = q0 ^ SIGN_BITS;
++  return 1;
++}
++
++#define TRANSPOSE4(A, B, C, D) do {                                   \
++  const uint32_t t0_ = Uxtb16(A) | (Uxtb16(B) << 8);                  \
++  const uint32_t t1_ = Uxtb16Ror8(A) | ((B) & 0xff00ff00u);           \
++  const uint32_t t2_ = Uxtb16(C) | (Uxtb16(D) << 8);                  \
++  const uint32_t t3_ = Uxtb16Ror8(C) | ((D) & 0xff00ff00u);           \
++  A = PackLow(t0_, t2_);                                              \
++  B = PackLow(t1_, t3_);                                              \
++  C = PackHigh(t0_, t2_);                                             \
++  D = PackHigh(t1_, t3_);                                             \
++} while (0)
++
++// Edge between two rows.
++static WEBP_INLINE void FilterRows(uint8_t* p, int stride, int size, int thresh,
++                                   int ithresh, int hev_thresh, int inner) {
++  const uint32_t thresh4 = SPLAT(thresh);
++  const uint32_t ithresh4 = SPLAT(ithresh);
++  const uint32_t hev4 = SPLAT(hev_thresh);
++  int x;
++  for (x = 0; x < size; x += 4, p += 4) {
++    uint32_t v[8];
++    uint8_t* const top = p - 4 * stride;
++    v[0] = LOAD32(top);
++    v[1] = LOAD32(top + stride);
++    v[2] = LOAD32(top + 2 * stride);
++    v[3] = LOAD32(top + 3 * stride);
++    v[4] = LOAD32(p);
++    v[5] = LOAD32(p + stride);
++    v[6] = LOAD32(p + 2 * stride);
++    v[7] = LOAD32(p + 3 * stride);
++    if (inner ? Filter24(v, thresh4, ithresh4, hev4)
++              : Filter26(v, thresh4, ithresh4, hev4)) {
++      STORE32(top + 2 * stride, v[2]);
++      STORE32(top + 3 * stride, v[3]);
++      STORE32(p, v[4]);
++      STORE32(p + stride, v[5]);
++      if (!inner) {
++        STORE32(top + stride, v[1]);
++        STORE32(p + 2 * stride, v[6]);
++      }
++    }
++  }
++}
++
++// Edge between two columns.
++static WEBP_INLINE void FilterColumns(uint8_t* p, int stride, int size,
++                                      int thresh, int ithresh, int hev_thresh,
++                                      int inner) {
++  const uint32_t thresh4 = SPLAT(thresh);
++  const uint32_t ithresh4 = SPLAT(ithresh);
++  const uint32_t hev4 = SPLAT(hev_thresh);
++  int y;
++  for (y = 0; y < size; y += 4, p += 4 * stride) {
++    uint32_t v[8];
++    int i;
++    for (i = 0; i < 4; ++i) {
++      v[i] = LOAD32(p + i * stride - 4);
++      v[4 + i] = LOAD32(p + i * stride);
++    }
++    TRANSPOSE4(v[0], v[1], v[2], v[3]);
++    TRANSPOSE4(v[4], v[5], v[6], v[7]);
++    if (inner ? Filter24(v, thresh4, ithresh4, hev4)
++              : Filter26(v, thresh4, ithresh4, hev4)) {
++      TRANSPOSE4(v[0], v[1], v[2], v[3]);
++      TRANSPOSE4(v[4], v[5], v[6], v[7]);
++      for (i = 0; i < 4; ++i) {
++        STORE32(p + i * stride - 4, v[i]);
++        STORE32(p + i * stride, v[4 + i]);
++      }
++    }
++  }
++}
++
++static void VFilter16_ARMv6(uint8_t* p, int stride, int thresh, int ithresh,
++                            int hev_thresh) {
++  FilterRows(p, stride, 16, thresh, ithresh, hev_thresh, 0);
++}
++
++static void HFilter16_ARMv6(uint8_t* p, int stride, int thresh, int ithresh,
++                            int hev_thresh) {
++  FilterColumns(p, stride, 16, thresh, ithresh, hev_thresh, 0);
++}
++
++static void VFilter16i_ARMv6(uint8_t* p, int stride, int thresh, int ithresh,
++                             int hev_thresh) {
++  int k;
++  for (k = 3; k > 0; --k) {
++    p += 4 * stride;
++    FilterRows(p, stride, 16, thresh, ithresh, hev_thresh, 1);
++  }
++}
++
++static void HFilter16i_ARMv6(uint8_t* p, int stride, int thresh, int ithresh,
++                             int hev_thresh) {
++  int k;
++  for (k = 3; k > 0; --k) {
++    p += 4;
++    FilterColumns(p, stride, 16, thresh, ithresh, hev_thresh, 1);
++  }
++}
++
++static void VFilter8_ARMv6(uint8_t* WEBP_RESTRICT u, uint8_t* WEBP_RESTRICT v,
++                           int stride, int thresh, int ithresh,
++                           int hev_thresh) {
++  FilterRows(u, stride, 8, thresh, ithresh, hev_thresh, 0);
++  FilterRows(v, stride, 8, thresh, ithresh, hev_thresh, 0);
++}
++
++static void HFilter8_ARMv6(uint8_t* WEBP_RESTRICT u, uint8_t* WEBP_RESTRICT v,
++                           int stride, int thresh, int ithresh,
++                           int hev_thresh) {
++  FilterColumns(u, stride, 8, thresh, ithresh, hev_thresh, 0);
++  FilterColumns(v, stride, 8, thresh, ithresh, hev_thresh, 0);
++}
++
++static void VFilter8i_ARMv6(uint8_t* WEBP_RESTRICT u, uint8_t* WEBP_RESTRICT v,
++                            int stride, int thresh, int ithresh,
++                            int hev_thresh) {
++  FilterRows(u + 4 * stride, stride, 8, thresh, ithresh, hev_thresh, 1);
++  FilterRows(v + 4 * stride, stride, 8, thresh, ithresh, hev_thresh, 1);
++}
++
++static void HFilter8i_ARMv6(uint8_t* WEBP_RESTRICT u, uint8_t* WEBP_RESTRICT v,
++                            int stride, int thresh, int ithresh,
++                            int hev_thresh) {
++  FilterColumns(u + 4, stride, 8, thresh, ithresh, hev_thresh, 1);
++  FilterColumns(v + 4, stride, 8, thresh, ithresh, hev_thresh, 1);
++}
++
++static void SimpleVFilter16_ARMv6(uint8_t* p, int stride, int thresh) {
++  const uint32_t thresh4 = SPLAT(thresh);
++  int x;
++  for (x = 0; x < 16; x += 4, p += 4) {
++    uint32_t p1 = LOAD32(p - 2 * stride), p0 = LOAD32(p - stride);
++    uint32_t q0 = LOAD32(p), q1 = LOAD32(p + stride);
++    if (SimpleFilter(&p1, &p0, &q0, &q1, thresh4)) {
++      STORE32(p - stride, p0);
++      STORE32(p, q0);
++    }
++  }
++}
++
++static void SimpleVFilter16i_ARMv6(uint8_t* p, int stride, int thresh) {
++  int k;
++  for (k = 3; k > 0; --k) {
++    p += 4 * stride;
++    SimpleVFilter16_ARMv6(p, stride, thresh);
++  }
++}
++
++extern void VP8DspInitARMv6(void);
++
++void VP8DspInitARMv6(void) {
++  VP8Transform = TransformTwo_ARMv6;
++  VP8TransformDC = TransformDC_ARMv6;
++  VP8TransformAC3 = TransformAC3_ARMv6;
++
++  VP8VFilter16 = VFilter16_ARMv6;
++  VP8HFilter16 = HFilter16_ARMv6;
++  VP8VFilter8 = VFilter8_ARMv6;
++  VP8HFilter8 = HFilter8_ARMv6;
++  VP8VFilter16i = VFilter16i_ARMv6;
++  VP8HFilter16i = HFilter16i_ARMv6;
++  VP8VFilter8i = VFilter8i_ARMv6;
++  VP8HFilter8i = HFilter8i_ARMv6;
++  VP8SimpleVFilter16 = SimpleVFilter16_ARMv6;
++  VP8SimpleVFilter16i = SimpleVFilter16i_ARMv6;
++  // The simple filters of vertical edges are not faster than in C.
++
++  VP8PredLuma4[1] = TM4_ARMv6;
++
++  VP8PredLuma16[0] = DC16_ARMv6;
++  VP8PredLuma16[1] = TM16_ARMv6;
++  VP8PredLuma16[2] = VE16_ARMv6;
++  VP8PredLuma16[3] = HE16_ARMv6;
++  VP8PredLuma16[4] = DC16NoTop_ARMv6;
++  VP8PredLuma16[5] = DC16NoLeft_ARMv6;
++  VP8PredLuma16[6] = DC16NoTopLeft_ARMv6;
++
++  VP8PredChroma8[0] = DC8uv_ARMv6;
++  VP8PredChroma8[1] = TM8uv_ARMv6;
++  VP8PredChroma8[2] = VE8uv_ARMv6;
++  VP8PredChroma8[3] = HE8uv_ARMv6;
++  VP8PredChroma8[4] = DC8uvNoTop_ARMv6;
++  VP8PredChroma8[5] = DC8uvNoLeft_ARMv6;
++  VP8PredChroma8[6] = DC8uvNoTopLeft_ARMv6;
++}
++
++//------------------------------------------------------------------------------
++// YUV to RGB, with fancy upsampling of the chroma
++
++// The coefficients of yuv.h, for smulw: (coeff * x) >> 8.
++#define KY  (19077 << 8)
++#define KRV (26149 << 8)
++#define KGU (6419 << 8)
++#define KGV (13320 << 8)
++#define KBU (33050 << 8)
++
++// uv holds u and v in its halfwords.
++#define YUV_TO_RGB(Y, UV, R, G, B) do {                                 \
++  const int y_ = Smulwb(KY, Y);                                         \
++  R = y_ + (int)Smulwt(KRV, UV) - 14234;                                \
++  G = y_ - (int)Smulwb(KGU, UV) - (int)Smulwt(KGV, UV) + 8708;          \
++  B = y_ + (int)Smulwb(KBU, UV) - 17685;                                \
++} while (0)
++
++static WEBP_INLINE void PutRgb565(int y, uint32_t uv, uint8_t* dst) {
++  int r, g, b;
++  YUV_TO_RGB(y, uv, r, g, b);
++  USAT_ASR(r, 5, r, 9);
++  USAT_ASR(g, 6, g, 8);
++  USAT_ASR(b, 5, b, 9);
++  *(uint16_t*)(void*)dst = (uint16_t)((r << 11) | (g << 5) | b);
++}
++
++static WEBP_INLINE void PutBgra(int y, uint32_t uv, uint8_t* dst) {
++  int r, g, b;
++  YUV_TO_RGB(y, uv, r, g, b);
++  USAT_ASR(r, 8, r, 6);
++  USAT_ASR(g, 8, g, 6);
++  USAT_ASR(b, 8, b, 6);
++  STORE32(dst, 0xff000000u | (r << 16) | (g << 8) | b);
++}
++
++#define LOAD_UV(U, V) ((U) | ((uint32_t)(V) << 16))
++
++// One line. The chroma of the near line counts three times that of the far one.
++#define UPSAMPLE_LINE(NAME, PUT, STEP)                                        \
++static void NAME(const uint8_t* y, const uint8_t* near_u,                     \
++                 const uint8_t* near_v, const uint8_t* far_u,                 \
++                 const uint8_t* far_v, uint8_t* dst, int len) {               \
++  uint32_t near0 = LOAD_UV(near_u[0], near_v[0]);                             \
++  uint32_t far0 = LOAD_UV(far_u[0], far_v[0]);                                \
++  int pairs = (len - 1) >> 1;                                                 \
++  PUT(*y++, Uxtb16((3 * near0 + far0 + 0x00020002u) >> 2), dst);              \
++  dst += (STEP);                                                              \
++  while (pairs-- > 0) {                                                       \
++    const uint32_t near1 = LOAD_UV(*++near_u, *++near_v);                     \
++    const uint32_t far1 = LOAD_UV(*++far_u, *++far_v);                        \
++    const uint32_t avg = near0 + near1 + far0 + far1 + 0x00080008u;           \
++    const uint32_t diag0 = (avg + 2 * (near1 + far0)) >> 3;                   \
++    const uint32_t diag1 = (avg + 2 * (near0 + far1)) >> 3;                   \
++    PUT(y[0], Uxtb16((diag0 + near0) >> 1), dst);                             \
++    PUT(y[1], Uxtb16((diag1 + near1) >> 1), dst + (STEP));                    \
++    y += 2;                                                                   \
++    dst += 2 * (STEP);                                                        \
++    near0 = near1;                                                            \
++    far0 = far1;                                                              \
++  }                                                                           \
++  if (!(len & 1)) {                                                           \
++    PUT(*y, Uxtb16((3 * near0 + far0 + 0x00020002u) >> 2), dst);              \
++  }                                                                           \
++}
++
++UPSAMPLE_LINE(UpsampleRgb565Line, PutRgb565, 2)
++UPSAMPLE_LINE(UpsampleBgraLine, PutBgra, 4)
++
++static WebPUpsampleLinePairFunc upsample_rgb565_c;
++static WebPUpsampleLinePairFunc upsample_bgra_c;
++
++#define UPSAMPLE_LINE_PAIR(NAME, LINE, FALLBACK, ALIGNMENT)                   \
++static void NAME(const uint8_t* WEBP_RESTRICT top_y,                          \
++                 const uint8_t* WEBP_RESTRICT bottom_y,                       \
++                 const uint8_t* WEBP_RESTRICT top_u,                          \
++                 const uint8_t* WEBP_RESTRICT top_v,                          \
++                 const uint8_t* WEBP_RESTRICT cur_u,                          \
++                 const uint8_t* WEBP_RESTRICT cur_v,                          \
++                 uint8_t* WEBP_RESTRICT top_dst,                              \
++                 uint8_t* WEBP_RESTRICT bottom_dst, int len) {                \
++  if (!IS_ALIGNED(top_dst, ALIGNMENT) || !IS_ALIGNED(bottom_dst, ALIGNMENT)) { \
++    FALLBACK(top_y, bottom_y, top_u, top_v, cur_u, cur_v, top_dst,            \
++             bottom_dst, len);                                                \
++    return;                                                                   \
++  }                                                                           \
++  LINE(top_y, top_u, top_v, cur_u, cur_v, top_dst, len);                      \
++  if (bottom_y != NULL) {                                                     \
++    LINE(bottom_y, cur_u, cur_v, top_u, top_v, bottom_dst, len);              \
++  }                                                                           \
++}
++
++UPSAMPLE_LINE_PAIR(UpsampleRgb565LinePair_ARMv6, UpsampleRgb565Line,
++                   upsample_rgb565_c, 2)
++UPSAMPLE_LINE_PAIR(UpsampleBgraLinePair_ARMv6, UpsampleBgraLine,
++                   upsample_bgra_c, 4)
++
++extern void WebPInitUpsamplersARMv6(void);
++
++void WebPInitUpsamplersARMv6(void) {
++#if (WEBP_SWAP_16BIT_CSP == 1)
++  upsample_rgb565_c = WebPUpsamplers[MODE_RGB_565];
++  WebPUpsamplers[MODE_RGB_565] = UpsampleRgb565LinePair_ARMv6;
++#endif
++  upsample_bgra_c = WebPUpsamplers[MODE_BGRA];
++  WebPUpsamplers[MODE_BGRA] = UpsampleBgraLinePair_ARMv6;
++  WebPUpsamplers[MODE_bgrA] = UpsampleBgraLinePair_ARMv6;
++}
++
++//------------------------------------------------------------------------------
++// Lossless
++
++static WEBP_INLINE uint32_t Predict5(uint32_t left, const uint32_t* top) {
++  return Uhadd8(Uhadd8(left, top[1]), top[0]);
++}
++static WEBP_INLINE uint32_t Predict6(uint32_t left, const uint32_t* top) {
++  return Uhadd8(left, top[-1]);
++}
++static WEBP_INLINE uint32_t Predict7(uint32_t left, const uint32_t* top) {
++  return Uhadd8(left, top[0]);
++}
++static WEBP_INLINE uint32_t Predict10(uint32_t left, const uint32_t* top) {
++  return Uhadd8(Uhadd8(left, top[-1]), Uhadd8(top[0], top[1]));
++}
++static WEBP_INLINE uint32_t Predict11(uint32_t left, const uint32_t* top) {
++  const uint32_t t = top[0];
++  const uint32_t tl = top[-1];
++  return ((int)Usad8(left, tl) <= (int)Usad8(t, tl)) ? t : left;
++}
++static WEBP_INLINE uint32_t Predict12(uint32_t left, const uint32_t* top) {
++  const uint32_t t = top[0];
++  const uint32_t tl = top[-1];
++  const uint32_t even =
++      Clip8x2(Ssub16(Uxtb16(left) + Uxtb16(t), Uxtb16(tl)));
++  const uint32_t odd =
++      Clip8x2(Ssub16(Uxtb16Ror8(left) + Uxtb16Ror8(t), Uxtb16Ror8(tl)));
++  return even | (odd << 8);
++}
++// a + (a - b) / 2, with the division rounding towards zero
++static WEBP_INLINE uint32_t AddHalfDiff(uint32_t a, uint32_t b) {
++  const uint32_t d = Ssub16(a, b);
++  return Clip8x2(Sadd16(a, Shadd16(d, (d >> 15) & 0x00010001u)));
++}
++static WEBP_INLINE uint32_t Predict13(uint32_t left, const uint32_t* top) {
++  const uint32_t avg = Uhadd8(left, top[0]);
++  const uint32_t tl = top[-1];
++  return AddHalfDiff(Uxtb16(avg), Uxtb16(tl)) |
++         (AddHalfDiff(Uxtb16Ror8(avg), Uxtb16Ror8(tl)) << 8);
++}
++
++#define PREDICTOR_ADD(NAME, PREDICT)                                          \
++static void NAME(const uint32_t* in, const uint32_t* upper, int num_pixels,   \
++                 uint32_t* WEBP_RESTRICT out) {                               \
++  uint32_t left = out[-1];                                                    \
++  while (num_pixels-- > 0) {                                                  \
++    left = Uadd8(*in++, PREDICT(left, upper));                                \
++    ++upper;                                                                  \
++    *out++ = left;                                                            \
++  }                                                                           \
++}
++
++#define PREDICT_BLACK(LEFT, TOP) 0xff000000u
++#define PREDICT_LEFT(LEFT, TOP) (LEFT)
++#define PREDICT_TOP(LEFT, TOP) (TOP)[0]
++#define PREDICT_TOP_RIGHT(LEFT, TOP) (TOP)[1]
++#define PREDICT_TOP_LEFT(LEFT, TOP) (TOP)[-1]
++#define PREDICT_8(LEFT, TOP) Uhadd8((TOP)[-1], (TOP)[0])
++#define PREDICT_9(LEFT, TOP) Uhadd8((TOP)[0], (TOP)[1])
++
++PREDICTOR_ADD(PredictorAdd0_ARMv6, PREDICT_BLACK)
++PREDICTOR_ADD(PredictorAdd1_ARMv6, PREDICT_LEFT)
++PREDICTOR_ADD(PredictorAdd2_ARMv6, PREDICT_TOP)
++PREDICTOR_ADD(PredictorAdd3_ARMv6, PREDICT_TOP_RIGHT)
++PREDICTOR_ADD(PredictorAdd4_ARMv6, PREDICT_TOP_LEFT)
++PREDICTOR_ADD(PredictorAdd5_ARMv6, Predict5)
++PREDICTOR_ADD(PredictorAdd6_ARMv6, Predict6)
++PREDICTOR_ADD(PredictorAdd7_ARMv6, Predict7)
++PREDICTOR_ADD(PredictorAdd8_ARMv6, PREDICT_8)
++PREDICTOR_ADD(PredictorAdd9_ARMv6, PREDICT_9)
++PREDICTOR_ADD(PredictorAdd10_ARMv6, Predict10)
++PREDICTOR_ADD(PredictorAdd11_ARMv6, Predict11)
++PREDICTOR_ADD(PredictorAdd12_ARMv6, Predict12)
++PREDICTOR_ADD(PredictorAdd13_ARMv6, Predict13)
++
++static void AddGreenToBlueAndRed_ARMv6(const uint32_t* src, int num_pixels,
++                                       uint32_t* dst) {
++  while (num_pixels-- > 0) {
++    const uint32_t argb = *src++;
++    const uint32_t green = (argb >> 8) & 0xff;
++    *dst++ = Uadd8(argb, green | (green << 16));
++  }
++}
++
++static void TransformColorInverse_ARMv6(const VP8LMultipliers* const m,
++                                        const uint32_t* src, int num_pixels,
++                                        uint32_t* dst) {
++  const int green_to_red = (int8_t)m->green_to_red;
++  const int green_to_blue = (int8_t)m->green_to_blue;
++  const int red_to_blue = (int8_t)m->red_to_blue;
++  while (num_pixels-- > 0) {
++    const uint32_t argb = *src++;
++    const int green = SxtbRor8(argb);
++    const uint32_t red =
++        (argb >> 16) + ((int)Smulbb(green_to_red, green) >> 5);
++    const uint32_t blue = argb + ((int)Smulbb(green_to_blue, green) >> 5) +
++                          ((int)Smulbb(red_to_blue, (int8_t)red) >> 5);
++    *dst++ = (argb & 0xff00ff00u) | ((red & 0xff) << 16) | (blue & 0xff);
++  }
++}
++
++static void ConvertBGRAToRGB565_ARMv6(const uint32_t* WEBP_RESTRICT src,
++                                      int num_pixels,
++                                      uint8_t* WEBP_RESTRICT dst) {
++  uint16_t* out = (uint16_t*)(void*)dst;
++  if (!IS_ALIGNED(dst, 2)) {
++    VP8LConvertBGRAToRGB565_C(src, num_pixels, dst);
++    return;
++  }
++  while (num_pixels-- > 0) {
++    const uint32_t argb = *src++;
++    *out++ = (uint16_t)(((argb >> 8) & 0xf800) | ((argb >> 5) & 0x07e0) |
++                        ((argb >> 3) & 0x001f));
++  }
++}
++
++extern void VP8LDspInitARMv6(void);
++
++void VP8LDspInitARMv6(void) {
++  VP8LPredictorsAdd[0] = PredictorAdd0_ARMv6;
++  VP8LPredictorsAdd[1] = PredictorAdd1_ARMv6;
++  VP8LPredictorsAdd[2] = PredictorAdd2_ARMv6;
++  VP8LPredictorsAdd[3] = PredictorAdd3_ARMv6;
++  VP8LPredictorsAdd[4] = PredictorAdd4_ARMv6;
++  VP8LPredictorsAdd[5] = PredictorAdd5_ARMv6;
++  VP8LPredictorsAdd[6] = PredictorAdd6_ARMv6;
++  VP8LPredictorsAdd[7] = PredictorAdd7_ARMv6;
++  VP8LPredictorsAdd[8] = PredictorAdd8_ARMv6;
++  VP8LPredictorsAdd[9] = PredictorAdd9_ARMv6;
++  VP8LPredictorsAdd[10] = PredictorAdd10_ARMv6;
++  VP8LPredictorsAdd[11] = PredictorAdd11_ARMv6;
++  VP8LPredictorsAdd[12] = PredictorAdd12_ARMv6;
++  VP8LPredictorsAdd[13] = PredictorAdd13_ARMv6;
++  VP8LPredictorsAdd[14] = PredictorAdd0_ARMv6;
++  VP8LPredictorsAdd[15] = PredictorAdd0_ARMv6;
++
++  VP8LAddGreenToBlueAndRed = AddGreenToBlueAndRed_ARMv6;
++  VP8LTransformColorInverse = TransformColorInverse_ARMv6;
++#if (WEBP_SWAP_16BIT_CSP == 1)
++  VP8LConvertBGRAToRGB565 = ConvertBGRAToRGB565_ARMv6;
++#endif
++}
++
++#endif  // WEBP_USE_ARMV6
+diff --color -ruN a/src/dsp/dec.c b/src/dsp/dec.c
+--- a/src/dsp/dec.c	2025-07-08 08:20:00
++++ b/src/dsp/dec.c	2026-12-27 21:48:56
+@@ -753,6 +753,8 @@
+ extern void VP8DspInitMIPSdspR2(void);
+ extern void VP8DspInitMSA(void);
+ 
++extern void VP8DspInitARMv6(void);
++
+ WEBP_DSP_INIT_FUNC(VP8DspInit) {
+   VP8InitClipTables();
+ 
+@@ -816,6 +818,11 @@
+ #endif
+ 
+   VP8DitherCombine8x8 = DitherCombine8x8_C;
++
++#if defined(WEBP_USE_ARMV6)
++  // A CPU info function turns this off, for tests.
++  if (VP8GetCPUInfo == NULL) VP8DspInitARMv6();
++#endif
+ 
+   // If defined, use CPUInfo() to overwrite some pointers with faster versions.
+   if (VP8GetCPUInfo != NULL) {
+diff --color -ruN a/src/dsp/lossless.c b/src/dsp/lossless.c
+--- a/src/dsp/lossless.c	2025-07-08 08:20:00
++++ b/src/dsp/lossless.c	2026-12-27 21:48:56
+@@ -626,6 +626,8 @@
+   (OUT)[15] = IN##0_C;                                    \
+ } while (0);
+ 
++extern void VP8LDspInitARMv6(void);
++
+ WEBP_DSP_INIT_FUNC(VP8LDspInit) {
+   COPY_PREDICTOR_ARRAY(VP8LPredictor, VP8LPredictors)
+   COPY_PREDICTOR_ARRAY(PredictorAdd, VP8LPredictorsAdd)
+@@ -646,6 +648,11 @@
+ 
+   VP8LMapColor32b = MapARGB_C;
+   VP8LMapColor8b = MapAlpha_C;
++
++#if defined(WEBP_USE_ARMV6)
++  // A CPU info function turns this off, for tests.
++  if (VP8GetCPUInfo == NULL) VP8LDspInitARMv6();
++#endif
+ 
+   // If defined, use CPUInfo() to overwrite some pointers with faster versions.
+   if (VP8GetCPUInfo != NULL) {
+diff --color -ruN a/src/dsp/upsampling.c b/src/dsp/upsampling.c
+--- a/src/dsp/upsampling.c	2025-07-08 08:20:00
++++ b/src/dsp/upsampling.c	2026-12-27 21:48:56
+@@ -277,6 +277,8 @@
+ extern void WebPInitUpsamplersMIPSdspR2(void);
+ extern void WebPInitUpsamplersMSA(void);
+ 
++extern void WebPInitUpsamplersARMv6(void);
++
+ WEBP_DSP_INIT_FUNC(WebPInitUpsamplers) {
+ #ifdef FANCY_UPSAMPLING
+ #if !WEBP_NEON_OMIT_C_CODE
+@@ -291,6 +293,11 @@
+   WebPUpsamplers[MODE_RGB_565]   = UpsampleRgb565LinePair_C;
+   WebPUpsamplers[MODE_Argb]      = UpsampleArgbLinePair_C;
+   WebPUpsamplers[MODE_rgbA_4444] = UpsampleRgba4444LinePair_C;
++#endif
++
++#if defined(WEBP_USE_ARMV6)
++  // A CPU info function turns this off, for tests.
++  if (VP8GetCPUInfo == NULL) WebPInitUpsamplersARMv6();
+ #endif
+ 
+   // If defined, use CPUInfo() to overwrite some pointers with faster versions.
