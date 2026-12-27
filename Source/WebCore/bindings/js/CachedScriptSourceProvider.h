@@ -29,6 +29,9 @@
 #include "CachedResourceHandle.h"
 #include "CachedScript.h"
 #include "CachedScriptFetcher.h"
+#if OS(SYMBIAN)
+#include "SymbianBytecodeCache.h"
+#endif
 #include <JavaScriptCore/SourceProvider.h>
 
 namespace WebCore {
@@ -55,6 +58,21 @@ public:
         // We cannot protect m_cachedScript here since this function gets called on the GC thread.
         SUPPRESS_UNCOUNTED_ARG return m_cachedScript->codeBlockHashConcurrently(startOffset, endOffset, kind, isModuleType() ? CachedScript::ShouldDecodeAsUTF8Only::Yes : CachedScript::ShouldDecodeAsUTF8Only::No);
     }
+
+#if OS(SYMBIAN)
+    RefPtr<JSC::CachedBytecode> cachedBytecode() const final
+    {
+        return SymbianBytecodeCache::singleton().bytecode(*protect(m_cachedScript), *this);
+    }
+    void didUseCodeBlock(JSC::VM& vm, const JSC::SourceCodeKey& key, JSC::UnlinkedCodeBlock* codeBlock, bool isDecoded) const final
+    {
+        SymbianBytecodeCache::singleton().didUseCodeBlock(vm, key, codeBlock, isDecoded);
+    }
+    void updateCache(const JSC::UnlinkedFunctionExecutable*, const JSC::SourceCode&, JSC::CodeSpecializationKind, const JSC::UnlinkedFunctionCodeBlock*) const final
+    {
+        SymbianBytecodeCache::singleton().didCompileFunction(*this);
+    }
+#endif
 
 private:
     CachedScriptSourceProvider(CachedScript* cachedScript, JSC::SourceProviderSourceType sourceType, Ref<CachedScriptFetcher>&& scriptFetcher)

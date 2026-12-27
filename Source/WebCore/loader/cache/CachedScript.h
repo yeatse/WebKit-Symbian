@@ -31,6 +31,9 @@
 namespace WebCore {
 
 class TextResourceDecoder;
+#if OS(SYMBIAN)
+class SymbianBytecodeLookup;
+#endif
 
 enum class ScriptTrackingPrivacyProtectionsEnabled : bool { No, Yes };
 
@@ -43,6 +46,11 @@ public:
     WEBCORE_EXPORT StringView script(ShouldDecodeAsUTF8Only = ShouldDecodeAsUTF8Only::No);
     WEBCORE_EXPORT unsigned scriptHash(ShouldDecodeAsUTF8Only = ShouldDecodeAsUTF8Only::No);
     WEBCORE_EXPORT JSC::CodeBlockHash codeBlockHashConcurrently(int startOffset, int endOffset, JSC::CodeSpecializationKind, ShouldDecodeAsUTF8Only);
+
+#if OS(SYMBIAN)
+    // The bytecode of an earlier visit, which is read while the source loads.
+    RefPtr<SymbianBytecodeLookup> takeBytecodeLookup();
+#endif
 
     bool requiresPrivacyProtections() const { return m_requiresPrivacyProtections; }
 
@@ -69,6 +77,9 @@ private:
     mutable Lock m_lock;
 
     RefPtr<TextResourceDecoder> m_decoder;
+#if OS(SYMBIAN)
+    RefPtr<SymbianBytecodeLookup> m_bytecodeLookup;
+#endif
 };
 
 } // namespace WebCore

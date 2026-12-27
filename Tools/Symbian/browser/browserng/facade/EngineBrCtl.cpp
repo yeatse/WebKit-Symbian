@@ -432,6 +432,7 @@ void CEngineBrCtl::AddOptionMenuItemsL(CEikMenuPane&, TInt, TInt)
 
 TUint CEngineBrCtl::ClearCache()
     {
+    Channel().Send(EClearCache, iView);
     return 0;
     }
 

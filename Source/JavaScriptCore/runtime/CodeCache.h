@@ -158,7 +158,10 @@ private:
         RefPtr<CachedBytecode> cachedBytecode = key.source().provider().cachedBytecode();
         if (!cachedBytecode || !cachedBytecode->size())
             return nullptr;
-        return decodeCodeBlock<UnlinkedCodeBlockType>(vm, key, *cachedBytecode);
+        auto* codeBlock = decodeCodeBlock<UnlinkedCodeBlockType>(vm, key, *cachedBytecode);
+        if (codeBlock)
+            key.source().provider().didUseCodeBlock(vm, key, codeBlock, true);
+        return codeBlock;
     }
 
     template<typename UnlinkedCodeBlockType>

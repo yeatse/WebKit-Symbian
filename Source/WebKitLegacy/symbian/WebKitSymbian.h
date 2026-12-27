@@ -360,6 +360,7 @@ public:
     virtual void setImagesEnabled(bool) { }
     // Removes every stored cookie. The next request starts signed out.
     virtual void clearCookies() { }
+    virtual void clearCache() { }
     // Removes site-local storage for every origin.
     virtual void clearLocalStorage() { }
     // When true, requests carry a desktop browser User-Agent instead of the

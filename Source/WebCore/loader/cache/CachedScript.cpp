@@ -32,6 +32,10 @@
 #include "SharedBuffer.h"
 #include "TextResourceDecoder.h"
 
+#if OS(SYMBIAN)
+#include "SymbianBytecodeCache.h"
+#endif
+
 #if PLATFORM(MAC)
 #include <wtf/cocoa/RuntimeApplicationChecksCocoa.h>
 #endif
@@ -43,9 +47,20 @@ CachedScript::CachedScript(CachedResourceRequest&& request, PAL::SessionID sessi
     , m_requiresPrivacyProtections(requiresPrivacyProtections == ScriptTrackingPrivacyProtectionsEnabled::Yes)
     , m_decoder(TextResourceDecoder::create("text/javascript"_s, request.charset()))
 {
+#if OS(SYMBIAN)
+    if (type() == Type::Script)
+        m_bytecodeLookup = SymbianBytecodeCache::singleton().lookUp(url());
+#endif
 }
 
 CachedScript::~CachedScript() = default;
+
+#if OS(SYMBIAN)
+RefPtr<SymbianBytecodeLookup> CachedScript::takeBytecodeLookup()
+{
+    return std::exchange(m_bytecodeLookup, nullptr);
+}
+#endif
 
 void CachedScript::setEncoding(const String& chs)
 {

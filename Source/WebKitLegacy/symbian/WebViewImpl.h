@@ -124,6 +124,7 @@ private:
     bool zoomPage(bool) final;
     void setImagesEnabled(bool) final;
     void clearCookies() final;
+    void clearCache() final;
     void clearLocalStorage() final;
     void setDesktopUserAgent(bool) final;
     void goBack() final;

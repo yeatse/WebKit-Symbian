@@ -77,7 +77,9 @@ list(APPEND WebCore_SOURCES
     platform/network/curl/ResourceResponseCurl.cpp
     platform/network/symbian/ResourceErrorSymbian.cpp
     platform/network/symbian/ResourceHandleSymbian.cpp
+    bindings/js/SymbianBytecodeCache.cpp
     platform/network/symbian/SymbianHTTPAuthentication.cpp
+    platform/network/symbian/SymbianHTTPCache.cpp
     platform/network/symbian/SymbianHTTPDecoder.cpp
     platform/network/symbian/SymbianHTTPRequest.cpp
     platform/network/symbian/SymbianNetworkNative.cpp
@@ -96,6 +98,7 @@ list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/network/curl/ResourceError.h
     platform/network/curl/ResourceRequest.h
     platform/network/curl/ResourceResponse.h
+    platform/network/symbian/SymbianHTTPCache.h
     platform/network/symbian/SymbianHTTPRequestClient.h
     platform/network/symbian/SymbianNetworkNative.h
     platform/network/symbian/SymbianNetworkThread.h

@@ -188,6 +188,7 @@ UnlinkedCodeBlockType* CodeCache::getUnlinkedGlobalCodeBlock(VM& vm, ExecutableT
         key.source().provider().cacheBytecode([&] {
             return encodeCodeBlock(vm, key, unlinkedCodeBlock);
         });
+        key.source().provider().didUseCodeBlock(vm, key, unlinkedCodeBlock, false);
     }
 
     return unlinkedCodeBlock;

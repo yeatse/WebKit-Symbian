@@ -13,6 +13,7 @@
 #include "CurlMultipartHandleClient.h"
 #include "CurlResponse.h"
 #include "ResourceRequest.h"
+#include "SymbianHTTPCache.h"
 #include "SymbianHTTPDecoder.h"
 #include "SymbianNetworkNative.h"
 #include "SynchronousLoaderClient.h"
@@ -68,12 +69,18 @@ private:
     void setDidBeginCheckedPtrDeletion() final { CanMakeThreadSafeCheckedPtr::setDidBeginCheckedPtrDeletion(); }
 
     PreparedRequest prepareRequest();
+    std::optional<SymbianHTTPCache::Key> cacheKey(const PreparedRequest&) const;
     void callClient(Function<void(SymbianHTTPRequest&, SymbianHTTPRequestClient&)>&&);
     void runOnMainThread(Function<void()>&&);
     void didConsumeDownloadData(size_t);
 
     // The network thread from here on.
     void start(PreparedRequest&&);
+    void start(PreparedRequest&&, std::unique_ptr<SymbianHTTPCache::Entry>&&);
+    void respondFromCache();
+    void deliverCachedBody();
+    void cacheIfPossible();
+    void didReceiveResponse();
     void continueDelivery();
     Delivery deliver(std::span<const uint8_t>);
     void completeIfPossible();
@@ -112,6 +119,10 @@ private:
     std::atomic<bool> m_defersLoading { false };
     CurlDownloadBuffer m_downloadBuffer;
 
+    // Set before the request leaves the main thread.
+    std::optional<SymbianHTTPCache::Key> m_cacheKey;
+    ResourceRequestCachePolicy m_cachePolicy { ResourceRequestCachePolicy::UseProtocolCachePolicy };
+
     // The network thread, or the file queue for a local file.
     URL m_url;
     RefPtr<SymbianHTTPRequest> m_protectedThis;
@@ -130,6 +141,14 @@ private:
     uint64_t m_deliveredSize { 0 };
     MonotonicTime m_startTime;
     FileSystem::FileHandle m_file;
+    SymbianHTTPCache::HeaderList m_requestHeaders;
+    // What the cache has, then what it is to keep.
+    std::unique_ptr<SymbianHTTPCache::Entry> m_cachedEntry;
+    std::unique_ptr<SymbianHTTPCache::Entry> m_newEntry;
+    SharedBufferBuilder m_newBody;
+    size_t m_cachedBodyOffset { 0 };
+    bool m_respondsFromCache { false };
+    bool m_isFramed { false };
     bool m_didReceiveResponse { false };
     bool m_mayDeliver { false };
     bool m_isComplete { false };

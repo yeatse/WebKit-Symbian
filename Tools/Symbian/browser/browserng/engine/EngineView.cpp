@@ -225,6 +225,9 @@ void CEngineView::HandleMessageL(const TMessage& aMessage, const CEngineTexts& a
     case EClearCookies:
         iWebView->clearCookies();
         break;
+    case EClearCache:
+        iWebView->clearCache();
+        break;
     case EClearStorage:
         iWebView->clearLocalStorage();
         break;

@@ -92,6 +92,7 @@
 #include <WebCore/MemoryCache.h>
 #include <WebCore/MemoryRelease.h>
 #include <WebCore/NetworkStorageSession.h>
+#include <WebCore/SymbianHTTPCache.h>
 #include <WebCore/SymbianNetworkThread.h>
 #include <WebCore/Page.h>
 #include <WebCore/PageIdentifier.h>
@@ -279,7 +280,7 @@ void WebView::initializeProcess(const char* directory)
 #endif
     NetworkStorageSessionMap::defaultStorageSession().setCookieDatabase(
         makeUniqueRef<CookieJarDB>(FileSystem::pathByAppendingComponent(dataDirectory(), "cookies.db"_s)));
-
+    SymbianHTTPCache::initialize(FileSystem::pathByAppendingComponent(dataDirectory(), "HTTPCache"_s));
 
     // A phone's worth of caches.
     MemoryCache::singleton().setCapacities(0, 8 * MB, 16 * MB);
@@ -1109,6 +1110,12 @@ void WebViewImpl::clearCookies()
 {
     // CookieJarDB removes the rows synchronously on this platform.
     NetworkStorageSessionMap::defaultStorageSession().deleteAllCookies([] { });
+}
+
+void WebViewImpl::clearCache()
+{
+    MemoryCache::singleton().evictResources();
+    SymbianHTTPCache::clear();
 }
 
 void WebViewImpl::clearLocalStorage()

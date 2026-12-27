@@ -2331,6 +2331,9 @@ ALWAYS_INLINE UnlinkedEvalCodeBlock::UnlinkedEvalCodeBlock(Decoder& decoder, con
 
 ALWAYS_INLINE void CachedFunctionExecutable::encode(Encoder& encoder, const UnlinkedFunctionExecutable& executable)
 {
+    if (executable.m_isCached)
+        const_cast<UnlinkedFunctionExecutable&>(executable).decodeCachedCodeBlocks(encoder.vm());
+
     m_mutableMetadata.m_features = executable.m_features;
     m_mutableMetadata.m_lexicallyScopedFeatures = executable.m_lexicallyScopedFeatures;
     m_mutableMetadata.m_hasCapturedVariables = executable.m_hasCapturedVariables;
@@ -2505,7 +2508,13 @@ class CachedSourceCodeKey : public CachedObject<SourceCodeKey> {
 public:
     void encode(Encoder& encoder, const SourceCodeKey& key)
     {
+#if OS(SYMBIAN)
+        // The provider compares its source with the encoded one itself.
+        m_startOffset = key.m_sourceCode.startOffset();
+        m_endOffset = key.m_sourceCode.endOffset();
+#else
         m_sourceCode.encode(encoder, key.m_sourceCode);
+#endif
         m_name.encode(encoder, key.m_name);
         m_flags = key.m_flags.m_flags;
         m_hash = key.hash();
@@ -2514,7 +2523,12 @@ public:
 
     void decode(Decoder& decoder, SourceCodeKey& key) const
     {
+#if OS(SYMBIAN)
+        if (RefPtr provider = decoder.provider())
+            key.m_sourceCode = UnlinkedSourceCode(provider.releaseNonNull(), m_startOffset, m_endOffset);
+#else
         m_sourceCode.decode(decoder, key.m_sourceCode);
+#endif
         m_name.decode(decoder, key.m_name);
         key.m_flags.m_flags = m_flags;
         key.m_hash = m_hash;
@@ -2522,7 +2536,12 @@ public:
     }
 
 private:
+#if OS(SYMBIAN)
+    int m_startOffset;
+    int m_endOffset;
+#else
     CachedUnlinkedSourceCode m_sourceCode;
+#endif
     CachedString m_name;
     unsigned m_flags;
     unsigned m_hash;

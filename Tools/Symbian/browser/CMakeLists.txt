@@ -212,7 +212,7 @@ if (NOT BROWSER_STUB_ENGINE)
   # Calls beyond an ARM BL's +-32 MB (or a Thumb BL's +-4 MB) go through
   # position-independent LLD thunks, which need no relocation and which the
   # E32 converter follows to the PLT (patches/symbian-native/0002).
-  target_link_options(browser PRIVATE -znocopyreloc -znotext --icf=all --pic-veneer)
+  target_link_options(browser PRIVATE -znocopyreloc -znotext --icf=all --pic-veneer --build-id=fast)
   # Hot functions side by side: the ARM11 has a 16 KB cache and few TLB entries.
   if (BROWSER_SYMBOL_ORDER)
     target_link_options(browser PRIVATE --symbol-ordering-file=${BROWSER_SYMBOL_ORDER} --no-warn-symbol-ordering)

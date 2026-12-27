@@ -46,7 +46,10 @@ WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
 namespace JSC {
 
 class SourceCode;
+class SourceCodeKey;
+class UnlinkedCodeBlock;
 class UnlinkedFunctionExecutable;
+class VM;
 class UnlinkedFunctionCodeBlock;
 
 enum class SourceProviderSourceType : uint8_t {
@@ -73,6 +76,8 @@ public:
     virtual void cacheBytecode(const BytecodeCacheGenerator&) const { }
     virtual void updateCache(const UnlinkedFunctionExecutable*, const SourceCode&, CodeSpecializationKind, const UnlinkedFunctionCodeBlock*) const { }
     virtual void commitCachedBytecode() const { }
+    // The code block of the whole source, new or decoded from cachedBytecode().
+    virtual void didUseCodeBlock(VM&, const SourceCodeKey&, UnlinkedCodeBlock*, bool /* isDecoded */) const { }
 
     StringView getRange(int start, int end) const LIFETIME_BOUND
     {

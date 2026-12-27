@@ -20,6 +20,8 @@ SECTIONS {
    *libmbed*.a:*(.text*)
    *(.text*)
  } :code
+ .note.gnu.build-id : { *(.note.gnu.build-id) } :code
+ symbian_build_id = ADDR(.note.gnu.build-id) + 16;
  .rodata : { KEEP(*(.rodata.symbian_exception_descriptor)) *(.rodata*) } :code
  .ARM.extab : { *(.ARM.extab*) } :code
  .ARM.exidx : { __exidx_start = .; *(.ARM.exidx*) __exidx_end = .; } :code

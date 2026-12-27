@@ -13,7 +13,7 @@
 
 namespace EngineProtocol {
 
-const TInt KVersion = 6;
+const TInt KVersion = 7;
 const TInt KQueueSlots = 64;
 const TInt KMessageTextLength = 108;
 const TInt KMessageArguments = 8;
@@ -62,6 +62,7 @@ enum TCommand {
     ESetImages, // enabled
     EClearCookies,
     EClearStorage,
+    EClearCache,
     EDialogReply, // dialog, result; texts
     ECancelDownload,
     EDownloadTaken, // the buffer after the state is free

@@ -119,6 +119,18 @@ auto SymbianHTTPRequest::prepareRequest() -> PreparedRequest
     return prepared;
 }
 
+std::optional<SymbianHTTPCache::Key> SymbianHTTPRequest::cacheKey(const PreparedRequest& prepared) const
+{
+    if (m_cachePolicy == ResourceRequestCachePolicy::DoNotUseAnyCache || m_downloadBuffer.limit())
+        return std::nullopt;
+    for (auto& header : prepared.headers) {
+        auto name = StringView { header.first.span() };
+        if (equalLettersIgnoringASCIICase(name, "range"_s) || equalLettersIgnoringASCIICase(name, "authorization"_s))
+            return std::nullopt;
+    }
+    return SymbianHTTPCache::keyFor(m_request);
+}
+
 void SymbianHTTPRequest::resume()
 {
     ASSERT(isMainThread());
@@ -131,7 +143,22 @@ void SymbianHTTPRequest::resume()
         });
         return;
     }
-    SymbianNetworkThread::dispatch([protectedThis = Ref { *this }, prepared = prepareRequest()]() mutable {
+    auto prepared = prepareRequest();
+    m_cachePolicy = m_request.cachePolicy();
+    if (m_request.httpMethod() == "GET"_s) {
+        m_cacheKey = cacheKey(prepared);
+        bool mayUseCache = m_cacheKey && m_cachePolicy != ResourceRequestCachePolicy::ReloadIgnoringCacheData && !m_request.isConditional();
+        if (mayUseCache && SymbianHTTPCache::mayContain(*m_cacheKey)) {
+            SymbianHTTPCache::lookup(*m_cacheKey, [protectedThis = Ref { *this }, prepared = WTF::move(prepared)](auto&& entry) mutable {
+                SymbianNetworkThread::dispatch([protectedThis = WTF::move(protectedThis), prepared = WTF::move(prepared), entry = WTF::move(entry)]() mutable {
+                    protectedThis->start(WTF::move(prepared), WTF::move(entry));
+                });
+            });
+            return;
+        }
+    } else if (m_request.httpMethod() != "HEAD"_s && m_request.httpMethod() != "OPTIONS"_s)
+        SymbianHTTPCache::remove(SymbianHTTPCache::keyFor(m_request));
+    SymbianNetworkThread::dispatch([protectedThis = Ref { *this }, prepared = WTF::move(prepared)]() mutable {
         protectedThis->start(WTF::move(prepared));
     });
 }
@@ -217,11 +244,84 @@ void SymbianHTTPRequest::didConsumeDownloadData(size_t size)
     });
 }
 
+void SymbianHTTPRequest::start(PreparedRequest&& prepared, std::unique_ptr<SymbianHTTPCache::Entry>&& entry)
+{
+    if (m_isCancelled)
+        return;
+    if (entry) {
+        bool matches = entry->matches(prepared.headers);
+        bool allowsOld = m_cachePolicy == ResourceRequestCachePolicy::ReturnCacheDataElseLoad || m_cachePolicy == ResourceRequestCachePolicy::ReturnCacheDataDontLoad;
+        bool isFresh = m_cachePolicy != ResourceRequestCachePolicy::RefreshAnyCacheData && WallTime::now() < entry->expiry;
+        if (matches && (allowsOld || isFresh)) {
+            m_startTime = MonotonicTime::now();
+            m_cachedEntry = WTF::move(entry);
+            respondFromCache();
+            return;
+        }
+        auto tag = entry->header("etag"_s);
+        auto lastModified = matches ? entry->header("last-modified"_s) : String();
+        if (!tag.isEmpty())
+            prepared.headers.append({ "If-None-Match"_span, tag.latin1() });
+        if (!lastModified.isEmpty())
+            prepared.headers.append({ "If-Modified-Since"_span, lastModified.latin1() });
+        if (!tag.isEmpty() || !lastModified.isEmpty())
+            m_cachedEntry = WTF::move(entry);
+    }
+    start(WTF::move(prepared));
+}
+
+void SymbianHTTPRequest::respondFromCache()
+{
+    m_respondsFromCache = true;
+    if (m_cachedEntry->hasOldHeaders) {
+        m_cachedEntry->headers.removeAllMatching([](auto& header) {
+            return startsWithLettersIgnoringASCIICase(header, "date:"_s) || startsWithLettersIgnoringASCIICase(header, "age:"_s);
+        });
+        m_cachedEntry->headers.append(makeString("Age: "_s, std::max<int64_t>(0, (WallTime::now() - m_cachedEntry->birth).secondsAs<int64_t>())));
+    }
+    m_response = { };
+    m_response.url = m_url.isolatedCopy();
+    m_response.statusCode = m_cachedEntry->statusCode;
+    m_response.httpVersion = 11;
+    m_response.headers = WTF::move(m_cachedEntry->headers);
+    m_response.expectedContentLength = m_cachedEntry->body->size();
+    didReceiveResponse();
+}
+
+void SymbianHTTPRequest::deliverCachedBody()
+{
+    if (!m_mayDeliver || m_isComplete || m_isCancelled)
+        return;
+    Ref body = m_cachedEntry->body->makeContiguous();
+    if (!m_downloadBuffer.limit() && !body->isEmpty()) {
+        m_deliveredSize = body->size();
+        callClient([body](auto& request, auto& client) mutable {
+            client.httpDidReceiveData(request, WTF::move(body));
+        });
+    } else {
+        while (m_cachedBodyOffset < body->size()) {
+            auto chunk = body->span().subspan(m_cachedBodyOffset);
+            chunk = chunk.first(std::min(chunk.size(), SymbianHTTPDecoder::maximumChunkSize));
+            switch (deliver(chunk)) {
+            case Delivery::Paused:
+                return;
+            case Delivery::Failed:
+                fail(ErrorCorrupt);
+                return;
+            case Delivery::Delivered:
+                m_cachedBodyOffset += chunk.size();
+            }
+        }
+    }
+    complete();
+}
+
 void SymbianHTTPRequest::start(PreparedRequest&& prepared)
 {
     if (m_isCancelled)
         return;
     m_startTime = MonotonicTime::now();
+    SymbianHTTPCache::didUseNetwork();
 
     auto headers = prepared.headers.map([](auto& header) {
         return Header { header.first.data(), header.first.length(), header.second.data(), header.second.length() };
@@ -243,11 +343,14 @@ void SymbianHTTPRequest::start(PreparedRequest&& prepared)
         m_protectedThis = this;
     else
         fail(error);
+    m_requestHeaders = WTF::move(prepared.headers);
 }
 
 void SymbianHTTPRequest::continueDelivery()
 {
-    if (m_transaction && !m_isCancelled)
+    if (m_respondsFromCache)
+        deliverCachedBody();
+    else if (m_transaction && !m_isCancelled)
         resumeTransaction(m_transaction);
 }
 
@@ -270,6 +373,14 @@ void SymbianHTTPRequest::didReceiveAllHeaders()
 {
     if (m_isCancelled)
         return;
+    SymbianHTTPCache::didUseNetwork();
+    if (m_cachedEntry && m_response.statusCode == 304) {
+        m_cachedEntry->revalidate(m_response);
+        SymbianHTTPCache::didRevalidate(*m_cacheKey, *m_cachedEntry);
+        respondFromCache();
+        return;
+    }
+    m_cachedEntry = nullptr;
     bool isTransferEncoded = false;
     std::optional<long long> contentLength;
     StringBuilder challenge;
@@ -292,17 +403,28 @@ void SymbianHTTPRequest::didReceiveAllHeaders()
     // Transfer coding frames the message independently of Content-Length.
     if (contentLength && !isTransferEncoded)
         m_response.expectedContentLength = *contentLength;
+    m_isFramed = contentLength || isTransferEncoded;
     if (m_response.statusCode == 401)
         m_response.availableHttpAuth = SymbianHTTPAuthentication::schemes(challenge.toString());
 
+    m_decoder = SymbianHTTPDecoder::create(m_contentEncoding);
+    m_multipartHandle = CurlMultipartHandle::createIfNeeded(*this, m_response);
+    if (m_cacheKey && !m_multipartHandle)
+        m_newEntry = SymbianHTTPCache::entryFor(m_response, m_requestHeaders);
+    // The client leaves a redirect without waiting for its end.
+    if (m_newEntry && m_newEntry->statusCode >= 300)
+        SymbianHTTPCache::store(*m_cacheKey, WTF::move(m_newEntry));
+    didReceiveResponse();
+}
+
+void SymbianHTTPRequest::didReceiveResponse()
+{
     auto& metrics = m_response.networkLoadMetrics;
     metrics.fetchStart = m_startTime;
     metrics.requestStart = m_startTime;
     metrics.responseStart = MonotonicTime::now();
     metrics.protocol = m_response.httpVersion == 10 ? "http/1.0"_s : "http/1.1"_s;
 
-    m_decoder = SymbianHTTPDecoder::create(m_contentEncoding);
-    m_multipartHandle = CurlMultipartHandle::createIfNeeded(*this, m_response);
     m_didReceiveResponse = true;
     callClient([response = m_response.isolatedCopy()](auto& request, auto& client) mutable {
         client.httpDidReceiveResponse(request, WTF::move(response));
@@ -375,11 +497,22 @@ auto SymbianHTTPRequest::deliver(std::span<const uint8_t> data) -> Delivery
         return Delivery::Failed;
     case CurlDownloadBuffer::Reservation::Disabled:
         m_deliveredSize += size;
-        callClient([buffer = SharedBuffer::create(data)](auto& request, auto& client) mutable {
-            client.httpDidReceiveData(request, WTF::move(buffer));
-        });
+        {
+            Ref buffer = SharedBuffer::create(data);
+            if (m_newEntry && m_deliveredSize <= SymbianHTTPCache::maximumBodySize)
+                m_newBody.append(buffer.get());
+            else if (m_newEntry) {
+                m_newEntry = nullptr;
+                m_newBody.reset();
+            }
+            callClient([buffer = WTF::move(buffer)](auto& request, auto& client) mutable {
+                client.httpDidReceiveData(request, WTF::move(buffer));
+            });
+        }
         return Delivery::Delivered;
     case CurlDownloadBuffer::Reservation::Accepted:
+        m_newEntry = nullptr;
+        m_newBody.reset();
         break;
     }
     m_deliveredSize += size;
@@ -419,8 +552,9 @@ void SymbianHTTPRequest::didFinish(int error)
 {
     RefPtr protectedThis = std::exchange(m_protectedThis, nullptr);
     m_transaction = nullptr;
-    if (m_isCancelled)
+    if (m_isCancelled || m_respondsFromCache)
         return;
+    SymbianHTTPCache::didUseNetwork();
     m_result = std::exchange(m_abortError, 0);
     if (!*m_result)
         m_result = error;
@@ -445,7 +579,18 @@ void SymbianHTTPRequest::completeIfPossible()
             m_multipartHandle->didCompleteMessage();
         return;
     }
+    cacheIfPossible();
     complete();
+}
+
+void SymbianHTTPRequest::cacheIfPossible()
+{
+    // A body that ends with the connection may have lost its end.
+    bool isWhole = m_isFramed && (m_response.expectedContentLength < 0 || static_cast<uint64_t>(m_response.expectedContentLength) == m_receivedSize);
+    if (!m_newEntry || !isWhole)
+        return;
+    m_newEntry->body = m_newBody.takeBuffer();
+    SymbianHTTPCache::store(*m_cacheKey, WTF::move(m_newEntry));
 }
 
 void SymbianHTTPRequest::complete()
