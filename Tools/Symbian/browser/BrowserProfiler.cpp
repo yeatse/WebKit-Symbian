@@ -41,6 +41,8 @@ const unsigned KSamplesPerWrite = 60 * 200;
 // Also after a page has settled: five seconds of waiting.
 const unsigned KSamplesPerSettledWrite = 5 * 200;
 const unsigned KSettledPeriods = 5 * 200;
+// A page that keeps animating never settles.
+const unsigned KPeriodsPerWrite = 30 * 200;
 // Where the ROM is mapped on Symbian^3 and Belle.
 const uint32_t KRomBase = 0x80000000;
 const uint32_t KRomEnd = 0x90000000;
@@ -424,7 +426,9 @@ void* sampler(void*)
     TTimeIntervalMicroSeconds lastCpu(0);
     bool hasCpuTime = thread.GetCpuTime(lastCpu) == KErrNone;
     unsigned idlePeriods = 0;
+    unsigned periodsSinceWrite = 0;
     auto writeSoFar = [&] {
+        periodsSinceWrite = 0;
         RThread().SetPriority(EPriorityNormal);
         write(false);
         RThread().SetPriority(EPriorityAbsoluteHigh);
@@ -432,6 +436,7 @@ void* sampler(void*)
     };
     while (!stopRequested && samplesBusy + samplesFailed < KMaximumSamples) {
         User::AfterHighRes(KPeriodMicroseconds);
+        ++periodsSinceWrite;
         if (hasCpuTime) {
             // A thread that did not run since the last sample is waiting.
             TTimeIntervalMicroSeconds cpu(0);
@@ -451,7 +456,8 @@ void* sampler(void*)
         // Also while running, as not every exit comes through
         // BrowserProfilerDump. At the UI thread's priority, as it takes a
         // while.
-        if (samplesBusy + samplesFailed - samplesWritten >= KSamplesPerWrite)
+        unsigned newSamples = samplesBusy + samplesFailed - samplesWritten;
+        if (newSamples >= KSamplesPerWrite || (periodsSinceWrite >= KPeriodsPerWrite && newSamples >= KSamplesPerSettledWrite))
             writeSoFar();
     }
     thread.Close();
