@@ -2356,6 +2356,14 @@ LLINT_SLOW_PATH_DECL(slow_path_get_from_scope)
     const Identifier& ident = codeBlock->identifier(bytecode.m_var);
     JSObject* scope = uncheckedDowncast<JSObject>(getNonConstantOperand(callFrame, bytecode.m_scope));
 
+    if (scope->type() == LexicalEnvironmentType) {
+        auto* lexicalEnvironment = uncheckedDowncast<JSLexicalEnvironment>(scope);
+        if (lexicalEnvironment->hasOnlySymbolTableVariables()) {
+            if (auto* variable = lexicalEnvironment->declaredVariable(ident.impl()))
+                LLINT_RETURN(variable->get());
+        }
+    }
+
     // ModuleVar is always converted to ClosureVar for get_from_scope.
     ASSERT(metadata.m_getPutInfo.resolveType() != ModuleVar);
 

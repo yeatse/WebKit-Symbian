@@ -68,6 +68,7 @@
 #include <WebCore/GraphicsContextSkia.h>
 #include <WebCore/PlatformDisplaySymbian.h>
 #include <WebCore/FontRenderOptions.h>
+#include <WebCore/SymbianShaderCache.h>
 #include <WebCore/ScalableImageDecoder.h>
 #include <WebCore/FrameTreeSyncData.h>
 #include <WebCore/EventNames.h>
@@ -271,6 +272,7 @@ void WebView::initializeProcess(const char* directory)
     SymbianPlatformStrategies::initialize();
 
     dataDirectory() = String::fromUTF8(directory);
+    SymbianShaderCache::singleton().setPath(FileSystem::pathByAppendingComponent(dataDirectory(), "shaders.bin"_s).utf8().data());
     FileSystem::makeAllDirectories(dataDirectory());
 #if ENABLE(VIDEO)
     MediaPlayerPrivateSymbian::registerMediaEngine(dataDirectory());
@@ -983,6 +985,12 @@ void WebViewImpl::paint(uint8_t* pixels, int stride, const Rect& area)
 #if ENABLE(VIDEO)
     MediaPlayerPrivateSymbian::didPaint(pageIdentifier(), rect);
 #endif
+}
+
+void WebViewImpl::paintSnapshot(uint8_t* pixels, int stride)
+{
+    if (!m_compositor || !m_compositor->readPicture(pixels, stride))
+        paint(pixels, stride, { 0, 0, m_size.width(), m_size.height() });
 }
 
 void WebViewImpl::updateLayout()

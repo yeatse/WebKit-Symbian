@@ -15,6 +15,7 @@ list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/graphics/skia/GraphicsContextSkia.h
     platform/graphics/skia/ImageBufferSkiaBackend.h
     platform/graphics/skia/PathSkia.h
+    platform/graphics/skia/SymbianShaderCache.h
     platform/graphics/skia/SkiaBackingStore.h
     platform/graphics/skia/SkiaCompositingLayer.h
     platform/graphics/skia/SkiaCompositingLayer3DRenderingContext.h

@@ -69,6 +69,19 @@ public:
         return variables()[offset.offset()];
     }
 
+    // False once a sloppy eval has declared a variable here.
+    bool hasOnlySymbolTableVariables() const { return structure()->maxOffset() == invalidOffset; }
+
+    // For the mutator, which is the only thread that changes the symbol table.
+    WriteBarrierBase<Unknown>* declaredVariable(UniquedStringImpl* name)
+    {
+        ConcurrentJSLocker locker(NoLockingNecessary);
+        auto iterator = symbolTable()->find(locker, name);
+        if (iterator == symbolTable()->end(locker) || !isValidScopeOffset(iterator->value.scopeOffset()))
+            return nullptr;
+        return &variableAt(iterator->value.scopeOffset());
+    }
+
     static size_t offsetOfVariables()
     {
         return WTF::roundUpToMultipleOf<sizeof(WriteBarrier<Unknown>)>(sizeof(JSLexicalEnvironment));

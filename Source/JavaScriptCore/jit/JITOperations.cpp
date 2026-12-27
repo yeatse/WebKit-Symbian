@@ -4650,6 +4650,17 @@ JSC_DEFINE_JIT_OPERATION(operationResolveScopeForBaseline, EncodedJSValue, (JSGl
     auto bytecode = pc->as<OpResolveScope>();
     const Identifier& ident = codeBlock->identifier(bytecode.m_var);
     JSScope* environment = callFrame->uncheckedR(bytecode.m_scope).Register::scope();
+    // After a sloppy eval anywhere, the scopes in between only have to be free of injected variables.
+    if (auto& metadata = bytecode.metadata(codeBlock); metadata.m_resolveType == ClosureVarWithVarInjectionChecks) {
+        JSScope* current = environment;
+        unsigned depth = metadata.m_localScopeDepth;
+        while (depth && current->type() == LexicalEnvironmentType && uncheckedDowncast<JSLexicalEnvironment>(current)->hasOnlySymbolTableVariables()) {
+            current = current->next();
+            depth--;
+        }
+        if (!depth)
+            OPERATION_RETURN(scope, JSValue::encode(current));
+    }
     JSObject* resolvedScope = JSScope::resolve(globalObject, environment, ident);
     // Proxy can throw an error here, e.g. Proxy in with statement's @unscopables.
     OPERATION_RETURN_IF_EXCEPTION(scope, encodedJSValue());
@@ -4702,6 +4713,14 @@ JSC_DEFINE_JIT_OPERATION(operationGetFromScope, EncodedJSValue, (JSGlobalObject*
     auto bytecode = pc->as<OpGetFromScope>();
     const Identifier& ident = codeBlock->identifier(bytecode.m_var);
     JSObject* environment = uncheckedDowncast<JSObject>(callFrame->uncheckedR(bytecode.m_scope).jsValue());
+    if (environment->type() == LexicalEnvironmentType) {
+        auto* lexicalEnvironment = uncheckedDowncast<JSLexicalEnvironment>(environment);
+        if (lexicalEnvironment->hasOnlySymbolTableVariables()) {
+            if (auto* variable = lexicalEnvironment->declaredVariable(ident.impl()))
+                OPERATION_RETURN(scope, JSValue::encode(variable->get()));
+        }
+    }
+
     GetPutInfo& getPutInfo = bytecode.metadata(codeBlock).m_getPutInfo;
 
     // ModuleVar is always converted to ClosureVar for get_from_scope.

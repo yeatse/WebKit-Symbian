@@ -206,8 +206,13 @@ void TextDecorationPainter::paintBackgroundDecorations(const Style::ComputedStyl
         if (underlineStyle == TextDecorationStyle::Wavy)
             strokeWavyTextDecoration(m_context, paintRect, m_isPrinting, decorationGeometry.wavyStrokeParameters, strokeStyle);
         else if (decoration == Style::TextDecorationLine::Flag::Underline || decoration == Style::TextDecorationLine::Flag::Overline) {
-            if ((style.textDecorationSkipInk() == TextDecorationSkipInk::Auto
-                || style.textDecorationSkipInk() == TextDecorationSkipInk::All)) {
+#if OS(SYMBIAN)
+            // Finding the gaps takes the outline of each glyph.
+            constexpr bool skipsInk = false;
+#else
+            bool skipsInk = style.textDecorationSkipInk() == TextDecorationSkipInk::Auto || style.textDecorationSkipInk() == TextDecorationSkipInk::All;
+#endif
+            if (skipsInk) {
                 if (!m_context.paintingDisabled()) {
                     auto underlineBoundingBox = m_context.computeUnderlineBoundsForText(paintRect, m_isPrinting);
                     auto intersections = m_font.lineSegmentsForIntersectionsWithRect(textRun, decorationGeometry.textOrigin, underlineBoundingBox);

@@ -256,6 +256,15 @@ ALWAYS_INLINE JSObject* JSScope::resolve(JSGlobalObject* globalObject, JSScope* 
         if (skipPredicate(scope))
             continue;
 
+        if (scope->type() == LexicalEnvironmentType) {
+            auto* environment = uncheckedDowncast<JSLexicalEnvironment>(scope);
+            if (environment->hasOnlySymbolTableVariables()) {
+                if (environment->declaredVariable(ident.impl()) || returnPredicate(scope))
+                    return object;
+                continue;
+            }
+        }
+
         bool hasProperty = object->hasProperty(globalObject, ident);
         RETURN_IF_EXCEPTION(throwScope, nullptr);
         if (hasProperty) {

@@ -29,6 +29,7 @@
 #if USE(SKIA)
 #include "FontRenderOptions.h"
 #include "GLContext.h"
+#include "SymbianShaderCache.h"
 
 WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_BEGIN
 #include <skia/core/SkColorSpace.h>
@@ -371,8 +372,13 @@ private:
             return;
 #endif
 
-        // FIXME: Add shader cache.
         GrContextOptions options;
+#if OS(SYMBIAN)
+        options.fPersistentCache = &SymbianShaderCache::singleton();
+        options.fShaderCacheStrategy = GrContextOptions::ShaderCacheStrategy::kBackendSource;
+#else
+        // FIXME: Add shader cache.
+#endif
         options.fAllowMSAAOnNewIntel = shouldAllowMSAAOnNewIntel();
         // Skia defaults this to true, which alters the texture2D() calls in all generated shaders,
         // applying a so-called negative LOD bias, forcing texture2D() sampling into a LOD-computing

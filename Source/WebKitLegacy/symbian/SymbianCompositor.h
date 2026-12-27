@@ -37,6 +37,8 @@ public:
     void noteInput();
     bool resize();
     bool render();
+    // The last frame in premultiplied ARGB words. False if only software painting has it.
+    bool readPicture(uint8_t* pixels, int stride);
     void prepareForDestruction();
     // Off keeps a context of the compositor's own beside Skia's.
     static void setSharedGLContextEnabled(bool);

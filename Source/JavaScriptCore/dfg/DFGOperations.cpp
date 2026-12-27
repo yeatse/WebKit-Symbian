@@ -5897,6 +5897,14 @@ JSC_DEFINE_JIT_OPERATION(operationGetDynamicVar, EncodedJSValue, (JSGlobalObject
     JITOperationPrologueCallFrameTracer tracer(vm, callFrame);
     auto scope = DECLARE_THROW_SCOPE(vm);
 
+    if (jsScope->type() == LexicalEnvironmentType) {
+        auto* environment = uncheckedDowncast<JSLexicalEnvironment>(jsScope);
+        if (environment->hasOnlySymbolTableVariables()) {
+            if (auto* variable = environment->declaredVariable(impl))
+                OPERATION_RETURN(scope, JSValue::encode(variable->get()));
+        }
+    }
+
     Identifier ident = Identifier::fromUid(vm, impl);
     OPERATION_RETURN(scope, JSValue::encode(jsScope->getPropertySlot(globalObject, ident, [&] (bool found, PropertySlot& slot) -> JSValue {
         if (!found) {

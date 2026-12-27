@@ -276,6 +276,8 @@ public:
     // Paints area into a 32-bit buffer of premultiplied ARGB words
     // (0xAARRGGBB) that covers the whole view.
     virtual void paint(uint8_t* pixels, int stride, const Rect& area) = 0;
+    // The whole view as it was last shown, at less cost than paint().
+    virtual void paintSnapshot(uint8_t* pixels, int stride) = 0;
     // Brings style and layout up to date; paint() does this itself, so
     // calling it first only separates the cost.
     virtual void updateLayout() { }

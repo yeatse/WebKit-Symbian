@@ -181,6 +181,14 @@ bool HTMLMetaCharsetParser::checkForMetaCharset(std::span<const uint8_t> data)
             }
         }
 
+#if OS(SYMBIAN)
+        // Inline styles and scripts can make the head very long.
+        constexpr int bytesToCheckAtMost = 8192;
+        if (m_input.numberOfCharactersConsumed() >= bytesToCheckAtMost) {
+            m_doneChecking = true;
+            return true;
+        }
+#endif
         if (!m_inHeadSection && m_input.numberOfCharactersConsumed() >= bytesToCheckUnconditionally) {
             m_doneChecking = true;
             return true;

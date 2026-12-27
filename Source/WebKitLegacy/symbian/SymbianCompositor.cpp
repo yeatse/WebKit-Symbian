@@ -909,6 +909,34 @@ bool SymbianCompositor::render()
 
 // Presentation on a thread of its own.
 
+bool SymbianCompositor::readPicture(uint8_t* pixels, int stride)
+{
+    if (m_rendering || !m_root || !m_context->makeContextCurrent())
+        return false;
+    IntSize size = m_view.size();
+    Ref texture = BitmapTexture::create(size, { BitmapTexture::Flags::SupportsAlpha });
+    m_textureMapper->beginPainting(TextureMapper::FlipY::No, texture.ptr());
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(1, 1, 1, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glEnable(GL_SCISSOR_TEST);
+    downcast<GraphicsLayerTextureMapper>(*m_root).layer().paint(*m_textureMapper);
+    m_textureMapper->bindSurface(texture.ptr());
+    Vector<uint32_t> buffer(size.width() * size.height());
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glReadPixels(0, 0, size.width(), size.height(), GL_RGBA, GL_UNSIGNED_BYTE, buffer.mutableSpan().data());
+    m_textureMapper->endPainting();
+    const uint32_t* source = buffer.span().data();
+    for (int y = 0; y < size.height(); ++y) {
+        auto* row = reinterpret_cast<uint32_t*>(pixels + y * stride);
+        for (int x = 0; x < size.width(); ++x) {
+            uint32_t pixel = *source++;
+            row[x] = (pixel & 0xff00ff00) | (pixel & 0xff) << 16 | (pixel >> 16 & 0xff);
+        }
+    }
+    return true;
+}
+
 bool SymbianCompositor::usesPresentationThread()
 {
     if (!m_attachedToThread && PresentationThread::available())
@@ -1026,7 +1054,6 @@ RefPtr<PageScene> SymbianCompositor::createScene()
     auto reason = builder.unsupported();
     if (reason != m_unsupportedReason) {
         m_unsupportedReason = reason;
-        if (frameStatsEnabled())
         if (frameStatsEnabled())
             WTFLogAlways("Symbian compositor: %s", reason.isNull() ? "frames go to the presentation thread" : reason.characters());
     }

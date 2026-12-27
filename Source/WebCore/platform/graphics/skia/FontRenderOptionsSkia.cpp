@@ -58,7 +58,12 @@ SkFontHinting FontRenderOptions::hinting() const
     if (m_followSystemSettings)
         return m_hinting;
 
+#if OS(SYMBIAN)
+    // The autohinter takes longer than the rest of a glyph.
+    return SkFontHinting::kNone;
+#else
     return SkFontHinting::kSlight;
+#endif
 }
 
 void FontRenderOptions::setAntialias(std::optional<Antialias> antialias)

@@ -305,10 +305,14 @@ bool SymbianFrameLoaderClient::canShowMIMEType(const String& mimeType) const
     return MIMETypeRegistry::canShowMIMEType(mimeType);
 }
 
-String SymbianFrameLoaderClient::userAgent(const URL&) const
+String SymbianFrameLoaderClient::userAgent(const URL& url) const
 {
     if (m_view.desktopUserAgent())
         return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"_s;
+    // YouTube sends unknown browsers a larger build of its scripts, compiled for ES5.
+    auto host = url.host();
+    if (host == "youtube.com"_s || host.endsWith(".youtube.com"_s))
+        return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"_s;
     return standardUserAgent();
 }
 
