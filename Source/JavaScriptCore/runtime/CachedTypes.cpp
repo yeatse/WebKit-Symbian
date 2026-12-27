@@ -263,7 +263,12 @@ private:
 
     void allocateNewPage(size_t size = 0)
     {
+#if OS(SYMBIAN)
+        // offsetOf() looks through the pages.
+        static constexpr size_t minPageSize = 128 * 1024;
+#else
         static size_t minPageSize = pageSize();
+#endif
         if (m_currentPage) {
             m_currentPage->alignEnd();
             m_baseOffset += m_currentPage->size();
