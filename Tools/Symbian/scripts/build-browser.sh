@@ -36,8 +36,10 @@ fi
 "$SDK/bin/ninja" -j"$JOBS" -C "$build" > "$WORK/browser-build.log"
 # WebKit needs far more than a GUI application's default 1 MB heap, and its
 # ARMv6 code requires VFPv2 even when the executable's own ELF attributes omit it.
-fpu_flags=()
-if [ -z "${STUB:-}" ]; then fpu_flags=(--fpu=vfpv2); fi
+flags=()
+if [ -z "${STUB:-}" ]; then flags=(--fpu=vfpv2); fi
+# The engine only runs on the 808, whose version of this library is 12.9.
+if [ -n "${ENGINE:-}" ]; then flags+=(--import-version=mediaclientvideo=12); fi
 python3 "$REPO/scripts/e32-header.py" "$build/e32/browser.exe" \
-  "${BROWSER_HEAP_MIN:-0x100000}" "${BROWSER_HEAP_MAX:-0x8000000}" "${BROWSER_STACK:-0x100000}" ${fpu_flags[@]+"${fpu_flags[@]}"}
+  "${BROWSER_HEAP_MIN:-0x100000}" "${BROWSER_HEAP_MAX:-0x8000000}" "${BROWSER_STACK:-0x100000}" ${flags[@]+"${flags[@]}"}
 ls -l "$build/e32/"
