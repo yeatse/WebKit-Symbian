@@ -110,6 +110,7 @@ CEngineBrCtl::CEngineBrCtl(TUint aCapabilities, TUint aCommandBase, const TObser
 void CEngineBrCtl::ConstructL(CCoeControl* aParent, const TRect& aRect)
     {
     iClient = CEngineClient::OpenL();
+    iClient->Downloads().AddControlL(*this);
     iEditor = static_cast<TState*>(User::AllocZL(sizeof(TState)));
     iEditorStale = ETrue;
     iUrl = KNullDesC().AllocL();
@@ -138,6 +139,7 @@ CEngineBrCtl::~CEngineBrCtl()
     iClosing = ETrue;
     if (iClient)
         {
+        iClient->Downloads().RemoveControl(*this);
         if (iView)
             {
             Channel().Send(EDestroyView, iView);
@@ -314,6 +316,13 @@ void CEngineBrCtl::HandleCommandL(TInt aCommand)
     case TBrCtlDefs::ECommandZoomOut:
         Channel().Send(EZoom, iView, EFalse);
         break;
+    case TBrCtlDefs::ECommandShowDownloads:
+        iClient->Downloads().ShowL();
+        break;
+    case TBrCtlDefs::ECommandSaveLaunchParams:
+        iClient->Downloads().PrepareToExit(iSettings[TBrCtlDefs::ESettingsLaunchAppUid],
+            iSettings[TBrCtlDefs::ESettingsLaunchViewId], iSettings[TBrCtlDefs::ESettingsLaunchCustomMessageId]);
+        break;
     case TBrCtlDefs::ECommandClearFind:
         Channel().Send(EClearFind, iView);
         break;
@@ -344,7 +353,7 @@ void CEngineBrCtl::SetBrowserSettingL(TUint aSetting, TUint aValue)
 TUint CEngineBrCtl::BrowserSettingL(TUint aSetting)
     {
     if (aSetting == TBrCtlDefs::ESettingsNumOfDownloads)
-        return iDownload ? 1 : 0;
+        return iClient->Downloads().Count() + (iDownload ? 1 : 0);
     return aSetting < KSettings ? iSettings[aSetting] : 0;
     }
 
@@ -524,13 +533,18 @@ const RPointerArray<TBrCtlSubscribeTo>& CEngineBrCtl::SubscribeToMenuItemsL()
 
 TBool CEngineBrCtl::OkToExit()
     {
-    return ETrue;
+    return iClient->Downloads().OkToExit();
     }
 
-void CEngineBrCtl::HandleDownloadCommandL(TUint16, TBrCtlDefs::TBrCtlDownloadCmd aCommand)
+void CEngineBrCtl::HandleDownloadCommandL(TUint16 aDownload, TBrCtlDefs::TBrCtlDownloadCmd aCommand)
     {
-    if (aCommand == TBrCtlDefs::EDownloadCmdCancel)
-        Channel().Send(ECancelDownload, iView);
+    if (iDownload && iDownload == aDownload)
+        {
+        if (aCommand == TBrCtlDefs::EDownloadCmdCancel)
+            Channel().Send(ECancelDownload, iView);
+        return;
+        }
+    iClient->Downloads().HandleCommandL(aDownload, aCommand);
     }
 
 CGulIcon* CEngineBrCtl::GetBitmapData(const TDesC&, TBrCtlDefs::TBrCtlBitmapInfo)
@@ -674,7 +688,7 @@ void CEngineBrCtl::HandleEngineEventL(const TMessage& aMessage, const CEngineTex
     case EPageTouched:
         TakeFocus();
         break;
-    case ETitle:
+    case EngineProtocol::ETitle:
         SetText(iTitle, aTexts.At(0));
         if (iHistory)
             iHistory->SetTitle(*iTitle);

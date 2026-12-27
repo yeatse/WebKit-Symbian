@@ -4,6 +4,7 @@
 #define BROWSERNG_ENGINE_CLIENT_H
 
 #include "EngineChannel.h"
+#include "EngineDownloads.h"
 
 class MEngineView
     {
@@ -27,6 +28,7 @@ public:
     TBool HasView(TInt aIdentifier) const;
 
     CEngineChannel& Channel() { return *iChannel; }
+    CEngineDownloads& Downloads() { return iDownloads; }
     const EngineProtocol::TState& State() const { return *iState; }
     // Waits, not for long, until the engine has carried out what was sent.
     void Sync();
@@ -51,6 +53,7 @@ private:
     void HandleMessageL(const EngineProtocol::TMessage& aMessage, const CEngineTexts& aTexts);
     TBool CanHandleMessage(const EngineProtocol::TMessage& aMessage) const;
 
+    CEngineDownloads iDownloads;
     CEngineChannel* iChannel;
     RChunk iStateChunk;
     EngineProtocol::TState* iState;

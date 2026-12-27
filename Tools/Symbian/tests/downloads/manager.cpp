@@ -65,18 +65,27 @@ public:
     std::u16string value;
 };
 static String operator""_s(const char* text, size_t) { return String(text); }
-class URL { public: const String& string() const { return text; } String text { "https://example.test/file" }; };
+class URL { public: const String& string() const { return text; } String stringWithoutFragmentIdentifier() const { return text; } String text { "https://example.test/file" }; };
 template<class T> class Vector { public: void reserveInitialCapacity(size_t n) { v.reserve(n); } void append(T t) { v.push_back(t); } auto span() const { return std::span<const T>(v); } size_t size() const { return v.size(); } private: std::vector<T> v; };
 template<class T> using CompletionHandler = std::move_only_function<T>;
 namespace WebCore { struct NetworkingContext { }; struct ResourceRequest { }; struct ResourceLoader { }; struct ResourceResponse { }; struct SecurityOrigin : RefCounted<SecurityOrigin> { }; }
 namespace WebKitSymbian {
 struct Text { const uint16_t* characters = nullptr; int length = 0; };
 class TextResult { public: virtual void setText(Text) = 0; protected: ~TextResult() = default; };
+class DownloadTransfer;
+class DownloadSink {
+public:
+    virtual void start(DownloadTransfer&) = 0;
+    virtual void append(const uint8_t*, unsigned) = 0;
+    virtual void finish(int) = 0;
+protected: ~DownloadSink() = default;
+};
 struct DownloadResult { DownloadFailure failure = DownloadFailure::None; String description; int errorCode = 0; int cleanupError = 0; };
 class SymbianDownload;
 #include "download-client-under-test.inc"
 class WebViewClient {
 public:
+    virtual DownloadSink* takeDownload(Text, Text, Text, bool) { return nullptr; }
     virtual void didStartDownload(uint64_t) { }
     virtual int chooseDownloadDestination(uint64_t, Text, Text, TextResult&) = 0;
     virtual int didCloseDownloadDestinationUI() { return 0; }
@@ -97,6 +106,7 @@ public:
     int lastError=0;
     void finish(DownloadFailure reason=DownloadFailure::None) { Ref protect(*this); if(terminal)return; terminal=true; if(auto* c=std::exchange(client,nullptr))c->downloadFinished(*this,{}, { reason, {} }); }
     void select() { Ref protect(*this); client->chooseDownloadDestination(*this,URL{},"file.bin"_s,[this](String&& result) { chosen=std::move(result); ++selections; }); }
+    DownloadSink* take() { Ref protect(*this); auto* sink=client?client->takeDownload(*this,URL{},"Name: value"_s,"file.bin"_s,true):nullptr; if(sink)client=nullptr; return sink; }
     void progress(uint64_t bytes, std::optional<uint64_t> total) { Ref protect(*this); if(client)client->downloadProgress(*this,bytes,total); }
     inline static SymbianDownload* last = nullptr;
     inline static unsigned starts=0,conversions=0;
@@ -115,6 +125,8 @@ struct Client : WebViewClient {
     unsigned restoreCalls = 0;
     std::vector<std::pair<uint64_t,DownloadFailure>> finished;
     uint64_t selectedID=0,progressID=0,bytes=0; int64_t total=0;
+    DownloadSink* sink=nullptr; Text takenName, takenHeaders; bool takenResumable=false; std::function<void()> onTake;
+    DownloadSink* takeDownload(Text, Text headers, Text name, bool resumable) override { takenHeaders.length=headers.length;takenName.length=name.length;takenResumable=resumable;if(onTake)onTake();return sink; }
     void didStartDownload(uint64_t id) override { if(onStart)onStart(id); }
     int chooseDownloadDestination(uint64_t id,Text,Text,TextResult& result) override { selectedID=id; return choose ? choose(id,result) : 1; }
     int didCloseDownloadDestinationUI() override { ++restoreCalls; return onRestore ? onRestore() : 0; }
@@ -122,8 +134,32 @@ struct Client : WebViewClient {
     void didFinishDownload(uint64_t id,Text,DownloadFailure failure,int,int,Text) override { finished.emplace_back(id,failure);if(onFinish)onFinish(); }
 };
 static void start(SymbianDownloadManager& manager) { manager.start(nullptr,{},nullptr,"file.bin"_s); }
+struct Sink final : DownloadSink {
+    void start(DownloadTransfer&) override { }
+    void append(const uint8_t*, unsigned) override { }
+    void finish(int) override { }
+};
 int main()
 {
+    {
+        Client client; Sink sink; auto manager=SymbianDownloadManager::create(client); auto base=SymbianDownload::starts;
+        start(manager.get()); RefPtr<SymbianDownload> download(SymbianDownload::last);
+        check(!download->take() && manager->hasActiveDownload(),"a declined download stays with the engine");
+        client.sink=&sink;
+        check(download->take()==&sink && !manager->hasActiveDownload() && client.finished.empty(),"a taken download leaves the manager without a result");
+        check(client.takenHeaders.length==11 && client.takenName.length==8 && client.takenResumable,"the client gets the headers, the name and the resumable flag");
+        start(manager.get());
+        check(manager->hasActiveDownload() && SymbianDownload::starts==base+2 && client.finished.empty(),"the next download starts while the taken one goes on");
+        check(SymbianDownload::last!=download.get(),"the next download is a new one");
+        manager->detach();
+    }
+    {
+        Client client; Sink sink; client.sink=&sink; auto manager=SymbianDownloadManager::create(client);
+        start(manager.get()); RefPtr<SymbianDownload> download(SymbianDownload::last);
+        manager->detach();
+        check(!download->take(),"a detached client takes nothing");
+        SymbianDownload::starts=0;
+    }
     {
         Client client; auto manager=SymbianDownloadManager::create(client); start(manager.get());
         RefPtr<SymbianDownload> first(SymbianDownload::last);

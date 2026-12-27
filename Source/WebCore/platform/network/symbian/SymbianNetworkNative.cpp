@@ -15,6 +15,7 @@
 #include <http.h>
 #include <featdiscovery.h>
 #include <http/mhttpfilter.h>
+#include <httperr.h>
 #include <in_sock.h>
 #include <ssl_internal.h>
 #include <sslerr.h>
@@ -157,6 +158,7 @@ public:
         , m_bodySize(request.hasBody ? request.bodySize : 0)
         , m_timeout(request.timeoutSeconds > 0 ? static_cast<TUint32>(request.timeoutSeconds) * 1000 : 0)
         , m_lastActivity(User::NTickCount())
+        , m_resendsLeft(request.hasBody ? 1 : 2)
     {
     }
     ~Transaction() override
@@ -173,6 +175,8 @@ public:
     void didReceiveHeadersL(RHTTPTransaction);
     void checkTimeout(TUint32 now);
     void checkDeferredError();
+    bool mayResend();
+    void didLoseConnection() { finish(KErrDisconnected); }
     bool isFinished() const { return !m_client; }
     TInt identifier() const { return m_transaction.Id(); }
 
@@ -207,6 +211,7 @@ private:
     TUint32 m_lastActivity;
     TInt m_deferredError { KErrNone };
     bool m_isOpen { false };
+    int m_resendsLeft;
     bool m_didReceiveHeaders { false };
     bool m_isHeld { false };
     bool m_isComplete { false };
@@ -407,6 +412,7 @@ void Network::configureSessionL()
     RStringF filterName = pool.OpenFStringL(_L8("WebCoreHeaders"));
     CleanupClosePushL(filterName);
     filters.AddFilterL(*this, THTTPEvent::EGotResponseHeaders, KHeaderFilterPosition, filterName);
+    filters.AddFilterL(*this, KErrHttpNonPipeliningError, KHeaderFilterPosition, filterName);
     CleanupStack::PopAndDestroy(&filterName);
 
     RHTTPConnectionInfo info = m_session.ConnectionInfo();
@@ -424,12 +430,18 @@ void Network::configureSessionL()
     }
 }
 
-void Network::MHFRunL(RHTTPTransaction transaction, const THTTPEvent&)
+void Network::MHFRunL(RHTTPTransaction transaction, const THTTPEvent& event)
 {
     TDblQueIter<Transaction> iterator(m_transactions);
     while (Transaction* candidate = iterator++) {
         if (!candidate->isFinished() && candidate->identifier() == transaction.Id()) {
-            candidate->didReceiveHeadersL(transaction);
+            if (event.iStatus == THTTPEvent::EGotResponseHeaders)
+                candidate->didReceiveHeadersL(transaction);
+            else if (!candidate->mayResend()) {
+                // The next filter would send the request again. This drops the event.
+                transaction.Cancel();
+                candidate->didLoseConnection();
+            }
             return;
         }
     }
@@ -663,6 +675,14 @@ TInt Transaction::Reset()
     m_bodyRead = 0;
     m_bodyPartLength = -1;
     return KErrNone;
+}
+
+// The framework sends a request again when its connection closes, even in the
+// middle of a response. Only an idle connection that the server had closed
+// justifies that.
+bool Transaction::mayResend()
+{
+    return !m_didReceiveHeaders && m_resendsLeft-- > 0;
 }
 
 void Transaction::checkDeferredError()

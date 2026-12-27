@@ -103,6 +103,22 @@ void SymbianDownloadManager::convert(WebCore::ResourceLoader* loader, const WebC
         download->convert(*loader, response);
 }
 
+DownloadSink* SymbianDownloadManager::takeDownload(SymbianDownload& download, const URL& url, const String& headers, const String& filename, bool resumable)
+{
+    Ref protectedThis { *this };
+    if (!m_client || m_active.get() != &download)
+        return nullptr;
+    DownloadText urlText(url.stringWithoutFragmentIdentifier());
+    DownloadText headersText(headers);
+    DownloadText filenameText(filename);
+    auto* sink = m_client->takeDownload(urlText.text(), headersText.text(), filenameText.text(), resumable);
+    if (sink) {
+        m_active = nullptr;
+        m_identifier = 0;
+    }
+    return sink;
+}
+
 void SymbianDownloadManager::chooseDownloadDestination(SymbianDownload& download, const URL& source,
     const String& suggestedFilename, CompletionHandler<void(String&&)>&& continuation)
 {

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "DownloadFile.h"
+#include "WebKitSymbian.h"
 #include <WebCore/ResourceHandleClient.h>
 #include <WebCore/Timer.h>
 #include <wtf/CompletionHandler.h>
@@ -40,6 +41,8 @@ struct DownloadResult {
 class SymbianDownloadClient {
 public:
     virtual ~SymbianDownloadClient() = default;
+    // A sink takes the client's place; the client has then let go of the download.
+    virtual DownloadSink* takeDownload(SymbianDownload&, const URL&, const String& headers, const String& filename, bool resumable) = 0;
     virtual void chooseDownloadDestination(SymbianDownload&, const URL& source, const String& suggestedFilename,
         CompletionHandler<void(String&&)>&&) = 0;
     virtual std::unique_ptr<DownloadFile> createDownloadFile() = 0;
@@ -47,18 +50,17 @@ public:
     virtual void downloadFinished(SymbianDownload&, const String& destination, const DownloadResult&) = 0;
 };
 
-class SymbianDownload final : public RefCounted<SymbianDownload>, private WebCore::ResourceHandleClient {
+class SymbianDownload final : public RefCounted<SymbianDownload>, private WebCore::ResourceHandleClient, private DownloadTransfer {
 public:
     static Ref<SymbianDownload> create(SymbianDownloadClient&, String suggestedFilename = { });
     ~SymbianDownload();
 
-    // First version supports HTTP(S). Other schemes fail explicitly without
-    // issuing a replacement request or exposing a partially written target.
+    // Supports HTTP(S), blob: and data:. Other schemes fail explicitly.
     void start(WebCore::NetworkingContext*, const WebCore::ResourceRequest&, RefPtr<WebCore::SecurityOrigin>&&);
     // Transfer the current response's handle, including POST state; never
     // restart a request just because navigation became an attachment.
     void convert(WebCore::ResourceLoader&, const WebCore::ResourceResponse&);
-    void cancel();
+    void cancel() final;
     void destinationFailed(int nativeError);
     void detachClient();
     uint64_t receivedBytes() const { return m_received; }
@@ -70,6 +72,8 @@ private:
     static constexpr size_t maximumPendingDataBytes = 256 * 1024;
 
     void receiveResponse(const WebCore::ResourceResponse&);
+    bool takenByClient(const String& headers, bool resumable);
+    void setPaused(bool) final;
     void chooseDestination(String&&);
     void reportProgress();
     void progressTimerFired();
@@ -86,6 +90,9 @@ private:
     void didReceiveAuthenticationChallenge(WebCore::ResourceHandle*, const WebCore::AuthenticationChallenge&) final;
 
     SymbianDownloadClient* m_client;
+    DownloadSink* m_sink { nullptr };
+    RefPtr<SymbianDownload> m_selfWhileTaken;
+    bool m_paused { false };
     State m_state { State::Created };
     RefPtr<WebCore::ResourceHandle> m_handle;
     CompletionHandler<void()> m_continueResponse;

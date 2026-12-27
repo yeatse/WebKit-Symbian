@@ -637,6 +637,19 @@ int CEngineView::runSelectPopup(const Text* aItems, int aCount, int aSelected)
     return iProcess.RunDialog(iIdentifier, ESelect, aItems, aCount, aSelected, 0, reply) - 1;
 }
 
+DownloadSink* CEngineView::takeDownload(Text aUrl, Text aHeaders, Text aFileName, bool aResumable)
+{
+    // Longer than the download manager's KMaxUrlLength.
+    if (iClosing || aUrl.length > 2048)
+        return nullptr;
+    DownloadSink* sink = iProcess.Downloads().Start(ToDesC(aUrl), ToDesC(aHeaders), ToDesC(aFileName), iProcess.ConnectionName(), aResumable);
+    if (sink) {
+        iDownload = 0;
+        iProcess.Channel().Send(EDownloadStarted, iIdentifier, 0);
+    }
+    return sink;
+}
+
 void CEngineView::didStartDownload(uint64_t aIdentifier)
 {
     iDownload = aIdentifier;

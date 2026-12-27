@@ -29,11 +29,11 @@ def main():
     parser.add_argument("--core-source-root", type=Path, default=checkout)
     args = parser.parse_args()
     args.build.mkdir(parents=True, exist_ok=True)
-    source = args.core_source_root / "Source/WebCore/platform/network/curl/ResourceHandleCurl.cpp"
+    source = args.core_source_root / "Source/WebCore/platform/network/symbian/ResourceHandleSymbian.cpp"
     text = source.read_text()
-    methods = ["void ResourceHandle::cancel()", "bool ResourceHandle::acceptsCurlCallback(",
-               "void ResourceHandle::dispatchCurlCallback(", "void ResourceHandle::drainCurlCallbacks()",
-               "void ResourceHandle::curlDidReceiveDownloadData("]
+    methods = ["void ResourceHandle::cancel()", "bool ResourceHandle::acceptsHTTPCallback(",
+               "void ResourceHandle::dispatchHTTPCallback(", "void ResourceHandle::drainHTTPCallbacks()",
+               "void ResourceHandle::httpDidReceiveDownloadData("]
     bodies = "\n\n".join(definition(text, name) for name in methods) + "\n"
     scope = checkout / "Source/WTF/wtf/CompletionHandler.h"
     scope_body = definition(scope.read_text(), "class CompletionHandlerCallingScope final") + "\n"

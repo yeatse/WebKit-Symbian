@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../EngineChannel.h"
+#include "EngineDownloads.h"
 #include "NativeHeapDelete.h"
 #include "NetworkConnection.h"
 
@@ -33,9 +34,11 @@ public:
 
     CEngineChannel& Channel() { return *iChannel; }
     CEngineWindows& Windows() { return *iWindows; }
+    CEngineDownloads& Downloads() { return *iDownloads; }
     // For a dialog; WebCore must not be entered again until it closes.
     TBool IsWaiting() const { return iDialog != nullptr; }
     CEngineView* View(TInt aIdentifier) const;
+    const TDesC& ConnectionName() const { return iNetwork->Name(); }
     const CEngineView* FocusedView() const { return iFocused; }
     void UpdateState(const CEngineView& aView);
 
@@ -68,6 +71,7 @@ private:
 
     CEngineChannel* iChannel { nullptr };
     CEngineWindows* iWindows { nullptr };
+    CEngineDownloads* iDownloads { nullptr };
     RChunk iStateChunk;
     EngineProtocol::TState* iState { nullptr };
     RSemaphore iSync;

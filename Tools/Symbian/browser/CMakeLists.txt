@@ -57,6 +57,7 @@ if(BROWSER_ENGINE_PROCESS)
     NetworkConnection.cpp
     RunLoopDriver.cpp
     browserng/EngineChannel.cpp
+    browserng/engine/EngineDownloads.cpp
     browserng/engine/EngineProcess.cpp
     browserng/engine/EngineView.cpp
     browserng/engine/EngineWindows.cpp)
@@ -221,6 +222,7 @@ endif ()
 symbian_publish_executable(browser UID3 ${BROWSER_UID3} CAPABILITIES 0x2000)
 
 if(BROWSER_ENGINE_PROCESS)
+  target_compile_definitions(browser PRIVATE SYMBIAN_BROWSER_ENGINE_PROCESS=1)
   return()
 endif()
 

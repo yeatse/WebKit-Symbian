@@ -71,6 +71,30 @@ enum Modifier : unsigned {
 
 class WebView;
 
+// The engine's end of a download that the embedding stores. It outlives the
+// view, and is gone after finish() or cancel().
+class DownloadTransfer {
+public:
+    virtual void setPaused(bool) = 0;
+    // No call to the sink follows.
+    virtual void cancel() = 0;
+
+protected:
+    ~DownloadTransfer() = default;
+};
+
+// The embedding's end. No call follows finish().
+class DownloadSink {
+public:
+    virtual void start(DownloadTransfer&) = 0;
+    virtual void append(const uint8_t*, unsigned length) = 0;
+    // A native error, or zero once all data has been passed on.
+    virtual void finish(int error) = 0;
+
+protected:
+    ~DownloadSink() = default;
+};
+
 class WebViewClient {
 public:
     // The area needs painting; call WebView::paint() for it soon.
@@ -110,6 +134,12 @@ public:
     // Download callbacks are synchronous on the embedding thread. Result text
     // is copied during the callback. totalBytes == -1 means unknown length.
     // A second transfer in this view receives a separate Busy terminal event.
+    // The embedding can store the download itself: it returns a sink, or null
+    // for the calls below. The response's header fields are "Name:value" lines
+    // and describe the data as the sink gets it; the file name in them has
+    // Latin-1 characters only. A transfer that is not
+    // resumable cannot be continued by a request of the embedding's own.
+    virtual DownloadSink* takeDownload(Text /* url */, Text /* headers */, Text /* filename */, bool /* resumable */) { return nullptr; }
     virtual void didStartDownload(uint64_t /* identifier */) { }
     // Return 0 for acceptance, 1 for cancellation, or a negative native error.
     virtual int chooseDownloadDestination(uint64_t /* identifier */, Text /* source */, Text /* suggestedFilename */, TextResult&) { return 1; }

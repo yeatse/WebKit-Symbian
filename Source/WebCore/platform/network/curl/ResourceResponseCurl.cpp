@@ -34,6 +34,7 @@
 #include "CurlResponse.h"
 #include "HTTPParsers.h"
 #include <array>
+#include <pal/text/TextEncoding.h>
 
 namespace WebCore {
 
@@ -138,9 +139,46 @@ void ResourceResponse::appendHTTPHeaderField(const String& header)
     }
 }
 
+// The filename* parameter of RFC 6266, encoded as RFC 8187 defines.
+static String extendedFilename(StringView contentDisposition)
+{
+    bool isQuoted = false;
+    unsigned start = 0;
+    for (unsigned i = 0; i <= contentDisposition.length(); ++i) {
+        if (i < contentDisposition.length()) {
+            char16_t character = contentDisposition[i];
+            if (isQuoted && character == '\\') {
+                ++i;
+                continue;
+            }
+            if (character == '"')
+                isQuoted = !isQuoted;
+            if (isQuoted || character != ';')
+                continue;
+        }
+        auto parameter = contentDisposition.substring(start, i - start);
+        start = i + 1;
+        auto equals = parameter.find('=');
+        if (equals == notFound || !equalLettersIgnoringASCIICase(parameter.left(equals).trim(isASCIIWhitespace<char16_t>), "filename*"_s))
+            continue;
+        auto value = parameter.substring(equals + 1).trim(isASCIIWhitespace<char16_t>);
+        auto charsetEnd = value.find('\'');
+        auto languageEnd = charsetEnd == notFound ? notFound : value.find('\'', charsetEnd + 1);
+        if (languageEnd == notFound)
+            return { };
+        PAL::TextEncoding encoding(value.left(charsetEnd));
+        if (!encoding.isValid())
+            return { };
+        return PAL::decodeURLEscapeSequences(value.substring(languageEnd + 1), encoding);
+    }
+    return { };
+}
+
 String ResourceResponse::platformSuggestedFilename() const
 {
     auto value = httpHeaderField(HTTPHeaderName::ContentDisposition);
+    if (auto filename = extendedFilename(value); !filename.isEmpty())
+        return filename;
     StringView contentDisposition = filenameFromHTTPContentDisposition(value);
     if (contentDisposition.is8Bit())
         return String::fromUTF8WithLatin1Fallback(contentDisposition.span8());

@@ -28,6 +28,7 @@ public:
 private:
     explicit SymbianDownloadManager(WebViewClient&);
     RefPtr<SymbianDownload> begin(const String& suggestedFilename);
+    DownloadSink* takeDownload(SymbianDownload&, const URL&, const String&, const String&, bool) final;
     void chooseDownloadDestination(SymbianDownload&, const URL&, const String&, CompletionHandler<void(String&&)>&&) final;
     std::unique_ptr<DownloadFile> createDownloadFile() final;
     void downloadProgress(SymbianDownload&, uint64_t, std::optional<uint64_t>) final;

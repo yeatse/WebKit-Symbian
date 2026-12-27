@@ -125,6 +125,7 @@ void CEngineProcess::ConstructL()
     User::LeaveIfError(iStateChunk.Open(EStateChunkSlot));
     User::LeaveIfError(iSync.Open(ESyncSemaphoreSlot));
     iState = reinterpret_cast<TState*>(iStateChunk.Base());
+    iDownloads = new (ELeave) CEngineDownloads(*iChannel, reinterpret_cast<TUint8*>(iState + 1));
     iWatcher = new (ELeave) CClientWatcher(*this);
     iWatcher->StartL();
     User::LeaveIfError(RFbsSession::Connect());
@@ -162,6 +163,7 @@ CEngineProcess::~CEngineProcess()
     for (TInt i = 0; i < iViews.Count(); ++i)
         delete iViews[i];
     iViews.Close();
+    delete iDownloads;
     delete iRunLoop;
     delete iNetwork;
     for (TInt i = 0; i < iPendingLoads.Count(); ++i)
@@ -209,6 +211,12 @@ void CEngineProcess::HandleMessageL(const TMessage& aMessage, const CEngineTexts
     case ESync:
         __atomic_store_n(&iState->iSynced, args[0], __ATOMIC_SEQ_CST);
         iSync.Signal();
+        return;
+    case EDownloadTaken:
+        iDownloads->Taken();
+        return;
+    case EDownloadStop:
+        iDownloads->Stop(args[0]);
         return;
     case EDialogReply:
         FinishDialog(args[0], args[1], &aTexts);

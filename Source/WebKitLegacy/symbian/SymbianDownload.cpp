@@ -7,6 +7,10 @@
 
 #include "DownloadFilename.h"
 #include <WebCore/AuthenticationChallenge.h>
+#include <WebCore/BlobPart.h>
+#include <WebCore/BlobRegistry.h>
+#include <WebCore/BlobURL.h>
+#include <WebCore/DataURLDecoder.h>
 #include <WebCore/HTTPHeaderNames.h>
 #include <WebCore/NetworkingContext.h>
 #include <WebCore/ResourceError.h>
@@ -18,11 +22,49 @@
 #include <WebCore/SharedBuffer.h>
 #include <wtf/MainThread.h>
 #include <wtf/text/MakeString.h>
+#include <wtf/text/StringBuilder.h>
 
 namespace WebKitSymbian {
 using namespace WebCore;
 
 namespace {
+// The embedding widens the bytes of a header field.
+String headerCharacters(const String& text)
+{
+    StringBuilder result;
+    for (auto character : StringView(text).codeUnits())
+        result.append(isLatin1(character) ? character : u'_');
+    return result.toString();
+}
+
+String downloadHeaders(const ResourceResponse& response, const String& filename, std::optional<uint64_t> length)
+{
+    StringBuilder headers;
+    for (const auto& header : response.httpHeaderFields()) {
+        // These are of the transfer, or replaced below.
+        if (header.keyAsHTTPHeaderName) {
+            switch (*header.keyAsHTTPHeaderName) {
+            case HTTPHeaderName::ContentDisposition:
+            case HTTPHeaderName::ContentEncoding:
+            case HTTPHeaderName::ContentLength:
+            case HTTPHeaderName::ContentType:
+            case HTTPHeaderName::SetCookie:
+            case HTTPHeaderName::TransferEncoding:
+                continue;
+            default:
+                break;
+            }
+        }
+        headers.append(header.key, ':', header.value, '\n');
+    }
+    headers.append("Content-Disposition:attachment; filename=\""_s, headerCharacters(filename), '"');
+    auto type = response.httpHeaderField(HTTPHeaderName::ContentType);
+    headers.append("\nContent-Type:"_s, type.isEmpty() ? "application/octet-stream"_s : type);
+    if (length)
+        headers.append("\nContent-Length:"_s, *length);
+    return headers.toString();
+}
+
 class DownloadNetworkingContext final : public NetworkingContext {
 public:
     static Ref<DownloadNetworkingContext> create(NetworkingContext& source)
@@ -72,18 +114,31 @@ void SymbianDownload::start(NetworkingContext* context, const ResourceRequest& r
     if (m_state != State::Created)
         return;
     m_source = request.url();
-    if (!m_source.protocolIsInHTTPFamily())
-        return finish({ DownloadFailure::Unsupported, "Only HTTP and HTTPS downloads are supported"_s });
+    URL blob;
+    if (m_source.protocolIsData()) {
+        auto data = DataURLDecoder::decode(m_source);
+        if (!data)
+            return finish({ DownloadFailure::Unsupported, "The data URL is not valid"_s });
+        blob = BlobURL::createInternalURL();
+        blobRegistry()->registerInternalBlobURL(blob, { BlobPart(WTF::move(data->data)) }, data->contentType);
+    } else if (!m_source.protocolIsInHTTPFamily() && !m_source.protocolIsBlob())
+        return finish({ DownloadFailure::Unsupported, "Downloads of this kind of address are not supported"_s });
+    if (!m_source.protocolIsInHTTPFamily()) {
+        // An embedding that knows HTTP only gets the address of the page.
+        m_source = URL { origin && origin->isHTTPFamily() ? makeString(origin->toString(), '/') : "http://localhost/"_str };
+    }
     if (context && !context->isValid())
         return finish({ DownloadFailure::Cancelled, "The initiating frame is no longer available"_s });
     RefPtr<NetworkingContext> downloadContext;
     if (context)
         downloadContext = DownloadNetworkingContext::create(*context);
     m_state = State::AwaitingResponse;
-    m_handle = ResourceHandle::create(downloadContext.get(), request, this, true, false,
+    m_handle = ResourceHandle::create(downloadContext.get(), blob.isEmpty() ? request : ResourceRequest { URL { blob } }, this, true, false,
         ContentEncodingSniffingPolicy::Default, WTF::move(origin), request.isTopSite());
     if (!m_handle)
         return finish({ DownloadFailure::Network, "Unable to start the download"_s });
+    if (!blob.isEmpty())
+        blobRegistry()->unregisterBlobURL(blob, std::nullopt);
     m_handle->setDownloadBufferLimit(maximumPendingDataBytes);
     m_handle->setDefersLoading(false);
 }
@@ -138,7 +193,9 @@ void SymbianDownload::receiveResponse(const ResourceResponse& response)
         return finish({ DownloadFailure::HTTPStatus, "The server did not return a complete successful response"_s, response.httpStatusCode() });
     if (response.isMultipart())
         return finish({ DownloadFailure::Unsupported, "Multipart downloads are not supported"_s });
-    m_source = response.url();
+    const bool isHTTP = response.url().protocolIsInHTTPFamily();
+    if (isHTTP)
+        m_source = response.url();
     // libcurl checks encoded Content-Length and transfer framing. Only an
     // explicit unencoded, unframed Content-Length describes bytes we write.
     // In particular, unknown is not zero, including HTTP/2 without this field.
@@ -165,16 +222,44 @@ void SymbianDownload::receiveResponse(const ResourceResponse& response)
     m_suggestedFilename = String(std::span { stringBuffer, length });
     m_state = State::ChoosingDestination;
     m_handle->setDefersLoading(true);
+    String headers = downloadHeaders(response, m_suggestedFilename, m_total);
+    const bool resumable = isHTTP && m_handle->firstRequest().httpMethod() == "GET"_s
+        && response.httpHeaderField(HTTPHeaderName::ContentEncoding).isEmpty();
     // Do not enter a native modal loop inside the document's content-policy
     // callback. Let the old loader finish its policy-change teardown first.
-    callOnMainThread([protectedThis = Ref { *this }] {
+    callOnMainThread([protectedThis = Ref { *this }, headers = WTF::move(headers).isolatedCopy(), resumable] {
         if (protectedThis->m_state != State::ChoosingDestination || !protectedThis->m_client)
+            return;
+        if (protectedThis->takenByClient(headers, resumable))
             return;
         protectedThis->m_client->chooseDownloadDestination(protectedThis, protectedThis->m_source,
             protectedThis->m_suggestedFilename, [protectedThis](String&& path) mutable {
                 protectedThis->chooseDestination(WTF::move(path));
             });
     });
+}
+
+bool SymbianDownload::takenByClient(const String& headers, bool resumable)
+{
+    m_sink = m_client->takeDownload(*this, m_source, headers, m_suggestedFilename, resumable);
+    if (!m_sink)
+        return false;
+    m_client = nullptr;
+    m_selfWhileTaken = this;
+    m_state = State::Receiving;
+    m_sink->start(*this);
+    if (auto continuation = std::exchange(m_continueResponse, { }))
+        continuation();
+    if (!finished())
+        m_handle->setDefersLoading(m_paused);
+    return true;
+}
+
+void SymbianDownload::setPaused(bool paused)
+{
+    m_paused = paused;
+    if (m_state == State::Receiving && !m_continueResponse)
+        m_handle->setDefersLoading(paused);
 }
 
 void SymbianDownload::chooseDestination(String&& path)
@@ -217,6 +302,14 @@ void SymbianDownload::didReceiveBuffer(ResourceHandle*, const FragmentedSharedBu
         return;
     if (buffer.size() > DownloadFile::maximumSize - m_received)
         return finish({ DownloadFailure::SizeLimit, "The download exceeds the supported 2 GiB minus one byte limit"_s });
+    if (m_sink) {
+        m_received += buffer.size();
+        buffer.forEachSegment([&](std::span<const uint8_t> segment) {
+            if (m_sink)
+                m_sink->append(segment.data(), segment.size());
+        });
+        return;
+    }
     int error = 0;
     buffer.forEachSegment([&](std::span<const uint8_t> segment) {
         if (!error)
@@ -259,12 +352,11 @@ void SymbianDownload::didFinishLoading(ResourceHandle*, const NetworkLoadMetrics
     Ref protectedThis { *this };
     if (finished())
         return;
-    if (m_state != State::Receiving || !m_file)
+    if (m_state != State::Receiving || (!m_file && !m_sink))
         return finish({ DownloadFailure::Network, "The response ended before the download destination was ready"_s });
     if (m_total && m_received != *m_total)
         return finish({ DownloadFailure::Network, "The received size does not match Content-Length"_s });
-    int error = m_file->finish();
-    if (error)
+    if (int error = m_file ? m_file->finish() : 0)
         return finish({ DownloadFailure::Finish, "Unable to flush or publish the download; the destination was not replaced"_s, error });
     finish({ });
 }
@@ -315,10 +407,16 @@ void SymbianDownload::finish(DownloadResult&& result)
     }
     if (auto* client = std::exchange(m_client, nullptr))
         client->downloadFinished(*this, m_destination, result);
+    if (auto* sink = std::exchange(m_sink, nullptr)) {
+        constexpr int generalError = -2;
+        sink->finish(result.failure == DownloadFailure::None ? 0 : result.errorCode < 0 ? result.errorCode : generalError);
+    }
+    m_selfWhileTaken = nullptr;
 }
 
 void SymbianDownload::cancel()
 {
+    m_sink = nullptr;
     finish({ DownloadFailure::Cancelled, "Download cancelled"_s });
 }
 

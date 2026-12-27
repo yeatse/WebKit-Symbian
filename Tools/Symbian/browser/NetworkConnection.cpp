@@ -57,12 +57,19 @@ void CNetworkConnection::RunL()
 void CNetworkConnection::UseConnectionL()
 {
     // The engine's network thread joins this connection by its name, which ESOCK
-    // refuses until the connection allows it. Only this process may join.
+    // refuses until the connection allows it.
+#if SYMBIAN_BROWSER_ENGINE_PROCESS
+    // So does the phone's download manager, whose secure ID is not published. An
+    // application with this capability can start a connection of its own anyway.
+    _LIT_SECURITY_POLICY_C1(KMayJoin, ECapabilityNetworkServices);
+    TSecurityPolicyBuf policy;
+    policy().Set(KMayJoin().Package());
+#else
     TSecurityPolicyBuf policy(TSecurityPolicy(RProcess().SecureId()));
+#endif
     User::LeaveIfError(iConnection.Control(KCOLConnection, KCoEnableCloneOpen, policy));
-    TName name;
-    User::LeaveIfError(iConnection.Name(name));
-    WebKitSymbian::WebView::setNetworkConnection(name.Ptr(), name.Length());
+    User::LeaveIfError(iConnection.Name(iName));
+    WebKitSymbian::WebView::setNetworkConnection(iName.Ptr(), iName.Length());
     BrowserLog("network: connected");
 }
 

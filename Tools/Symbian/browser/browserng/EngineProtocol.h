@@ -13,11 +13,12 @@
 
 namespace EngineProtocol {
 
-const TInt KVersion = 3;
+const TInt KVersion = 4;
 const TInt KQueueSlots = 64;
 const TInt KMessageTextLength = 108;
 const TInt KMessageArguments = 8;
 const TInt KStateTextLength = 4096;
+const TInt KTransferLength = 32 * 1024; // of the buffer after the state
 
 // Process parameter slots of the engine; slot 0 is the command line.
 enum TParameterSlot {
@@ -59,6 +60,8 @@ enum TCommand {
     EClearStorage,
     EDialogReply, // dialog, result; texts
     ECancelDownload,
+    EDownloadTaken, // the buffer after the state is free
+    EDownloadStop, // download
     ESync, // sequence
     EExit
 };
@@ -75,6 +78,9 @@ enum TEvent {
     ETappedField,
     EDialog, // dialog, TDialog, two arguments; texts
     EDialogCancelled,
+    EDownload, // for the phone's download manager: download, resumable; text: URL, header fields, file name, connection
+    EDownloadData, // download, length in the buffer after the state
+    EDownloadEnd, // download, error
     EDownloadStarted, // identifier
     EDownloadProgress, // identifier, received KB, total KB or -1
     EDownloadFinished, // identifier, failure, native error; path, description

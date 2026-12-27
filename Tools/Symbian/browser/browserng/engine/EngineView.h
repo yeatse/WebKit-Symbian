@@ -72,6 +72,7 @@ private:
     bool runAuthenticationChallenge(uint64_t, WebKitSymbian::Text, unsigned, WebKitSymbian::TextResult&, WebKitSymbian::TextResult&) final;
     void cancelAuthenticationChallenge(uint64_t) final;
     bool chooseFile(WebKitSymbian::TextResult&) final;
+    WebKitSymbian::DownloadSink* takeDownload(WebKitSymbian::Text, WebKitSymbian::Text, WebKitSymbian::Text, bool) final;
     void didStartDownload(uint64_t) final;
     int chooseDownloadDestination(uint64_t, WebKitSymbian::Text, WebKitSymbian::Text, WebKitSymbian::TextResult&) final;
     WebKitSymbian::DownloadFile* createDownloadFile() final;

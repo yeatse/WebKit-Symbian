@@ -21,6 +21,7 @@ public:
     // Starts the connection unless it is up or starting.
     void StartL();
     TBool IsReady() const { return iReady; }
+    const TDesC& Name() const { return iName; }
 
 private:
     explicit CNetworkConnection(MNetworkConnectionObserver& aObserver);
@@ -32,6 +33,7 @@ private:
     MNetworkConnectionObserver& iObserver;
     RSocketServ iSocketServ;
     RConnection iConnection;
+    TName iName;
     TBool iOpen { EFalse };
     TBool iReady { EFalse };
 };

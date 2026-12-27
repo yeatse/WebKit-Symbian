@@ -1332,12 +1332,15 @@ bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned
     else if (action.action == TouchGesture::Action::Tap) {
         tapped = tap({ action.x, action.y }, action.identifier, true);
     }
-    if (generation != m_touchGeneration)
-        return false;
+    // Also when the tap has cancelled the sequence, as a navigation does: WebCore
+    // drops the clicks of a page that still has a pointer. A nested event loop
+    // can have started a new touch with the same identifier.
     for (unsigned i = 0; i < count; ++i) {
-        if (points[i].state == TouchState::Released)
+        if (points[i].state == TouchState::Released && !m_touchPoints.containsIf([&](auto& point) { return point.identifier == points[i].identifier; }))
             m_page->pointerCaptureController().touchWithIdentifierWasRemoved(mousePointerID + 1 + points[i].identifier);
     }
+    if (generation != m_touchGeneration)
+        return false;
     if (allReleased)
         m_touchDOMCancelled = false;
     return tapped;

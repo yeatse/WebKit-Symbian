@@ -39,6 +39,9 @@ public:
     static CEngineBrCtl* NewL(CCoeControl* aParent, const TRect& aRect, TUint aCapabilities, TUint aCommandBase, const TObservers& aObservers);
     ~CEngineBrCtl();
 
+    TUint Capabilities() const { return iCapabilities; }
+    const TObservers& Observers() const { return iObservers; }
+
     // CBrowserControlExtension's: the browser window comes and goes.
     void SendRect();
     void SetActive(TBool aActive);

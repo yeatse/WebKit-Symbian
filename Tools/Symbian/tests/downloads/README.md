@@ -1,7 +1,8 @@
 # Downloads
 
 Checks suggested filenames, file writing, buffering and download-manager lifecycle.
-Requires a host C++ compiler and Python 3.
+Requires a host C++23 compiler whose library has `std::move_only_function`
+(on macOS, set `CXX` to GCC) and Python 3.
 
 ```sh
 export DOWNLOAD_TEST_BUILD=/tmp/download-tests

@@ -92,7 +92,7 @@ void CEngineClient::StartL()
     // Without a name, but global: only such objects pass to another process.
     User::LeaveIfError(iChannel->Outgoing().CreateGlobal(KNullDesC, KQueueSlots, sizeof(TMessage)));
     User::LeaveIfError(iChannel->Incoming().CreateGlobal(KNullDesC, KQueueSlots, sizeof(TMessage)));
-    User::LeaveIfError(iStateChunk.CreateGlobal(KNullDesC, sizeof(TState), sizeof(TState)));
+    User::LeaveIfError(iStateChunk.CreateGlobal(KNullDesC, sizeof(TState) + KTransferLength, sizeof(TState) + KTransferLength));
     iState = reinterpret_cast<TState*>(iStateChunk.Base());
     User::LeaveIfError(iSync.CreateGlobal(KNullDesC, 0));
 
@@ -129,6 +129,7 @@ void CEngineClient::EngineDied()
     TInt seconds = TInt(TInt64(User::NTickCount() - iLastStart) * period / 1000000);
     if (seconds > KRestartWindowSeconds)
         iRestarts = 0;
+    iDownloads.EngineDied();
     Shutdown();
     TInt error = KErrGeneral;
     if (++iRestarts <= KMaximumRestarts)
@@ -198,6 +199,8 @@ void CEngineClient::HandleMessageL(const TMessage& aMessage, const CEngineTexts&
         iReady = ETrue;
         return;
         }
+    if (iDownloads.HandleEngineEventL(*iChannel, aMessage, aTexts, reinterpret_cast<const TUint8*>(iState + 1)))
+        return;
     for (TInt i = 0; i < iViews.Count(); ++i)
         {
         if (iViews[i].iIdentifier == aMessage.iView)
