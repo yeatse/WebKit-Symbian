@@ -38,7 +38,9 @@
 #include <sqlite3.h>
 #include <thread>
 #include <wtf/FileSystem.h>
+#include <wtf/HashSet.h>
 #include <wtf/Lock.h>
+#include <wtf/NeverDestroyed.h>
 #include <wtf/Scope.h>
 #include <wtf/TZoneMallocInlines.h>
 #include <wtf/text/CString.h>
@@ -118,6 +120,22 @@ void SQLiteDatabase::useFastMalloc()
 #endif
 }
 
+#if OS(SYMBIAN)
+// A lock directory outlives a killed process. Only one process uses a data
+// directory, so a lock found before this process opened the file is stale.
+static void removeStaleLock(const String& filename)
+{
+    static Lock lock;
+    static NeverDestroyed<HashSet<String>> openedFiles;
+
+    if (filename == SQLiteDatabase::inMemoryPath() || filename.isEmpty())
+        return;
+    Locker locker { lock };
+    if (openedFiles.get().add(filename.isolatedCopy()).isNewEntry)
+        FileSystem::deleteEmptyDirectory(makeString(filename, ".lock"_s));
+}
+#endif
+
 SQLiteDatabase::SQLiteDatabase() = default;
 
 SQLiteDatabase::~SQLiteDatabase()
@@ -162,6 +180,7 @@ bool SQLiteDatabase::open(const String& filename, OpenMode openMode, OptionSet<O
             // locks provide exclusion between connections without F_SETLK.
             constexpr auto* vfs = "unix-dotfile";
             m_useWAL = false;
+            removeStaleLock(filename);
 #else
             constexpr const char* vfs = nullptr;
 #endif
