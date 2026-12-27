@@ -51,6 +51,7 @@ set(shell_sources
 if(BROWSER_ENGINE_PROCESS)
   set(shell_sources
     BrowserLog.cpp
+    BrowserProfiler.cpp
     BrowserSettings.cpp
     ClipboardNative.cpp
     DownloadFileNative.cpp

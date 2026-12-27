@@ -110,7 +110,12 @@
 #define VERBOSE_RELEASE_LOG (ENABLE(JOURNALD_LOG) || OS(ANDROID))
 #endif
 
+#if OS(SYMBIAN) && defined(NDEBUG)
+// The signatures of the asserting functions take 2 MB of the image.
+#define WTF_PRETTY_FUNCTION ""
+#else
 #define WTF_PRETTY_FUNCTION __PRETTY_FUNCTION__
+#endif
 
 #if USE(CF)
 #define WTF_ATTRIBUTE_NSSTRING(formatStringArgument, extraArguments) __attribute__((__format__(__NSString__, formatStringArgument, extraArguments)))

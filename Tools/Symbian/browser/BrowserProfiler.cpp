@@ -38,6 +38,9 @@ const unsigned KBucketShift = 4;
 const TInt KPeriodMicroseconds = 5000;
 const unsigned KMaximumSamples = 10 * 60 * 200;
 const unsigned KSamplesPerWrite = 60 * 200;
+// Also after a page has settled: five seconds of waiting.
+const unsigned KSamplesPerSettledWrite = 5 * 200;
+const unsigned KSettledPeriods = 5 * 200;
 // Where the ROM is mapped on Symbian^3 and Belle.
 const uint32_t KRomBase = 0x80000000;
 const uint32_t KRomEnd = 0x90000000;
@@ -420,6 +423,13 @@ void* sampler(void*)
     }
     TTimeIntervalMicroSeconds lastCpu(0);
     bool hasCpuTime = thread.GetCpuTime(lastCpu) == KErrNone;
+    unsigned idlePeriods = 0;
+    auto writeSoFar = [&] {
+        RThread().SetPriority(EPriorityNormal);
+        write(false);
+        RThread().SetPriority(EPriorityAbsoluteHigh);
+        thread.GetCpuTime(lastCpu);
+    };
     while (!stopRequested && samplesBusy + samplesFailed < KMaximumSamples) {
         User::AfterHighRes(KPeriodMicroseconds);
         if (hasCpuTime) {
@@ -430,19 +440,19 @@ void* sampler(void*)
             lastCpu = cpu;
             if (!ran) {
                 ++samplesIdle;
+                if (++idlePeriods == KSettledPeriods && samplesBusy + samplesFailed - samplesWritten >= KSamplesPerSettledWrite)
+                    writeSoFar();
                 continue;
             }
+            // A blinking caret or a ping is no activity.
+            idlePeriods = idlePeriods > 4 ? idlePeriods - 4 : 0;
         }
         sample(thread);
         // Also while running, as not every exit comes through
         // BrowserProfilerDump. At the UI thread's priority, as it takes a
         // while.
-        if (samplesBusy + samplesFailed - samplesWritten >= KSamplesPerWrite) {
-            RThread().SetPriority(EPriorityNormal);
-            write(false);
-            RThread().SetPriority(EPriorityAbsoluteHigh);
-            thread.GetCpuTime(lastCpu);
-        }
+        if (samplesBusy + samplesFailed - samplesWritten >= KSamplesPerWrite)
+            writeSoFar();
     }
     thread.Close();
     stopped = true;

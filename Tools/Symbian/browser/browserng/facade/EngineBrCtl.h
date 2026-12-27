@@ -198,6 +198,7 @@ private:
     TInt iDownload;
     mutable RArray<TUint> iZoomLevels;
     RPointerArray<TBrCtlSubscribeTo> iSubscribeTo;
+    RPointerArray<TBrCtlWmlServiceOption> iWmlOptions;
 
     TBool iShown;
     TBool iInactive;

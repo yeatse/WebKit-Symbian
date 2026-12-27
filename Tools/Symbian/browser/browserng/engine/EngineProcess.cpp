@@ -1,6 +1,7 @@
 #include "EngineProcess.h"
 
 #include "BrowserLog.h"
+#include "BrowserProfiler.h"
 #include "BrowserSettings.h"
 #include "ClipboardNative.h"
 #include "EngineView.h"
@@ -170,6 +171,9 @@ void CEngineProcess::ConstructL()
     WebView::setMediaEnabled(true);
     WebView::setCompositedVideoEnabled(true);
 #endif
+    WebView::setFrameStatsEnabled(BrowserSetting("frame-stats"));
+    if (BrowserSetting("profile"))
+        BrowserProfilerStart();
     iRunLoop = CRunLoopDriver::NewL();
     iNetwork = CNetworkConnection::NewL(*this);
     iChannel->StartReceiving();
@@ -178,6 +182,7 @@ void CEngineProcess::ConstructL()
 
 CEngineProcess::~CEngineProcess()
 {
+    BrowserProfilerDump();
     delete iWatcher;
     if (iChannel)
         iChannel->Stop();

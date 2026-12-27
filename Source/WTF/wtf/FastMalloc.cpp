@@ -193,6 +193,9 @@ public:
 
     bool free(void* pointer)
     {
+        // Runs for every fastFree(), and the lock is several kernel calls.
+        if (reinterpret_cast<uintptr_t>(pointer) % pageSize)
+            return false;
         pthread_mutex_lock(&m_lock);
         Region* previous = nullptr;
         for (Region* region = &m_first; region; previous = region, region = region->next) {

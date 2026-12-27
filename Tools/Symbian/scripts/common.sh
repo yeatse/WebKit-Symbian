@@ -33,7 +33,9 @@ OPTIMIZE=${OPTIMIZE:--Os}
 # JavaScriptCore and WTF alone are built for speed: JSC_OPTIMIZE, or empty to
 # build them like the rest.
 JSC_OPTIMIZE=${JSC_OPTIMIZE--O2}
-release_flags=(-DCMAKE_C_FLAGS_RELEASE="$OPTIMIZE -DNDEBUG" -DCMAKE_CXX_FLAGS_RELEASE="$OPTIMIZE -DNDEBUG")
+# Assertions name the source files; keep the checkout's location out of them.
+macro_prefix="-fmacro-prefix-map=$WEBKIT_SRC/="
+release_flags=(-DCMAKE_C_FLAGS_RELEASE="$OPTIMIZE -DNDEBUG $macro_prefix" -DCMAKE_CXX_FLAGS_RELEASE="$OPTIMIZE -DNDEBUG $macro_prefix")
 webkit_release_flags=("${release_flags[@]}" -DSYMBIAN_JSC_OPTIMIZE="$JSC_OPTIMIZE")
 
 # Keep an explicit interpreter fallback and allow each execution tier to be

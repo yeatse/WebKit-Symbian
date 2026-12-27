@@ -417,7 +417,8 @@ void CEngineBrCtl::PostUrlL(const TDesC& aUrl, const TDesC8& aContentType, const
 
 RPointerArray<TBrCtlWmlServiceOption>* CEngineBrCtl::WMLOptionMenuItemsL()
     {
-    return NULL;
+    // The browser counts the items without a check for NULL.
+    return &iWmlOptions;
     }
 
 void CEngineBrCtl::AddOptionMenuItemsL(CEikMenuPane&, TInt, TInt)
