@@ -103,7 +103,7 @@ void SynchronousLoaderClient::didFail(ResourceHandle* handle, const ResourceErro
 #endif
 }
 
-#if USE(SOUP) || USE(CURL)
+#if USE(SOUP) || USE(CURL) || USE(SYMBIAN_HTTP)
 void SynchronousLoaderClient::didReceiveAuthenticationChallenge(ResourceHandle* handle, const AuthenticationChallenge& challenge)
 {
 #if OS(SYMBIAN)

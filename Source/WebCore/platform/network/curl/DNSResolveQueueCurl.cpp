@@ -26,7 +26,7 @@
 #include "config.h"
 #include "DNSResolveQueueCurl.h"
 
-#if USE(CURL)
+#if USE(CURL) || USE(SYMBIAN_HTTP)
 
 #include "NotImplemented.h"
 #include <wtf/TZoneMallocInlines.h>

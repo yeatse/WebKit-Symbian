@@ -1,6 +1,5 @@
 include(platform/Adwaita.cmake)
 include(platform/Skia.cmake)
-include(platform/Curl.cmake)
 include(platform/ImageDecoders.cmake)
 include(platform/MbedTLS.cmake)
 include(platform/TextureMapper.cmake)
@@ -56,31 +55,71 @@ list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
     "${WEBCORE_DIR}/platform/video-codecs"
 )
 
-# The curl backend's certificate handling is written against OpenSSL; the
-# Symbian port uses curl's mbedTLS backend instead.
-list(REMOVE_ITEM WebCore_SOURCES
-    platform/network/curl/CurlSSLVerifier.cpp
-    platform/network/curl/OpenSSLHelper.cpp
+# The network runs on the phone's HTTP framework. The parts of the curl
+# backend that do not depend on its transport are shared with it.
+list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
+    "${WEBCORE_DIR}/platform/network/curl"
+    "${WEBCORE_DIR}/platform/network/symbian"
 )
 list(APPEND WebCore_SOURCES
+    platform/network/curl/AuthenticationChallengeCurl.cpp
+    platform/network/curl/CertificateInfoCurl.cpp
+    platform/network/curl/CookieJarDB.cpp
+    platform/network/curl/CookieStorageCurl.cpp
+    platform/network/curl/CookieUtil.cpp
+    platform/network/curl/CurlFormDataStream.cpp
+    platform/network/curl/CurlMultipartHandle.cpp
+    platform/network/curl/DNSResolveQueueCurl.cpp
+    platform/network/curl/NetworkStorageSessionCurl.cpp
+    platform/network/curl/ProtectionSpaceCurl.cpp
+    platform/network/curl/PublicSuffixStoreCurl.cpp
+    platform/network/curl/ResourceRequestCurl.cpp
+    platform/network/curl/ResourceResponseCurl.cpp
+    platform/network/symbian/ResourceErrorSymbian.cpp
+    platform/network/symbian/ResourceHandleSymbian.cpp
+    platform/network/symbian/SymbianHTTPAuthentication.cpp
+    platform/network/symbian/SymbianHTTPDecoder.cpp
+    platform/network/symbian/SymbianHTTPRequest.cpp
+    platform/network/symbian/SymbianNetworkNative.cpp
+    platform/network/symbian/SymbianNetworkThread.cpp
     inspector/LegacyWebSocketInspectorInstrumentation.cpp
     platform/network/ResourceHandle.cpp
     platform/network/SynchronousLoaderClient.cpp
-    platform/network/curl/ResourceHandleCurl.cpp
-    platform/network/curl/CurlSSLVerifierMbedTLS.cpp
-    platform/network/curl/MbedTLSHelper.cpp
 )
-list(REMOVE_ITEM WebCore_LIBRARIES
-    OpenSSL::SSL
+list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS
+    platform/network/curl/AuthenticationChallenge.h
+    platform/network/curl/CertificateInfo.h
+    platform/network/curl/CookieJarDB.h
+    platform/network/curl/CookieUtil.h
+    platform/network/curl/DNSResolveQueueCurl.h
+    platform/network/curl/ProtectionSpaceCurl.h
+    platform/network/curl/ResourceError.h
+    platform/network/curl/ResourceRequest.h
+    platform/network/curl/ResourceResponse.h
+    platform/network/symbian/SymbianHTTPRequestClient.h
+    platform/network/symbian/SymbianNetworkNative.h
+    platform/network/symbian/SymbianNetworkThread.h
 )
+list(APPEND WebCore_LIBRARIES
+    LibPSL::LibPSL
+    "${SYMBIAN_BROTLI_DEC_LIBRARY}" "${SYMBIAN_BROTLI_COMMON_LIBRARY}"
+    "${SYMBIAN_SDK_PREFIX}/proxies/http/http.dso"
+    "${SYMBIAN_SDK_PREFIX}/proxies/inetprotutil/inetprotutil.dso"
+    "${SYMBIAN_SDK_PREFIX}/proxies/bafl/bafl.dso"
+    "${SYMBIAN_SDK_PREFIX}/proxies/esock/esock.dso"
+    "${SYMBIAN_SDK_PREFIX}/proxies/insock/insock.dso"
+)
+set_source_files_properties(platform/network/symbian/SymbianNetworkNative.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "${SYMBIAN_SDK_PREFIX}/include/native"
+    SKIP_PRECOMPILE_HEADERS ON
+    COMPILE_OPTIONS "-fexceptions;-fno-rtti"
+    COMPILE_DEFINITIONS "__SUPPORT_CPP_EXCEPTIONS__;__LEAVE_EQUALS_THROW__")
 
 list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
     ${MBEDTLS_INCLUDE_DIR}
 )
 
 list(APPEND WebCore_LIBRARIES
-    ${MBEDTLS_LIBRARY}
-    ${MBEDX509_LIBRARY}
     ${MBEDCRYPTO_LIBRARY}
 )
 

@@ -185,6 +185,7 @@ def main():
     parser.add_argument("--bind", default="127.0.0.1")
     parser.add_argument("--ports", type=int, nargs=2, default=[8765, 8766])
     parser.add_argument("--reports", type=Path, default=Path("network-reports"))
+    parser.add_argument("--tls12", action="store_true", help="Offer nothing newer than TLS 1.2")
     parser.add_argument("--tls-dir", type=Path, help="Directory containing good/wrong/untrusted .crt and .key files")
     args = parser.parse_args()
     args.reports.mkdir(parents=True, exist_ok=True)
@@ -198,6 +199,8 @@ def main():
             server.reports = args.reports
             if certificate:
                 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                if args.tls12:
+                    context.maximum_version = ssl.TLSVersion.TLSv1_2
                 context.load_cert_chain(args.tls_dir / (certificate + ".crt"), args.tls_dir / (certificate + ".key"))
                 server.socket = context.wrap_socket(server.socket, server_side=True)
             servers.append(server)

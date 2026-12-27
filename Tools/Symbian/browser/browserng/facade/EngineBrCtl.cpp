@@ -718,6 +718,12 @@ void CEngineBrCtl::HandleEngineEventL(const TMessage& aMessage, const CEngineTex
             iPopup->CancelPopup();
         if (iObservers.iDialogs)
             iObservers.iDialogs->CancelAll();
+        // The phone's CancelAll() leaves the login dialog open.
+        if (static_cast<CCoeAppUi*>(iCoeEnv->AppUi())->IsDisplayingMenuOrDialog())
+            {
+            TKeyEvent escape = { EKeyEscape, EStdKeyEscape, 0, 0 };
+            iCoeEnv->SimulateKeyEventL(escape, EEventKey);
+            }
         break;
     case EDownloadStarted:
         iDownload = args[0];

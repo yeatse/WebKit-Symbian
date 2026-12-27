@@ -1,0 +1,64 @@
+/*
+ * Copyright (C) 2026 The symbian-webkit authors.
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include "config.h"
+#include "SymbianNetworkThread.h"
+
+#if USE(SYMBIAN_HTTP)
+
+#include "SymbianNetworkNative.h"
+#include <wtf/Deque.h>
+#include <wtf/Lock.h>
+#include <wtf/NeverDestroyed.h>
+#include <wtf/Threading.h>
+#include <wtf/Vector.h>
+
+namespace WebCore::SymbianNetworkThread {
+
+static Lock taskLock;
+
+static Deque<Function<void()>>& tasks() WTF_REQUIRES_LOCK(taskLock)
+{
+    static NeverDestroyed<Deque<Function<void()>>> tasks;
+    return tasks;
+}
+
+static void performTasks(void*)
+{
+    Deque<Function<void()>> ready;
+    {
+        Locker locker { taskLock };
+        ready = std::exchange(tasks(), { });
+    }
+    while (!ready.isEmpty())
+        ready.takeFirst()();
+}
+
+void dispatch(Function<void()>&& task)
+{
+    static std::once_flag once;
+    std::call_once(once, [] {
+        Thread::create("Network"_s, [] {
+            int error = SymbianNetwork::run(performTasks, nullptr);
+            RELEASE_ASSERT_WITH_MESSAGE(!error, "The network thread did not start: %d", error);
+        })->detach();
+    });
+    {
+        Locker locker { taskLock };
+        tasks().append(WTF::move(task));
+    }
+    SymbianNetwork::wake();
+}
+
+void setConnectionName(std::span<const char16_t> name)
+{
+    dispatch([name = Vector<char16_t> { name }] {
+        SymbianNetwork::setConnectionName(reinterpret_cast<const uint16_t*>(name.span().data()), name.size());
+    });
+}
+
+} // namespace WebCore::SymbianNetworkThread
+
+#endif

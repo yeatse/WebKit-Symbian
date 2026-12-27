@@ -26,14 +26,16 @@
 #include "config.h"
 #include "NetworkStorageSession.h"
 
-#if USE(CURL)
+#if USE(CURL) || USE(SYMBIAN_HTTP)
 
 #include "Cookie.h"
 #include "CookieJarDB.h"
 #include "CookieSameSite.h"
 #include "CookieRequestHeaderFieldProxy.h"
 #include "CookieStoreGetOptions.h"
+#if USE(CURL)
 #include "CurlContext.h"
+#endif
 #include "HTTPCookieAcceptPolicy.h"
 #include "SecurityOrigin.h"
 #include <optional>
@@ -60,12 +62,14 @@ static String defaultCookieJarPath()
 #endif
 }
 
+#if USE(CURL)
 static String alternativeServicesStorageFile(const String& alternativeServicesDirectory)
 {
     static constexpr auto defaultFileName = "altsvc-cache.txt"_s;
 
     return FileSystem::pathByAppendingComponent(alternativeServicesDirectory, defaultFileName);
 }
+#endif
 
 static SameSiteInfo cookieContext(const URL& firstParty, const SameSiteInfo& info, const URL& url)
 {
@@ -108,10 +112,14 @@ NetworkStorageSession::NetworkStorageSession(PAL::SessionID sessionID, const Str
     // :memory: creates in-memory database, see https://www.sqlite.org/inmemorydb.html
     , m_cookieDatabase(makeUniqueRef<CookieJarDB>(sessionID.isEphemeral() ? ":memory:"_s : defaultCookieJarPath()))
 {
+#if USE(CURL)
     if (!alternativeServicesDirectory.isEmpty()) {
         FileSystem::makeAllDirectories(alternativeServicesDirectory);
         CurlContext::singleton().setAlternativeServicesStorageFile(alternativeServicesStorageFile(alternativeServicesDirectory));
     }
+#else
+    UNUSED_PARAM(alternativeServicesDirectory);
+#endif
 }
 
 NetworkStorageSession::~NetworkStorageSession()
@@ -276,6 +284,7 @@ std::pair<String, bool> NetworkStorageSession::cookieRequestHeaderFieldValue(con
     return cookieRequestHeaderFieldValue(headerFieldProxy.firstParty, headerFieldProxy.sameSiteInfo, headerFieldProxy.url, headerFieldProxy.frameID, headerFieldProxy.pageID, headerFieldProxy.includeSecureCookies, ApplyTrackingPrevention::Yes, ShouldRelaxThirdPartyCookieBlocking::No, IsKnownCrossSiteTracker::No);
 }
 
+#if USE(CURL)
 void NetworkStorageSession::setProxySettings(const CurlProxySettings& proxySettings)
 {
     CurlContext::singleton().setProxySettings(proxySettings);
@@ -285,6 +294,7 @@ void NetworkStorageSession::clearAlternativeServices()
 {
     CurlContext::singleton().clearAlternativeServicesStorageFile();
 }
+#endif
 
 } // namespace WebCore
 

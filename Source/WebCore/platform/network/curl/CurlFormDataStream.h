@@ -38,6 +38,7 @@ public:
     WEBCORE_EXPORT ~CurlFormDataStream();
 
     void clean();
+    void rewind();
 
     const Vector<uint8_t>* getPostData();
     unsigned long long totalSize();

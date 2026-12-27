@@ -8,7 +8,7 @@
 // like) set the matching values in the file written.
 void BrowserSettingsLoad(const char* aDirectory);
 
-// on/off settings: frame-stats, curl-verbose, gpu-tiles, composited-video,
+// on/off settings: frame-stats, heartbeat, gpu-tiles, composited-video,
 // backdrop-filters, timer-deferral, jit-priority.
 bool BrowserSetting(const char* aName);
 

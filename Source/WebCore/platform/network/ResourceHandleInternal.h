@@ -33,7 +33,7 @@
 #include "Timer.h"
 #include <wtf/MonotonicTime.h>
 #if OS(SYMBIAN)
-#include "CurlRequest.h"
+#include "SymbianHTTPRequest.h"
 #include "SynchronousLoaderClient.h"
 #include <wtf/Deque.h>
 #endif
@@ -111,11 +111,12 @@ public:
     RefPtr<SecurityOrigin> m_sourceOrigin;
 
 #if OS(SYMBIAN)
-    RefPtr<CurlRequest> m_curlRequest;
+    RefPtr<SymbianHTTPRequest> m_httpRequest;
     RefPtr<SynchronousLoaderMessageQueue> m_messageQueue;
     Deque<Function<void(ResourceHandle&)>> m_deferredCallbacks;
     ResourceResponse m_response;
     unsigned m_authFailureCount { 0 };
+    bool m_didAnswerChallenge { false };
     bool m_cancelled { false };
     bool m_drainingCallbacks { false };
     size_t m_downloadBufferLimit { 0 };

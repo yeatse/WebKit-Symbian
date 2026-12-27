@@ -89,6 +89,7 @@
 #include <WebCore/MemoryCache.h>
 #include <WebCore/MemoryRelease.h>
 #include <WebCore/NetworkStorageSession.h>
+#include <WebCore/SymbianNetworkThread.h>
 #include <WebCore/Page.h>
 #include <WebCore/PageIdentifier.h>
 #include <WebCore/PageConfiguration.h>
@@ -159,9 +160,9 @@ public:
     }
 
 private:
-    void progressStarted(LocalFrame&) final { m_view.progressChanged(); }
-    void progressEstimateChanged(LocalFrame&) final { m_view.progressChanged(); }
-    void progressFinished(LocalFrame&) final { m_view.progressChanged(); }
+    void progressStarted(LocalFrame&) final { m_view.progressChanged(true); }
+    void progressEstimateChanged(LocalFrame&) final { m_view.progressChanged(true); }
+    void progressFinished(LocalFrame&) final { m_view.progressChanged(false); }
 
     WebViewImpl& m_view;
 };
@@ -275,6 +276,11 @@ void WebView::initializeProcess(const char* directory)
     // A phone's worth of caches.
     MemoryCache::singleton().setCapacities(0, 4 * MB, 8 * MB);
     BackForwardCache::singleton().setMaxSize(1);
+}
+
+void WebView::setNetworkConnection(const unsigned short* name, int length)
+{
+    SymbianNetworkThread::setConnectionName({ reinterpret_cast<const char16_t*>(name), static_cast<size_t>(length) });
 }
 
 void WebView::setWakeUpCallback(void (*wakeUp)(void*), void* context)
@@ -776,9 +782,11 @@ void WebViewImpl::urlChanged()
     m_client.didChangeURL(UTF16Text(url.string()).text());
 }
 
-void WebViewImpl::progressChanged()
+// The frame loader can still hold its last resource when the progress finishes,
+// so its isLoading() is no answer here.
+void WebViewImpl::progressChanged(bool isLoading)
 {
-    m_client.didChangeProgress(m_page->localMainFrame()->loader().isLoading(), m_page->progress().estimatedProgress());
+    m_client.didChangeProgress(isLoading, isLoading ? m_page->progress().estimatedProgress() : 1);
 }
 
 void WebViewImpl::loadErrorPage(const ResourceError& error)

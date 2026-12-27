@@ -5,7 +5,7 @@ list(APPEND WebKitLegacy_SOURCES
     WebCoreSupport/LegacySocketProvider.cpp
     WebCoreSupport/SocketStreamHandle.cpp
     WebCoreSupport/WebSocketChannel.cpp
-    symbian/SocketStreamHandleImplCurl.cpp
+    symbian/SocketStreamHandleImplSymbian.cpp
     symbian/WebResourceLoadSchedulerSymbian.cpp
     symbian/BackForwardList.cpp
     symbian/SymbianChromeClient.cpp

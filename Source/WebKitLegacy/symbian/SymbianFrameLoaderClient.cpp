@@ -196,8 +196,6 @@ void SymbianFrameLoaderClient::dispatchDidStartProvisionalLoad()
         m_view.client().cancelAuthenticationChallenge(0);
     // A provisional navigation invalidates a gesture even when initiated by JS.
     m_view.cancelTouches();
-    if (isMainFrame())
-        m_view.progressChanged();
 }
 
 void SymbianFrameLoaderClient::dispatchDidReceiveTitle(const StringWithDirection& title)
@@ -216,7 +214,7 @@ void SymbianFrameLoaderClient::dispatchDidFailProvisionalLoad(const ResourceErro
 {
     if (!isMainFrame())
         return;
-    m_view.progressChanged();
+    m_view.progressChanged(false);
     if (error.isCancellation() || willContinueLoading == WillContinueLoading::Yes || willInternallyHandleFailure == WillInternallyHandleFailure::Yes)
         return;
     m_view.loadErrorPage(error);
@@ -224,14 +222,10 @@ void SymbianFrameLoaderClient::dispatchDidFailProvisionalLoad(const ResourceErro
 
 void SymbianFrameLoaderClient::dispatchDidFailLoad(const ResourceError&)
 {
-    if (isMainFrame())
-        m_view.progressChanged();
 }
 
 void SymbianFrameLoaderClient::dispatchDidFinishLoad()
 {
-    if (isMainFrame())
-        m_view.progressChanged();
 }
 
 void SymbianFrameLoaderClient::dispatchDecidePolicyForResponse(const ResourceResponse& response, const ResourceRequest&, const String&, FramePolicyFunction&& function)

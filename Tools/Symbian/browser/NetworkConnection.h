@@ -1,8 +1,5 @@
-// The packet data or WLAN connection the engine's sockets use. Open C's
-// sockets, which curl uses from its resolver and transfer threads, cannot
-// ask the user for an access point themselves, so the browser starts the
-// connection (the system asks for an access point if its settings say to)
-// and makes its access point the process's default interface.
+// The packet data or WLAN connection the engine's network thread uses. The
+// browser starts it, because the system may ask the user for an access point.
 #pragma once
 #include "NativeHeapDelete.h"
 
@@ -30,7 +27,7 @@ private:
     void RunL();
     void DoCancel();
     TInt RunError(TInt aError);
-    void UseAccessPointL();
+    void UseConnectionL();
 
     MNetworkConnectionObserver& iObserver;
     RSocketServ iSocketServ;

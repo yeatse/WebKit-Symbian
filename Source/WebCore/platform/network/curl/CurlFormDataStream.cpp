@@ -32,7 +32,7 @@
 #include "config.h"
 #include "CurlFormDataStream.h"
 
-#if USE(CURL)
+#if USE(CURL) || USE(SYMBIAN_HTTP)
 
 #include "BlobRegistry.h"
 #include "Logging.h"
@@ -61,6 +61,14 @@ void CurlFormDataStream::clean()
         m_postData = nullptr;
 
     m_fileHandle = { };
+}
+
+void CurlFormDataStream::rewind()
+{
+    m_fileHandle = { };
+    m_totalReadSize = 0;
+    m_elementPosition = 0;
+    m_dataOffset = 0;
 }
 
 const Vector<uint8_t>* CurlFormDataStream::getPostData()

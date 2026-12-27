@@ -105,7 +105,7 @@ endif()
 if (BROWSER_STUB_ENGINE)
   symbian_add_executable(browser SOURCES ${shell_sources} StubWebView.cpp)
 else ()
-  symbian_add_executable(browser SOURCES ${shell_sources})
+  symbian_add_executable(browser SOURCES ${shell_sources} SQLiteImports.cpp)
 endif ()
 
 target_include_directories(browser PRIVATE "${WEBKIT_SOURCE_DIR}/Source/WebKitLegacy/symbian")
@@ -131,7 +131,7 @@ target_include_directories(browser SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/i
 # extensions make __wchar_t a keyword, which Open C's sys/_types.h declares.
 target_compile_options(browser PRIVATE -fms-extensions -Wno-microsoft-extra-qualification)
 target_compile_definitions(browser PRIVATE __wchar_t=__symbian_wchar_t)
-foreach (dll avkon cone eikcore eikcoctl eikctl eikdlg apparc apgrfx bafl efsrv fbscli bitgdi gdi ws32 etext form esock insock commondialogs connmon estor hal imageconversion)
+foreach (dll avkon cone eikcore eikcoctl eikctl eikdlg apparc apgrfx bafl efsrv fbscli bitgdi gdi ws32 etext form esock insock http inetprotutil featdiscovery commondialogs connmon estor hal imageconversion)
   target_link_libraries(browser PRIVATE "${SYMBIAN_SDK_PREFIX}/proxies/${dll}/${dll}.dso")
 endforeach ()
 if(browser_screenplay)
@@ -187,8 +187,8 @@ if (NOT BROWSER_STUB_ENGINE)
     ${font_decoder_libraries}
     "${L}/libSkia.a" "${D}/libharfbuzz-icu.a" "${D}/libharfbuzz.a"
     "${D}/libfontconfig.a" "${D}/libxslt.a" "${D}/libxml2.a" "${D}/libsqlite3.a" "${D}/libpsl.a"
-    "${D}/libwebpdemux.a" "${D}/libwebp.a" "${D}/libcurl.a" "${D}/libnghttp2.a" "${D}/libmbedtls_fs.a"
-    "${M}/libmbedtls.a" "${M}/libmbedx509.a" "${M}/libmbedcrypto.a"
+    "${D}/libwebpdemux.a" "${D}/libwebp.a"
+    "${D}/libbrotlidec.a" "${D}/libbrotlicommon.a" "${M}/libmbedcrypto.a"
     "${ICU_LIBRARY_DIR}/libicui18n.a" "${ICU_LIBRARY_DIR}/libicuuc.a" "${ICU_LIBRARY_DIR}/libicudata.a"
     "${S}/libsymbian_portable_freetype.a" "${S}/libsymbian_portable_png.a"
     "${JPEG_LIBRARY}" "${S}/libsymbian_portable_zlib.a"
@@ -217,7 +217,7 @@ if (NOT BROWSER_STUB_ENGINE)
   cmake_language(DEFER CALL browser_use_image_layout browser)
 endif ()
 
-# NetworkServices (bit 13) for Open C's sockets.
+# NetworkServices (bit 13) for the connection and its sockets.
 symbian_publish_executable(browser UID3 ${BROWSER_UID3} CAPABILITIES 0x2000)
 
 if(BROWSER_ENGINE_PROCESS)

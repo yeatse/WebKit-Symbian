@@ -30,11 +30,10 @@
 #include "config.h"
 #include "ResourceHandle.h"
 
-#if OS(SYMBIAN) && USE(CURL)
+#if USE(SYMBIAN_HTTP)
 #include "CredentialStorage.h"
 #include "CookieJarDB.h"
-#include "CurlContext.h"
-#include "CurlRequest.h"
+#include "SymbianHTTPRequest.h"
 #include "DNS.h"
 #include "DataURLDecoder.h"
 #include "NetworkStorageSession.h"
@@ -42,15 +41,43 @@
 #include "SameSiteInfo.h"
 #include "SecurityOrigin.h"
 #include "SharedBuffer.h"
+#include "SymbianHTTPAuthentication.h"
 #include "SynchronousLoaderClient.h"
+#include <wtf/HashMap.h>
 #include <wtf/MainThread.h>
+#include <wtf/text/MakeString.h>
+#include <wtf/text/StringHash.h>
 
 namespace WebCore {
 
+// The last challenge of each server, to answer it before it asks again.
+struct ServerChallenge {
+    String value;
+    unsigned nonceCount { 0 };
+};
+
+static HashMap<String, ServerChallenge>& serverChallenges()
+{
+    static NeverDestroyed<HashMap<String, ServerChallenge>> challenges;
+    return challenges;
+}
+
+static String serverKey(const URL& url)
+{
+    return SecurityOrigin::create(url)->toString();
+}
+
+static void answerServerChallenge(SymbianHTTPRequest& request)
+{
+    auto iterator = serverChallenges().find(serverKey(request.resourceRequest().url()));
+    if (iterator != serverChallenges().end())
+        request.setAuthenticationChallenge(iterator->value.value, ++iterator->value.nonceCount);
+}
+
 ResourceHandleInternal::~ResourceHandleInternal()
 {
-    if (m_curlRequest)
-        m_curlRequest->cancel();
+    if (m_httpRequest)
+        m_httpRequest->cancel();
     if (m_messageQueue)
         m_messageQueue->kill();
 }
@@ -71,22 +98,22 @@ bool ResourceHandle::start()
         return true;
     }
     auto request = firstRequest();
-    d->m_curlRequest = createCurlRequest(WTF::move(request));
+    d->m_httpRequest = createHTTPRequest(WTF::move(request));
     if (!d->m_user.isEmpty() || !d->m_password.isEmpty())
-        d->m_curlRequest->setUserPass(d->m_user, d->m_password);
+        d->m_httpRequest->setUserPass(d->m_user, d->m_password);
     else if (shouldUseCredentialStorage() && context() && context()->storageSession()) {
         d->m_initialCredential = context()->storageSession()->credentialStorage().get(d->m_partition, firstRequest().url());
         if (!d->m_initialCredential.isEmpty()) {
-            d->m_curlRequest->setUserPass(d->m_initialCredential.user(), d->m_initialCredential.password());
-            d->m_curlRequest->setAuthenticationScheme(ProtectionSpace::AuthenticationScheme::HTTPBasic);
+            d->m_httpRequest->setUserPass(d->m_initialCredential.user(), d->m_initialCredential.password());
         }
     }
+    answerServerChallenge(*d->m_httpRequest);
     if (!d->m_defersLoading)
-        d->m_curlRequest->resume();
+        d->m_httpRequest->resume();
     return true;
 }
 
-Ref<CurlRequest> ResourceHandle::createCurlRequest(ResourceRequest&& request)
+Ref<SymbianHTTPRequest> ResourceHandle::createHTTPRequest(ResourceRequest&& request)
 {
     // A redirected request must get cookies for its new path, even on the same origin.
     request.removeHTTPHeaderField(HTTPHeaderName::Cookie);
@@ -96,7 +123,7 @@ Ref<CurlRequest> ResourceHandle::createCurlRequest(ResourceRequest&& request)
         if (!cookies.isEmpty())
             request.setHTTPHeaderField(HTTPHeaderName::Cookie, cookies);
     }
-    auto result = CurlRequest::create(request, *this);
+    auto result = SymbianHTTPRequest::create(request, *this);
     result->setMessageQueue(RefPtr { d->m_messageQueue });
     result->setDefersLoading(d->m_defersLoading);
     result->setDownloadBufferLimit(d->m_downloadBufferLimit);
@@ -118,8 +145,8 @@ void ResourceHandle::setDownloadBufferLimit(size_t limit)
 {
     ASSERT(isMainThread());
     d->m_downloadBufferLimit = limit;
-    if (d->m_curlRequest)
-        d->m_curlRequest->setDownloadBufferLimit(limit);
+    if (d->m_httpRequest)
+        d->m_httpRequest->setDownloadBufferLimit(limit);
 }
 
 void ResourceHandle::cancel()
@@ -128,27 +155,27 @@ void ResourceHandle::cancel()
     d->m_failureTimer.stop();
     d->m_scheduledFailureType = NoFailure;
     clearAuthentication();
-    if (d->m_curlRequest)
-        d->m_curlRequest->cancel();
+    if (d->m_httpRequest)
+        d->m_httpRequest->cancel();
     d->m_deferredCallbacks.clear();
     if (d->m_messageQueue)
         d->m_messageQueue->kill();
 }
 
-bool ResourceHandle::acceptsCurlCallback(const CurlRequest& request) const
+bool ResourceHandle::acceptsHTTPCallback(const SymbianHTTPRequest& request) const
 {
-    return !d->m_cancelled && client() && d->m_curlRequest.get() == &request;
+    return !d->m_cancelled && client() && d->m_httpRequest.get() == &request;
 }
 
-void ResourceHandle::dispatchCurlCallback(Function<void(ResourceHandle&)>&& callback)
+void ResourceHandle::dispatchHTTPCallback(Function<void(ResourceHandle&)>&& callback)
 {
     if (d->m_cancelled || !client())
         return;
     d->m_deferredCallbacks.append(WTF::move(callback));
-    drainCurlCallbacks();
+    drainHTTPCallbacks();
 }
 
-void ResourceHandle::drainCurlCallbacks()
+void ResourceHandle::drainHTTPCallbacks()
 {
     if (d->m_drainingCallbacks)
         return;
@@ -165,27 +192,27 @@ void ResourceHandle::platformSetDefersLoading(bool defers)
 {
     if (d->m_cancelled)
         return;
-    if (d->m_curlRequest) {
-        d->m_curlRequest->setDefersLoading(defers);
+    if (d->m_httpRequest) {
+        d->m_httpRequest->setDefersLoading(defers);
         if (!defers)
-            d->m_curlRequest->resume();
+            d->m_httpRequest->resume();
     }
     if (!defers)
-        drainCurlCallbacks();
+        drainHTTPCallbacks();
 }
 
-void ResourceHandle::curlDidSendData(CurlRequest& request, unsigned long long sent, unsigned long long total)
+void ResourceHandle::httpDidSendData(SymbianHTTPRequest& request, unsigned long long sent, unsigned long long total)
 {
-    dispatchCurlCallback([request = Ref { request }, sent, total](ResourceHandle& handle) {
-        if (handle.acceptsCurlCallback(request))
+    dispatchHTTPCallback([request = Ref { request }, sent, total](ResourceHandle& handle) {
+        if (handle.acceptsHTTPCallback(request))
             handle.client()->didSendData(&handle, sent, total);
     });
 }
 
-void ResourceHandle::curlDidReceiveResponse(CurlRequest& request, CurlResponse&& response)
+void ResourceHandle::httpDidReceiveResponse(SymbianHTTPRequest& request, CurlResponse&& response)
 {
-    dispatchCurlCallback([request = Ref { request }, response = WTF::move(response)](ResourceHandle& handle) mutable {
-        if (!handle.acceptsCurlCallback(request))
+    dispatchHTTPCallback([request = Ref { request }, response = WTF::move(response)](ResourceHandle& handle) mutable {
+        if (!handle.acceptsHTTPCallback(request))
             return;
         auto& state = *handle.d;
         state.m_response = ResourceResponse(response);
@@ -203,7 +230,7 @@ void ResourceHandle::curlDidReceiveResponse(CurlRequest& request, CurlResponse&&
         if ((status == 301 || status == 302 || status == 303 || status == 307 || status == 308) && !location.isEmpty()) {
             if (++state.m_redirectCount > 20) {
                 handle.cancel();
-                handle.client()->didFail(&handle, ResourceError(CURLE_TOO_MANY_REDIRECTS, response.url));
+                handle.client()->didFail(&handle, ResourceError(SymbianNetwork::ErrorTooManyRedirects, response.url));
                 return;
             }
             auto redirected = request->resourceRequest();
@@ -226,10 +253,20 @@ void ResourceHandle::curlDidReceiveResponse(CurlRequest& request, CurlResponse&&
                 redirected.clearHTTPReferrer();
             redirected.removeCredentials();
             handle.client()->willSendRequestAsync(&handle, WTF::move(redirected), ResourceResponse(state.m_response), [protectedHandle = Ref { handle }, request, previousURL = response.url](ResourceRequest&& next) mutable {
-                if (protectedHandle->acceptsCurlCallback(request))
-                    protectedHandle->continueCurlRedirect(WTF::move(next), previousURL);
+                if (protectedHandle->acceptsHTTPCallback(request))
+                    protectedHandle->continueHTTPRedirect(WTF::move(next), previousURL);
             });
             return;
+        }
+        if (state.m_response.isUnauthorized() && response.availableHttpAuth) {
+            auto value = state.m_response.httpHeaderField("www-authenticate"_s);
+            // Credentials that did not answer this challenge yet get one try.
+            bool canAnswer = (!request->user().isEmpty() || !request->password().isEmpty()) && request->authenticationChallenge() != value && !std::exchange(state.m_didAnswerChallenge, true);
+            serverChallenges().set(serverKey(response.url), ServerChallenge { value, 0 });
+            if (canAnswer) {
+                handle.restartWithCredential(request->user(), request->password());
+                return;
+            }
         }
         if (state.m_response.isUnauthorized() && response.availableHttpAuth && state.m_authFailureCount < 3) {
             AuthenticationChallenge challenge(response, state.m_authFailureCount++, state.m_response);
@@ -237,11 +274,11 @@ void ResourceHandle::curlDidReceiveResponse(CurlRequest& request, CurlResponse&&
             handle.didReceiveAuthenticationChallenge(challenge);
             return;
         }
-        handle.deliverCurlResponse();
+        handle.deliverHTTPResponse();
     });
 }
 
-void ResourceHandle::continueCurlRedirect(ResourceRequest&& request, const URL& previousURL)
+void ResourceHandle::continueHTTPRedirect(ResourceRequest&& request, const URL& previousURL)
 {
     if (request.isNull()) {
         cancel();
@@ -249,7 +286,7 @@ void ResourceHandle::continueCurlRedirect(ResourceRequest&& request, const URL& 
     }
     if (!request.url().isValid() || !portAllowed(request.url()) || isIPAddressDisallowed(request.url()) || (previousURL.protocolIsInHTTPFamily() && !request.url().protocolIsInHTTPFamily())) {
         cancel();
-        client()->didFail(this, ResourceError(CURLE_UNSUPPORTED_PROTOCOL, request.url()));
+        client()->didFail(this, ResourceError(SymbianNetwork::ErrorNotSupported, request.url()));
         return;
     }
     bool sameOrigin = protocolHostAndPortAreEqual(previousURL, request.url());
@@ -257,8 +294,8 @@ void ResourceHandle::continueCurlRedirect(ResourceRequest&& request, const URL& 
     // conservative for every Legacy client: A -> B -> A must not regain Strict.
     if (request.isSameSite() && !SecurityOrigin::create(previousURL)->isSameSiteAs(SecurityOrigin::create(request.url())))
         request.setIsSameSite(false);
-    String user = sameOrigin ? d->m_curlRequest->user() : String();
-    String password = sameOrigin ? d->m_curlRequest->password() : String();
+    String user = sameOrigin ? d->m_httpRequest->user() : String();
+    String password = sameOrigin ? d->m_httpRequest->password() : String();
     if (!sameOrigin) {
         request.clearHTTPAuthorization();
         request.removeHTTPHeaderField(HTTPHeaderName::Cookie);
@@ -271,34 +308,35 @@ void ResourceHandle::continueCurlRedirect(ResourceRequest&& request, const URL& 
     }
     request.removeCredentials();
     d->m_lastHTTPMethod = request.httpMethod();
-    d->m_curlRequest->cancel();
-    d->m_curlRequest = createCurlRequest(WTF::move(request));
+    d->m_httpRequest->cancel();
+    d->m_httpRequest = createHTTPRequest(WTF::move(request));
     if (!user.isEmpty() || !password.isEmpty())
-        d->m_curlRequest->setUserPass(user, password);
+        d->m_httpRequest->setUserPass(user, password);
+    answerServerChallenge(*d->m_httpRequest);
     if (!d->m_defersLoading)
-        d->m_curlRequest->resume();
+        d->m_httpRequest->resume();
 }
 
-void ResourceHandle::deliverCurlResponse()
+void ResourceHandle::deliverHTTPResponse()
 {
-    RefPtr request = d->m_curlRequest;
-    if (!request || !acceptsCurlCallback(*request))
+    RefPtr request = d->m_httpRequest;
+    if (!request || !acceptsHTTPCallback(*request))
         return;
     didReceiveResponse(ResourceResponse(d->m_response), [protectedThis = Ref { *this }, request] {
-        if (protectedThis->acceptsCurlCallback(*request))
+        if (protectedThis->acceptsHTTPCallback(*request))
             request->completeDidReceiveResponse();
     });
 }
 
-void ResourceHandle::curlDidReceiveData(CurlRequest& request, Ref<SharedBuffer>&& buffer)
+void ResourceHandle::httpDidReceiveData(SymbianHTTPRequest& request, Ref<SharedBuffer>&& buffer)
 {
-    dispatchCurlCallback([request = Ref { request }, buffer = WTF::move(buffer)](ResourceHandle& handle) {
-        if (handle.acceptsCurlCallback(request))
+    dispatchHTTPCallback([request = Ref { request }, buffer = WTF::move(buffer)](ResourceHandle& handle) {
+        if (handle.acceptsHTTPCallback(request))
             handle.client()->didReceiveBuffer(&handle, buffer, buffer->size());
     });
 }
 
-void ResourceHandle::curlDidReceiveDownloadData(CurlRequest& request, Ref<SharedBuffer>&& buffer, CompletionHandler<void()>&& consumed)
+void ResourceHandle::httpDidReceiveDownloadData(SymbianHTTPRequest& request, Ref<SharedBuffer>&& buffer, CompletionHandler<void()>&& consumed)
 {
     struct PendingData {
         // Members are destroyed in reverse order: the buffer is released
@@ -307,26 +345,26 @@ void ResourceHandle::curlDidReceiveDownloadData(CurlRequest& request, Ref<Shared
         CompletionHandlerCallingScope consumed;
         Ref<SharedBuffer> buffer;
     };
-    dispatchCurlCallback([request = Ref { request }, pending = PendingData { CompletionHandlerCallingScope { WTF::move(consumed) }, WTF::move(buffer) }](ResourceHandle& handle) {
-        if (handle.acceptsCurlCallback(request))
+    dispatchHTTPCallback([request = Ref { request }, pending = PendingData { CompletionHandlerCallingScope { WTF::move(consumed) }, WTF::move(buffer) }](ResourceHandle& handle) {
+        if (handle.acceptsHTTPCallback(request))
             handle.client()->didReceiveBuffer(&handle, pending.buffer, pending.buffer->size());
     });
 }
 
-void ResourceHandle::curlDidComplete(CurlRequest& request, NetworkLoadMetrics&& metrics)
+void ResourceHandle::httpDidComplete(SymbianHTTPRequest& request, NetworkLoadMetrics&& metrics)
 {
-    dispatchCurlCallback([request = Ref { request }, metrics = WTF::move(metrics)](ResourceHandle& handle) {
-        if (handle.acceptsCurlCallback(request)) {
+    dispatchHTTPCallback([request = Ref { request }, metrics = WTF::move(metrics)](ResourceHandle& handle) {
+        if (handle.acceptsHTTPCallback(request)) {
             handle.cancel();
             handle.client()->didFinishLoading(&handle, metrics);
         }
     });
 }
 
-void ResourceHandle::curlDidFailWithError(CurlRequest& request, ResourceError&& error, CertificateInfo&&)
+void ResourceHandle::httpDidFailWithError(SymbianHTTPRequest& request, ResourceError&& error)
 {
-    dispatchCurlCallback([request = Ref { request }, error = WTF::move(error)](ResourceHandle& handle) {
-        if (handle.acceptsCurlCallback(request)) {
+    dispatchHTTPCallback([request = Ref { request }, error = WTF::move(error)](ResourceHandle& handle) {
+        if (handle.acceptsHTTPCallback(request)) {
             handle.cancel();
             handle.client()->didFail(&handle, error);
         }
@@ -349,7 +387,7 @@ void ResourceHandle::didReceiveAuthenticationChallenge(const AuthenticationChall
 
 void ResourceHandle::receivedCredential(const AuthenticationChallenge& challenge, const Credential& credential)
 {
-    if (d->m_cancelled || !client() || !AuthenticationChallenge::equalForWebKitLegacyChallengeComparison(challenge, d->m_currentWebChallenge) || !d->m_curlRequest)
+    if (d->m_cancelled || !client() || !AuthenticationChallenge::equalForWebKitLegacyChallengeComparison(challenge, d->m_currentWebChallenge) || !d->m_httpRequest)
         return;
     if (credential.isEmpty()) {
         receivedRequestToContinueWithoutCredential(challenge);
@@ -357,14 +395,22 @@ void ResourceHandle::receivedCredential(const AuthenticationChallenge& challenge
     }
     if (credential.persistence() != CredentialPersistence::None && shouldUseCredentialStorage() && context() && context()->storageSession())
         context()->storageSession()->credentialStorage().set(d->m_partition, credential, challenge.protectionSpace(), challenge.failureResponse().url());
-    auto request = d->m_curlRequest->resourceRequest();
-    d->m_curlRequest->cancel();
-    d->m_curlRequest = createCurlRequest(WTF::move(request));
-    d->m_curlRequest->setUserPass(credential.user(), credential.password());
-    d->m_curlRequest->setAuthenticationScheme(challenge.protectionSpace().authenticationScheme());
+    auto user = credential.user();
+    auto password = credential.password();
     clearAuthentication();
+    d->m_didAnswerChallenge = false;
+    restartWithCredential(user, password);
+}
+
+void ResourceHandle::restartWithCredential(const String& user, const String& password)
+{
+    auto request = d->m_httpRequest->resourceRequest();
+    d->m_httpRequest->cancel();
+    d->m_httpRequest = createHTTPRequest(WTF::move(request));
+    d->m_httpRequest->setUserPass(user, password);
+    answerServerChallenge(*d->m_httpRequest);
     if (!d->m_defersLoading)
-        d->m_curlRequest->resume();
+        d->m_httpRequest->resume();
 }
 
 void ResourceHandle::receivedRequestToContinueWithoutCredential(const AuthenticationChallenge& challenge)
@@ -372,7 +418,7 @@ void ResourceHandle::receivedRequestToContinueWithoutCredential(const Authentica
     if (!AuthenticationChallenge::equalForWebKitLegacyChallengeComparison(challenge, d->m_currentWebChallenge))
         return;
     clearAuthentication();
-    deliverCurlResponse();
+    deliverHTTPResponse();
 }
 
 void ResourceHandle::receivedCancellation(const AuthenticationChallenge& challenge)
@@ -397,18 +443,18 @@ void ResourceHandle::receivedChallengeRejection(const AuthenticationChallenge& c
 void ResourceHandle::handleDataURL()
 {
     auto task = [protectedThis = Ref { *this }] {
-        protectedThis->dispatchCurlCallback([](ResourceHandle& handle) {
+        protectedThis->dispatchHTTPCallback([](ResourceHandle& handle) {
             auto result = DataURLDecoder::decode(handle.firstRequest().url());
             if (!result) {
-                handle.client()->didFail(&handle, ResourceError(CURLE_URL_MALFORMAT, handle.firstRequest().url()));
+                handle.client()->didFail(&handle, ResourceError(SymbianNetwork::ErrorArgument, handle.firstRequest().url()));
                 return;
             }
             auto buffer = SharedBuffer::create(WTF::move(result->data));
             ResourceResponse response(URL(handle.firstRequest().url()), WTF::move(result->mimeType), buffer->size(), WTF::move(result->charset));
             handle.didReceiveResponse(WTF::move(response), [protectedHandle = Ref { handle }, buffer = WTF::move(buffer)]() mutable {
-                protectedHandle->dispatchCurlCallback([buffer = WTF::move(buffer)](ResourceHandle& handle) {
+                protectedHandle->dispatchHTTPCallback([buffer = WTF::move(buffer)](ResourceHandle& handle) {
                     handle.client()->didReceiveBuffer(&handle, buffer, buffer->size());
-                    handle.dispatchCurlCallback([](ResourceHandle& handle) {
+                    handle.dispatchHTTPCallback([](ResourceHandle& handle) {
                         handle.cancel();
                         handle.client()->didFinishLoading(&handle, { });
                     });
@@ -429,7 +475,7 @@ void ResourceHandle::platformLoadResourceSynchronously(NetworkingContext* contex
     Ref handle = adoptRef(*new ResourceHandle(context, request, &client, false, true, ContentEncodingSniffingPolicy::Default, RefPtr { origin }, false));
     handle->d->m_messageQueue = &client.messageQueue();
     if (handle->d->m_scheduledFailureType != NoFailure || (!request.url().protocolIsInHTTPFamily() && !request.url().protocolIsFile() && !request.url().protocolIsData()) || !handle->start()) {
-        error = ResourceError(CURLE_URL_MALFORMAT, request.url());
+        error = ResourceError(SymbianNetwork::ErrorArgument, request.url());
         handle->cancel();
         return;
     }

@@ -32,7 +32,7 @@
 #pragma once
 
 #if OS(SYMBIAN)
-#include "SocketStreamHandleImplCurl.h"
+#include "SocketStreamHandleImplSymbian.h"
 #else
 
 #include "SocketStreamHandle.h"

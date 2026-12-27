@@ -60,7 +60,7 @@ typedef struct _SoupCookieJar SoupCookieJar;
 typedef struct _SoupCookie SoupCookie;
 #endif
 
-#if USE(CURL)
+#if USE(CURL) || USE(SYMBIAN_HTTP)
 #include "CookieJarDB.h"
 #include <wtf/UniqueRef.h>
 #endif
@@ -183,7 +183,7 @@ public:
     void getCredentialFromPersistentStorage(const ProtectionSpace&, GCancellable*, Function<void (Credential&&)>&& completionHandler);
     void saveCredentialToPersistentStorage(const ProtectionSpace&, const Credential&);
     WEBCORE_EXPORT void replaceCookies(const Vector<Cookie>&);
-#elif USE(CURL)
+#elif USE(CURL) || USE(SYMBIAN_HTTP)
     WEBCORE_EXPORT NetworkStorageSession(PAL::SessionID, const String& alternativeServicesDirectory = nullString());
     WEBCORE_EXPORT ~NetworkStorageSession();
 
@@ -191,9 +191,11 @@ public:
     WEBCORE_EXPORT void setCookieDatabase(UniqueRef<CookieJarDB>&&);
     WEBCORE_EXPORT void setCookiesFromHTTPResponse(const URL& firstParty, const URL&, const String&) const;
     WEBCORE_EXPORT void setCookieAcceptPolicy(CookieAcceptPolicy) const;
+#if USE(CURL)
     WEBCORE_EXPORT void setProxySettings(const CurlProxySettings&);
 
     WEBCORE_EXPORT void clearAlternativeServices();
+#endif
 #else
     WEBCORE_EXPORT NetworkStorageSession(PAL::SessionID, NetworkingContext*);
     ~NetworkStorageSession();
@@ -345,7 +347,7 @@ private:
     HTTPCookieAcceptPolicy m_cookieAcceptPolicy;
     GRefPtr<SoupCookieJar> m_cookieStorage;
     Function<void ()> m_cookieObserverHandler;
-#elif USE(CURL)
+#elif USE(CURL) || USE(SYMBIAN_HTTP)
     mutable UniqueRef<CookieJarDB> m_cookieDatabase;
 #else
     RefPtr<NetworkingContext> m_context;

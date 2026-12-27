@@ -28,7 +28,7 @@
 #include <wtf/Platform.h>
 #if PLATFORM(COCOA)
 #include <WebCore/ProtectionSpaceCocoa.h>
-#elif USE(CURL)
+#elif USE(CURL) || USE(SYMBIAN_HTTP)
 #include "ProtectionSpaceCurl.h"
 #else
 

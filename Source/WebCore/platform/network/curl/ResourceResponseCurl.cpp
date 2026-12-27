@@ -25,10 +25,12 @@
 
 #include "config.h"
 
-#if USE(CURL)
+#if USE(CURL) || USE(SYMBIAN_HTTP)
 #include "ResourceResponse.h"
 
+#if USE(CURL)
 #include "CurlContext.h"
+#endif
 #include "CurlResponse.h"
 #include "HTTPParsers.h"
 #include <array>
@@ -89,6 +91,10 @@ ResourceResponse::ResourceResponse(CurlResponse& response)
     for (const auto& header : response.headers)
         appendHTTPHeaderField(header);
 
+#if USE(SYMBIAN_HTTP)
+    if (response.httpVersion)
+        setHTTPVersion(response.httpVersion == 10 ? "HTTP/1.0"_s : "HTTP/1.1"_s);
+#else
     switch (response.httpVersion) {
     case CURL_HTTP_VERSION_1_0:
         setHTTPVersion("HTTP/1.0"_s);
@@ -106,6 +112,7 @@ ResourceResponse::ResourceResponse(CurlResponse& response)
     default:
         break;
     }
+#endif
 
     setMimeType(extractMIMETypeFromMediaType(httpHeaderField(HTTPHeaderName::ContentType)).convertToASCIILowercase());
     setTextEncodingName(extractCharsetFromMediaType(httpHeaderField(HTTPHeaderName::ContentType)).toString());

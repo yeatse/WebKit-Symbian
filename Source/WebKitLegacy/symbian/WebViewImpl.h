@@ -81,7 +81,7 @@ public:
     bool handleEditingKeyboardEvent(WebCore::KeyboardEvent&);
     void titleChanged(const String&);
     void urlChanged();
-    void progressChanged();
+    void progressChanged(bool isLoading);
     void loadErrorPage(const WebCore::ResourceError&);
     void viewportChanged(const WebCore::ViewportArguments&);
     void attachRootGraphicsLayer(WebCore::GraphicsLayer*);

@@ -198,6 +198,9 @@ public:
     // Draw backdrop-filter (off by default: it costs about 10 ms a frame on a
     // Nokia 808; without it the element shows the page under it unfiltered).
     static void setBackdropFiltersEnabled(bool);
+    // The connection every load uses, by the name RConnection::Name() gives.
+    // Without one, the system starts its default connection.
+    static void setNetworkConnection(const unsigned short* name, int length);
     // Hold page timers while the user touches or scrolls (default), so
     // their scripts do not run between the frames of a scroll.
     static void setTimersDeferredDuringInput(bool);

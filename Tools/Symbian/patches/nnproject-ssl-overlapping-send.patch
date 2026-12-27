@@ -1,0 +1,338 @@
+From 77e8b888ed16a4eb759bbc0fb97a8f56e214c826 Mon Sep 17 00:00:00 2001
+From: Yang Chao <iyeatse@gmail.com>
+Date: Sun, 27 Dec 2026 15:14:45 +0800
+Subject: [PATCH] Don't send a record twice when a read flushes it
+
+Reads and writes share the output buffer of mbedtls. While RSocket::Send() was
+pending, a read that processed a TLS 1.3 session ticket flushed the buffer and
+send_callback() reported it as written. When the send completed, the event
+called mbedtls_ssl_write() with an empty buffer and encrypted the same data
+again, which corrupted uploads and duplicated requests.
+
+Report WANT_WRITE until the socket is done, let the other direction wait for
+it, and finish a record before counting it.
+---
+ src/mbedcontext.cpp | 21 ++++++++++++++
+ src/mbedcontext.h   |  2 ++
+ src/tlsevents.cpp   | 67 +++++++++++++++++++++++++++++++++++++++++++--
+ src/tlsevents.h     | 14 +++++++++-
+ 4 files changed, 100 insertions(+), 4 deletions(-)
+
+diff --git a/src/mbedcontext.cpp b/src/mbedcontext.cpp
+index 856a43a..24cc93a 100644
+--- a/src/mbedcontext.cpp
++++ b/src/mbedcontext.cpp
+@@ -107,6 +107,9 @@ static int ssl_time_check_callback(void* ctx,
+ #else
+ #include <mbedtls/debug.h>
+ 
++// exported, but declared only in the private ssl_misc.h
++extern "C" int mbedtls_ssl_flush_output(mbedtls_ssl_context *ssl);
++
+ #ifdef _DEBUG
+ static void my_debug(void *ctx, int level,
+                      const char *file, int line,
+@@ -573,6 +576,24 @@ TInt CMbedContext::Write(const unsigned char* aData, TInt aLen)
+ #endif
+ }
+ 
++TInt CMbedContext::FlushOutput()
++{
++#ifdef BEARSSL
++	return 0;
++#else
++	return mbedtls_ssl_flush_output(&ssl);
++#endif
++}
++
++TInt CMbedContext::MaxRecordLength()
++{
++#ifdef BEARSSL
++	return KMaxTInt;
++#else
++	return mbedtls_ssl_get_max_out_record_payload(&ssl);
++#endif
++}
++
+ TInt CMbedContext::SslCloseNotify()
+ {
+ #ifdef BEARSSL
+diff --git a/src/mbedcontext.h b/src/mbedcontext.h
+index 31b2f1a..dff32e5 100644
+--- a/src/mbedcontext.h
++++ b/src/mbedcontext.h
+@@ -106,6 +106,8 @@ public:
+ 	
+ 	// mbedtls_ssl_write
+ 	TInt Write(const unsigned char* aData, TInt aLen);
++	TInt FlushOutput();
++	TInt MaxRecordLength();
+ 	
+ 	// mbedtls_ssl_close_notify
+ 	TInt SslCloseNotify();
+diff --git a/src/tlsevents.cpp b/src/tlsevents.cpp
+index 1a9077e..5b3aab7 100644
+--- a/src/tlsevents.cpp
++++ b/src/tlsevents.cpp
+@@ -32,6 +32,10 @@ LOCAL_C int send_callback(void *ctx, const unsigned char *buf, size_t len)
+ 		LOG(Log::Printf(_L("-send_callback WANT_WRITE %d"), len));
+ 		return MBEDTLS_ERR_SSL_WANT_WRITE;
+ 	}
++	if (s->iWriteState == 3) {
++		// the socket still reads from this buffer
++		return MBEDTLS_ERR_SSL_WANT_WRITE;
++	}
+ 	// fallback to blocking io, something is wrong if it reaches here
+ 	s->iWriteState = 0;
+ 	
+@@ -182,6 +186,12 @@ void CBio::Recv(TRequestStatus* aStatus)
+ 
+ void CBio::Send(TRequestStatus* aStatus)
+ {
++	if (iWriteState == 3) {
++		// reads and writes share one output buffer, wait until the socket is done with it
++		*aStatus = KRequestPending;
++		iSendWaiter = aStatus;
++		return;
++	}
+ 	if (iWriteState == 1 || !iWritePtr) {
+ 		// should not happen
+ 		User::RequestComplete(aStatus, KErrNone);
+@@ -197,8 +207,31 @@ void CBio::Send(TRequestStatus* aStatus)
+ 	{
+ 		iSocket.Send(iWriteDes, 0, *aStatus);
+ 	}
+-	iWriteState = 1;
++	iWriteState = 3;
+ 	iWritePtr = NULL;
++	iSendStatus = aStatus;
++}
++
++void CBio::SendComplete(TRequestStatus* aStatus)
++{
++	if (iSendStatus != aStatus) return;
++	iSendStatus = NULL;
++	iWriteState = 1;
++	WakeSendWaiter();
++}
++
++void CBio::CancelSendWait(TRequestStatus* aStatus)
++{
++	if (iSendWaiter == aStatus) {
++		iSendWaiter = NULL;
++	}
++}
++
++void CBio::WakeSendWaiter()
++{
++	if (iSendWaiter) {
++		User::RequestComplete(iSendWaiter, KErrNone);
++	}
+ }
+ 
+ void CBio::ClearRecvBuffer()
+@@ -212,6 +245,8 @@ void CBio::ClearSendBuffer()
+ 	LOG(Log::Printf(_L("CRecvEvent::ClearSendBuffer()")));
+ 	iWritePtr = NULL;
+ 	iWriteState = 0;
++	iSendStatus = NULL;
++	WakeSendWaiter();
+ }
+ 
+ // recvdata
+@@ -267,6 +302,7 @@ void CRecvData::Resume()
+ void CRecvData::OnCompletion()
+ {
+ 	LOG(Log::Printf(_L("CRecvData::OnCompletion() %d %d"), iLastError, iStatus.Int()));
++	iRecvEvent.SendComplete(iStatus);
+ 	if (iLastError == KErrNone && iStatus.Int() == KErrNone) {
+ 		TDes8* pData = iRecvEvent.UserData();
+ 		if (pData) {
+@@ -299,6 +335,7 @@ void CRecvData::DoCancel()
+ {
+ 	LOG(Log::Printf(_L("CRecvData::DoCancel()")));
+ 	iLastError = KErrCancel;
++	iRecvEvent.CancelSendWait(iStatus);
+ 	iRecvEvent.CancelAll();
+ 	CStateMachine::DoCancel();
+ }
+@@ -376,6 +413,7 @@ CAsynchEvent* CRecvEvent::ProcessL(TRequestStatus& aStatus)
+ {
+ 	LOG(Log::Printf(_L("+CRecvEvent::ProcessL()")));
+ 	TRequestStatus* pStatus = &aStatus;
++	iBio.SendComplete(&aStatus);
+ 	
+ 	TInt ret = iStateMachine->LastError();
+ 	if (ret != KErrNone) {
+@@ -402,7 +440,11 @@ CAsynchEvent* CRecvEvent::ProcessL(TRequestStatus& aStatus)
+ //		iBio.Send(&aStatus);
+ //		return this;
+ //	}
+-	if (res == MBEDTLS_ERR_SSL_WANT_READ || res == MBEDTLS_ERR_SSL_WANT_WRITE) {
++	if (res == MBEDTLS_ERR_SSL_WANT_WRITE) {
++		iBio.Send(&aStatus);
++		return this;
++	}
++	if (res == MBEDTLS_ERR_SSL_WANT_READ) {
+ 		User::RequestComplete(pStatus, KErrNone);
+ 		return this;
+ 	}
+@@ -498,6 +540,7 @@ void CSendData::SetSockXfrLength(TInt* aLen)
+ void CSendData::OnCompletion()
+ {
+ 	LOG(Log::Printf(_L("CSendData::OnCompletion()")));
++	iSendEvent.SendComplete(iStatus);
+ 	
+ 	TDesC8* pAppData = iSendEvent.UserData();
+ 	if (pAppData) {
+@@ -530,6 +573,7 @@ void CSendData::DoCancel()
+ {
+ 	LOG(Log::Printf(_L("CSendData::DoCancel()")));
+ 	iLastError = KErrCancel;
++	iSendEvent.CancelSendWait(iStatus);
+ 	iSendEvent.CancelAll();
+ 	CStateMachine::DoCancel();
+ }
+@@ -552,10 +596,12 @@ void CSendEvent::ReConstruct(CStateMachine* aStateMachine, TInt aCurrentPos)
+ {
+ 	iStateMachine = aStateMachine;
+ 	iCurrentPos = aCurrentPos;
++	iPendingLength = 0;
+ }
+ 
+ void CSendEvent::CancelAll()
+ {
++	iPendingLength = 0;
+ 	iBio.ClearSendBuffer();
+ }
+ 
+@@ -564,6 +610,7 @@ CAsynchEvent* CSendEvent::ProcessL(TRequestStatus& aStatus)
+ 	LOG(Log::Printf(_L("+CSendEvent::ProcessL()")));
+ 	TRequestStatus* pStatus = &aStatus;
+ 	TInt ret = KErrNone;
++	iBio.SendComplete(&aStatus);
+ 	if (iStateMachine->LastError() != KErrNone) {
+ 		User::RequestComplete(pStatus, iStateMachine->LastError());
+ 		return NULL;
+@@ -572,7 +619,16 @@ CAsynchEvent* CSendEvent::ProcessL(TRequestStatus& aStatus)
+ 		iBio.Send(&aStatus);
+ 		return this;
+ 	}
+-	if (iData && iCurrentPos != iData->Length()) {
++	// mbedtls_ssl_write() can't tell a finished record from one it hasn't seen,
++	// so finish the last record here and count it only once
++	TInt flushed = iMbedContext.FlushOutput();
++	if (flushed == MBEDTLS_ERR_SSL_WANT_WRITE) {
++		iBio.Send(&aStatus);
++		return this;
++	}
++	iCurrentPos += iPendingLength;
++	iPendingLength = 0;
++	if (iData && iCurrentPos < iData->Length()) {
+ 		TInt res = iMbedContext.Write(iData->Ptr() + iCurrentPos, iData->Length() - iCurrentPos);
+ 
+ 		LOG(Log::Printf(_L("Write res %d"), res));
+@@ -581,6 +637,9 @@ CAsynchEvent* CSendEvent::ProcessL(TRequestStatus& aStatus)
+ 			return this;
+ 		}
+ 		if (res == MBEDTLS_ERR_SSL_WANT_WRITE) {
++#ifndef BEARSSL
++			iPendingLength = Min(iData->Length() - iCurrentPos, iMbedContext.MaxRecordLength());
++#endif
+ 			iBio.Send(&aStatus);
+ 			return this;
+ 		}
+@@ -651,6 +710,7 @@ void CHandshake::Resume()
+ void CHandshake::OnCompletion()
+ {
+ 	LOG(Log::Printf(_L("CHandshake::OnCompletion(): %d"), iLastError));
++	iHandshakeEvent.SendComplete(iStatus);
+ 	
+ 	if (iStatus.Int() == KRequestPending) {
+ 		TRequestStatus* p = &iStatus;
+@@ -703,6 +763,7 @@ CAsynchEvent* CHandshakeEvent::ProcessL(TRequestStatus& aStatus)
+ {
+ 	LOG(Log::Printf(_L("+CHandshakeEvent::ProcessL()")));
+ 	TRequestStatus* pStatus = &aStatus;
++	iBio.SendComplete(&aStatus);
+ 	if (iStateMachine->LastError() != KErrNone) {
+ 		User::RequestComplete(pStatus, iStateMachine->LastError());
+ 		return NULL;
+diff --git a/src/tlsevents.h b/src/tlsevents.h
+index aa7505c..80133d9 100644
+--- a/src/tlsevents.h
++++ b/src/tlsevents.h
+@@ -31,14 +31,19 @@ public:
+ 	
+ 	void Recv(TRequestStatus* aStatus);
+ 	void Send(TRequestStatus* aStatus);
++	void SendComplete(TRequestStatus* aStatus);
++	void CancelSendWait(TRequestStatus* aStatus);
+ 	
+ 	void ClearRecvBuffer();
+ 	void ClearSendBuffer();
+ protected:
+ 	CBio(CTlsConnection& aTlsConnection);
+ 	void ConstructL(CTlsConnection& aTlsConnection);
++	void WakeSendWaiter();
+ 	
+ 	HBufC8* iDataIn;
++	TRequestStatus* iSendStatus;
++	TRequestStatus* iSendWaiter;
+ public:
+ 	CTlsConnection& iTlsConnection;
+ #ifdef USE_GENERIC_SOCKET
+@@ -53,7 +58,7 @@ public:
+ 	
+ 	const TUint8* iWritePtr;
+ 	TPtrC8 iWriteDes;
+-	TInt iWriteState;
++	TInt iWriteState; // 0: idle, 1: sent, 2: wants to send, 3: being sent
+ 	TInt iWriteLength;
+ 	TSockXfrLength iRecvLen;
+ 	
+@@ -112,6 +117,8 @@ public:
+ 	
+ 	void SetUserData(TDes8* aData);
+ 	void SetUserMaxLength(TInt aMaxLength);
++	void CancelSendWait(TRequestStatus& aStatus) { iBio.CancelSendWait(&aStatus); }
++	void SendComplete(TRequestStatus& aStatus) { iBio.SendComplete(&aStatus); }
+ 	
+ 	void CancelAll();
+ 	void ReConstruct(CStateMachine* aStateMachine);
+@@ -204,6 +211,8 @@ public:
+ 	TDesC8* UserData() const;
+ 	TInt CurrentPos() const;
+ 	void ResetCurrentPos();
++	void CancelSendWait(TRequestStatus& aStatus) { iBio.CancelSendWait(&aStatus); }
++	void SendComplete(TRequestStatus& aStatus) { iBio.SendComplete(&aStatus); }
+ 	
+ 	void CancelAll();
+ 	void ReConstruct(CStateMachine* aStateMachine, TInt aCurrentPos);
+@@ -215,6 +224,7 @@ protected:
+ 	TDesC8* iData;
+ 	TInt* iSockXfrLength;
+ 	TInt iCurrentPos;
++	TInt iPendingLength; // user data in the record that is being sent
+ 
+ };
+ 
+@@ -236,6 +246,7 @@ inline TInt CSendEvent::CurrentPos() const
+ inline void CSendEvent::ResetCurrentPos()
+ {
+ 	iCurrentPos = 0;
++	iPendingLength = 0;
+ }
+ 
+ // handshake
+@@ -279,6 +290,7 @@ public:
+ 	
+ 	void CancelAll();
+ 	void Set(CStateMachine* aStateMachine);
++	void SendComplete(TRequestStatus& aStatus) { iBio.SendComplete(&aStatus); }
+ 
+ protected:
+ 	CMbedContext& iMbedContext;
+-- 
+2.54.0 (Apple Git-157)
+

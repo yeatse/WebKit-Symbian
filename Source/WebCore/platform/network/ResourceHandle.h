@@ -29,7 +29,7 @@
 #include <WebCore/ResourceLoaderOptions.h>
 #include <WebCore/StoredCredentialsPolicy.h>
 #if OS(SYMBIAN)
-#include <WebCore/CurlRequestClient.h>
+#include <WebCore/SymbianHTTPRequestClient.h>
 #endif
 #include <wtf/Box.h>
 #include <wtf/MonotonicTime.h>
@@ -85,7 +85,7 @@ class Timer;
 
 class ResourceHandle : public RefCounted<ResourceHandle>, public AuthenticationClient
 #if OS(SYMBIAN)
-    , public CurlRequestClient
+    , public SymbianHTTPRequestClient
 #endif
 {
 public:
@@ -217,19 +217,20 @@ private:
 #endif
 
 #if OS(SYMBIAN)
-    Ref<CurlRequest> createCurlRequest(ResourceRequest&&);
-    void dispatchCurlCallback(Function<void(ResourceHandle&)>&&);
-    void drainCurlCallbacks();
-    bool acceptsCurlCallback(const CurlRequest&) const;
-    void deliverCurlResponse();
-    void continueCurlRedirect(ResourceRequest&&, const URL&);
+    Ref<SymbianHTTPRequest> createHTTPRequest(ResourceRequest&&);
+    void dispatchHTTPCallback(Function<void(ResourceHandle&)>&&);
+    void drainHTTPCallbacks();
+    bool acceptsHTTPCallback(const SymbianHTTPRequest&) const;
+    void deliverHTTPResponse();
+    void continueHTTPRedirect(ResourceRequest&&, const URL&);
+    void restartWithCredential(const String& user, const String& password);
     void handleDataURL();
-    void curlDidSendData(CurlRequest&, unsigned long long, unsigned long long) final;
-    void curlDidReceiveResponse(CurlRequest&, CurlResponse&&) final;
-    void curlDidReceiveData(CurlRequest&, Ref<SharedBuffer>&&) final;
-    void curlDidReceiveDownloadData(CurlRequest&, Ref<SharedBuffer>&&, CompletionHandler<void()>&&) final;
-    void curlDidComplete(CurlRequest&, NetworkLoadMetrics&&) final;
-    void curlDidFailWithError(CurlRequest&, ResourceError&&, CertificateInfo&&) final;
+    void httpDidSendData(SymbianHTTPRequest&, unsigned long long, unsigned long long) final;
+    void httpDidReceiveResponse(SymbianHTTPRequest&, CurlResponse&&) final;
+    void httpDidReceiveData(SymbianHTTPRequest&, Ref<SharedBuffer>&&) final;
+    void httpDidReceiveDownloadData(SymbianHTTPRequest&, Ref<SharedBuffer>&&, CompletionHandler<void()>&&) final;
+    void httpDidComplete(SymbianHTTPRequest&, NetworkLoadMetrics&&) final;
+    void httpDidFailWithError(SymbianHTTPRequest&, ResourceError&&) final;
 #endif
     friend class ResourceHandleInternal;
     std::unique_ptr<ResourceHandleInternal> d;

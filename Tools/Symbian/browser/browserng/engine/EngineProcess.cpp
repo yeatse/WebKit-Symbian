@@ -41,11 +41,6 @@ TInt TouchPoints()
 void ApplySettings()
 {
     BrowserSettingsLoad(KDataDirectory);
-    if (BrowserSetting("curl-verbose")) {
-        remove("C:/Data/WebKit/curl.txt");
-        setenv("DEBUG_CURL", "1", 1);
-        setenv("CURL_LOG_FILE", "C:/Data/WebKit/curl.txt", 1);
-    }
     const char* tier = BrowserSettingText("js-tier");
     if (!strcmp(tier, "llint"))
         setenv("JSC_useJIT", "false", 1);

@@ -1,0 +1,83 @@
+<!doctype html><meta charset="utf-8"><title>HTTP transport</title>
+<style>body{font:16px sans-serif;margin:1em}pre{white-space:pre-wrap}</style>
+<pre id="output"></pre>
+<script>
+'use strict';
+const out = document.getElementById('output');
+const assert = (value, detail) => { if (!value) throw new Error(detail || 'assertion failed'); };
+const text = async (url, options) => (await fetch(url, options)).text();
+const json = async (url, options) => (await fetch(url, options)).json();
+let plain = '';
+for (let i = 0; i < 20000; ++i) plain += String(i).padStart(6, '0') + ' symbian\n';
+const same = value => assert(value === plain, 'got ' + value.length + ' characters');
+const rejects = async task => { try { await task(); } catch (error) { return; } throw new Error('did not fail'); };
+const xhr = (url, user, password) => new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('GET', url, true, user, password);
+    request.onload = () => resolve(request);
+    request.onerror = () => reject(new Error('network error'));
+    request.send();
+});
+const tests = [
+    ['plain body', async () => same(await text('/coded?as=none'))],
+    ['gzip', async () => same(await text('/coded?as=gzip'))],
+    ['deflate with zlib header', async () => same(await text('/coded?as=deflate'))],
+    ['deflate without header', async () => same(await text('/coded?as=raw'))],
+    ['gzip of two members', async () => same(await text('/coded?as=members'))],
+    ['brotli', async () => assert(await text('/coded?as=br') === 'hello brotli\n')],
+    ['broken gzip fails', () => rejects(() => text('/coded?as=broken'))],
+    ['repeated fields', async () => {
+        const headers = (await fetch('/fields')).headers;
+        assert(headers.get('x-twice') === 'one, two', 'x-twice: ' + headers.get('x-twice'));
+        assert(headers.get('vary') === 'Accept, Origin', 'vary: ' + headers.get('vary'));
+        assert(headers.get('cache-control') === 'no-store, private', 'cache-control: ' + headers.get('cache-control'));
+    }],
+    ['every Set-Cookie', async () => {
+        const sent = (await json('/echo')).headers.cookie || '';
+        for (const cookie of ['a=1', 'b=2', 'c=3']) assert(sent.includes(cookie), 'sent ' + sent);
+        assert(!document.cookie.includes('c=3') && document.cookie.includes('a=1'), 'visible ' + document.cookie);
+    }],
+    ['no invented Content-Type', async () => assert((await fetch('/untyped')).headers.get('content-type') === null)],
+    ['request fields', async () => {
+        const v = (await json('/echo', { headers: { 'X-Custom': 'value', Accept: 'text/x' } })).headers;
+        assert(v['x-custom'] === 'value' && v.accept === 'text/x' && v['accept-encoding'] === 'gzip, deflate, br', JSON.stringify(v));
+    }],
+    ['Basic', async () => assert((await xhr('/basic', 'user', 'pass')).responseText === 'basic ok')],
+    ['Digest', async () => assert((await xhr('/digest', 'user', 'pass')).responseText === 'digest ok')],
+    ['Digest again', async () => assert((await xhr('/digest', 'user', 'pass')).responseText === 'digest ok')],
+    ['wrong password asks, abort dismisses', () => new Promise((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        request.open('GET', '/digest', true, 'user', 'no');
+        request.onloadend = () => reject(new Error('ended with ' + request.status));
+        request.send();
+        setTimeout(() => { request.onloadend = null; request.abort(); resolve(); }, 1500);
+    })],
+    ['POST 300 KB', async () => { const v = await json('/echo', { method: 'POST', body: plain }); assert(v.method === 'POST' && v.size === plain.length, JSON.stringify(v)); }],
+    ['empty POST', async () => { const v = await json('/echo', { method: 'POST' }); assert(v.size === 0 && v.headers['content-length'] === '0', JSON.stringify(v)); }],
+    ['PUT, PATCH, DELETE', async () => { for (const method of ['PUT', 'PATCH', 'DELETE']) { const v = await json('/echo', { method, body: 'x' }); assert(v.method === method && v.size === 1, JSON.stringify(v)); } }],
+    ['HEAD', async () => assert((await fetch('/untyped', { method: 'HEAD' })).status === 200)],
+    ['204', async () => assert((await fetch('/empty')).status === 204)],
+    ['500 with body', async () => { const r = await fetch('/failure'); assert(r.status === 500 && await r.text() === 'the body of a failure'); }],
+    ['body until close', async () => same(await text('/until-close'))],
+    ['cut body fails', () => rejects(() => text('/cut'))],
+    ['refused connection fails', () => rejects(() => text('http://127.0.0.1:9/', { mode: 'no-cors' }))],
+    ['XHR timeout', () => new Promise((resolve, reject) => { const x = new XMLHttpRequest(); x.open('GET', '/pause?seconds=4'); x.timeout = 1000; x.ontimeout = resolve; x.onload = () => reject(new Error('loaded')); x.send(); })],
+    ['12 loads at once', async () => { const all = await Promise.all(Array.from({ length: 12 }, () => text('/coded?as=gzip'))); all.forEach(same); }],
+    ['stream reader', async () => { const reader = (await fetch('/coded?as=gzip')).body.getReader(); let size = 0; for (;;) { const { done, value } = await reader.read(); if (done) break; size += value.length; } assert(size === plain.length, 'read ' + size); }],
+];
+(async () => {
+    const results = [];
+    for (const [name, test] of tests) {
+        const start = performance.now();
+        let status = 'PASS', detail = '';
+        try {
+            await Promise.race([test(), new Promise((_, reject) => setTimeout(() => reject(new Error('timed out')), 15000))]);
+        } catch (error) { status = 'FAIL'; detail = String(error); }
+        results.push({ name, status, detail, ms: Math.round(performance.now() - start) });
+        out.textContent += status + ': ' + name + ' ' + detail + '\n';
+    }
+    const passed = results.filter(result => result.status === 'PASS').length;
+    document.title = 'http ' + passed + '/' + tests.length;
+    await fetch('/report', { method: 'POST', body: JSON.stringify({ suite: 'http', results }) });
+})();
+</script>

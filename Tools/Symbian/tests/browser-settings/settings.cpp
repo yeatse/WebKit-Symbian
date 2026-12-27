@@ -43,7 +43,7 @@ int main(int argc, char** argv)
     BrowserSettingsLoad(directory.c_str());
     assert(BrowserSetting("frame-stats") && !BrowserSetting("gpu-tiles"));
     assert(BrowserSetting("composited-video") && BrowserSetting("timer-deferral"));
-    assert(!BrowserSetting("backdrop-filters") && BrowserSetting("jit-priority") && !BrowserSetting("curl-verbose"));
+    assert(!BrowserSetting("backdrop-filters") && BrowserSetting("jit-priority") && !BrowserSetting("heartbeat"));
     assert(std::string(BrowserSettingText("js-tier")) == "dfg");
     std::string written = read(ini);
     assert(written.find("frame-stats = on\r\n") != std::string::npos);

@@ -26,11 +26,16 @@
 #include "config.h"
 #include "AuthenticationChallenge.h"
 
-#if USE(CURL)
+#if USE(CURL) || USE(SYMBIAN_HTTP)
 
+#if USE(CURL)
 #include "CurlContext.h"
+#endif
 #include "CurlResponse.h"
 #include "ResourceError.h"
+#if USE(SYMBIAN_HTTP)
+#include "SymbianHTTPAuthentication.h"
+#endif
 
 namespace WebCore {
 
@@ -80,7 +85,9 @@ ProtectionSpace AuthenticationChallenge::protectionSpaceForServerTrust(const URL
 
 std::optional<uint16_t> AuthenticationChallenge::determineProxyPort(const URL& url)
 {
+#if USE(CURL)
     static const uint16_t socksPort = 1080;
+#endif
 
     if (auto port = url.port())
         return *port;
@@ -88,14 +95,22 @@ std::optional<uint16_t> AuthenticationChallenge::determineProxyPort(const URL& u
     if (auto port = defaultPortForProtocol(url.protocol()))
         return *port;
 
+#if USE(CURL)
     if (protocolIsInSocksFamily(url))
         return socksPort;
+#endif
 
     return std::nullopt;
 }
 
 ProtectionSpace::AuthenticationScheme AuthenticationChallenge::authenticationSchemeFromCurlAuth(long curlAuth)
 {
+#if USE(SYMBIAN_HTTP)
+    if (curlAuth & SymbianHTTPAuthentication::Digest)
+        return ProtectionSpace::AuthenticationScheme::HTTPDigest;
+    if (curlAuth & SymbianHTTPAuthentication::Basic)
+        return ProtectionSpace::AuthenticationScheme::HTTPBasic;
+#else
     if (curlAuth & CURLAUTH_NTLM)
         return ProtectionSpace::AuthenticationScheme::NTLM;
     if (curlAuth & CURLAUTH_NEGOTIATE)
@@ -104,6 +119,7 @@ ProtectionSpace::AuthenticationScheme AuthenticationChallenge::authenticationSch
         return ProtectionSpace::AuthenticationScheme::HTTPDigest;
     if (curlAuth & CURLAUTH_BASIC)
         return ProtectionSpace::AuthenticationScheme::HTTPBasic;
+#endif
     return ProtectionSpace::AuthenticationScheme::Unknown;
 }
 

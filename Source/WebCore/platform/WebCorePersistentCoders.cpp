@@ -398,7 +398,7 @@ std::optional<WebCore::CertificateInfo> Coder<WebCore::CertificateInfo>::decodeF
     return WebCore::CertificateInfo(WTF::move(*trust));
 }
 
-#elif USE(CURL)
+#elif USE(CURL) || USE(SYMBIAN_HTTP)
 
 void Coder<WebCore::CertificateInfo>::encodeForPersistence(Encoder& encoder, const WebCore::CertificateInfo& certificateInfo)
 {

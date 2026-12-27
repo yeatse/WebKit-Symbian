@@ -1,8 +1,10 @@
 <!doctype html><meta charset="utf-8"><title>Symbian TLS regressions</title>
-<h1>TLS verification</h1><p>Use the trusted test certificate on https://localhost:8767. Test roots belong only in the emulator.</p>
+<h1>TLS verification</h1><p>Use the trusted test certificate on the HTTPS ports. Test roots belong only in the emulator.</p>
 <button id="run">Run TLS checks</button><pre id="output"></pre>
 <script>
 'use strict';
+// The HTTP framework of the phone rewrites localhost to 127.0.0.1, so the name is a parameter.
+const host=new URL(location.href).searchParams.get('host')||'localhost';
 const output=document.getElementById('output');
 function checkSocket(url, success) {
     return new Promise((resolve,reject)=>{
@@ -16,10 +18,12 @@ function checkSocket(url, success) {
 }
 async function run(){
     document.getElementById('run').disabled=true; output.textContent=''; const results=[];
-    async function fetchCheck(port,success){let response;try{response=await fetch('https://localhost:'+port+'/ok');}catch(e){if(!success)return;throw e;}if(!success)throw new Error('invalid certificate accepted');if(await response.text()!=='ok')throw new Error('bad response');}
-    const tests=[['HTTPS trusted',()=>fetchCheck(8767,true)],['HTTPS wrong hostname',()=>fetchCheck(8768,false)],['HTTPS untrusted root',()=>fetchCheck(8769,false)],['WSS trusted',()=>checkSocket('wss://localhost:8767/ws',true)],['WSS wrong hostname',()=>checkSocket('wss://localhost:8768/ws',false)],['WSS untrusted root',()=>checkSocket('wss://localhost:8769/ws',false)]];
+    async function fetchCheck(port,success){let response;try{response=await fetch('https://'+host+':'+port+'/ok');}catch(e){if(!success)return;throw e;}if(!success)throw new Error('invalid certificate accepted');if(await response.text()!=='ok')throw new Error('bad response');}
+    // First, so that session tickets arrive on a new connection while the body is still being sent.
+    async function uploadCheck(){let body='';for(let i=0;body.length<400000;i++)body+=i+'\n';const response=await fetch('https://'+host+':8767/echo',{method:'POST',headers:{'Content-Type':'text/plain'},body});const echoed=(await response.json()).body;if(echoed!==body)throw new Error('body differs: '+echoed.length+' of '+body.length);}
+    const tests=[['HTTPS upload',uploadCheck],['HTTPS trusted',()=>fetchCheck(8767,true)],['HTTPS wrong hostname',()=>fetchCheck(8768,false)],['HTTPS untrusted root',()=>fetchCheck(8769,false)],['WSS trusted',()=>checkSocket('wss://'+host+':8767/ws',true)],['WSS wrong hostname',()=>checkSocket('wss://'+host+':8768/ws',false)],['WSS untrusted root',()=>checkSocket('wss://'+host+':8769/ws',false)]];
     for(const [name,test] of tests){let status='PASS',detail='';try{await test();}catch(e){status='FAIL';detail=String(e);}results.push({name,status,detail});const line=status+': '+name+' '+detail;output.textContent+=line+'\n';console.log(line);}
-    const count=results.filter(v=>v.status==='PASS').length;const summary=(count===6?'PASS':'FAIL')+': tls '+count+'/6';output.textContent+=summary;console.log(summary);document.title=summary;
+    const count=results.filter(v=>v.status==='PASS').length;const summary=(count===tests.length?'PASS':'FAIL')+': tls '+count+'/'+tests.length;output.textContent+=summary;console.log(summary);document.title=summary;
     await fetch('/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({suite:'tls',run:new URL(location.href).searchParams.get('run'),results})});document.getElementById('run').disabled=false;
 }
 document.getElementById('run').onclick=run;if(new URL(location.href).searchParams.get('autorun')==='1')run();

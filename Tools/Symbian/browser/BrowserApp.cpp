@@ -379,7 +379,7 @@ private:
     TBool iImagesEnabled { ETrue };
     TBool iDesktopSite { EFalse };
     TInt iProgress { 0 };
-    // With curl's trace on, logs that the UI thread still runs.
+    // With the heartbeat on, logs that the UI thread still runs.
     CPeriodic* iHeartbeat { nullptr };
     TBool iShowingPopup { EFalse };
     // The split view input is open; the page ends above it.
@@ -569,20 +569,15 @@ void CBrowserAppUi::ConstructL()
     BaseConstructL(EAknEnableSkin | ENoAppResourceFile | EAknTouchCompatible | EAknSingleClickCompatible);
 
     // Switches come from C:\Data\WebKit\webkit.ini (BrowserSettings.h); the
-    // command line can also turn on curl-verbose and frame-stats. The engine
-    // reads curl's and JavaScriptCore's settings when it starts.
+    // command line can also turn on heartbeat and frame-stats. The engine
+    // reads JavaScriptCore's settings when it starts.
     BrowserSettingsLoad(KDataDirectory);
-    TBool curlTrace = BrowserSetting("curl-verbose");
+    TBool heartbeat = BrowserSetting("heartbeat");
     HBufC* commandLine = HBufC::NewLC(User::CommandLineLength());
     TPtr commandLinePtr = commandLine->Des();
     User::CommandLine(commandLinePtr);
-    if (commandLinePtr.Find(_L("curl-verbose")) != KErrNotFound)
-        curlTrace = ETrue;
-    if (curlTrace) {
-        remove("C:/Data/WebKit/curl.txt");
-        setenv("DEBUG_CURL", "1", 1);
-        setenv("CURL_LOG_FILE", "C:/Data/WebKit/curl.txt", 1);
-    }
+    if (commandLinePtr.Find(_L("heartbeat")) != KErrNotFound)
+        heartbeat = ETrue;
     setClipboardClient(&NativeClipboard());
     // js-tier, to compare the tiers with bench/jsbench.html.
     const char* tier = BrowserSettingText("js-tier");
@@ -600,7 +595,7 @@ void CBrowserAppUi::ConstructL()
     BrowserLogOpen(KDataDirectory);
     BrowserLog("WebKit Browser starting");
     BrowserSettingsDescribe([](const char* aLine) { BrowserLog("%s", aLine); });
-    if (curlTrace) {
+    if (heartbeat) {
         StartHeartbeatL();
         BrowserThreadWatchStart();
     }
@@ -640,7 +635,7 @@ void CBrowserAppUi::ConstructL()
     FocusPageL();
 
     // The command line may name a URL to load at start, fep-selftest,
-    // curl-verbose, frame-stats and the test-only media-autoplay. Options
+    // heartbeat, frame-stats and the test-only media-autoplay. Options
     // precede the URL.
     if (BrowserSetting("frame-stats"))
         iWebContainer->EnableFrameStats();
@@ -654,7 +649,7 @@ void CBrowserAppUi::ConstructL()
             iWebContainer->AllowMediaWithoutUserGesture();
         else if (token == _L("frame-stats"))
             iWebContainer->EnableFrameStats();
-        else if (token != _L("curl-verbose"))
+        else if (token != _L("heartbeat"))
             LoadUrlL(token);
     }
     CleanupStack::PopAndDestroy(commandLine);
@@ -746,7 +741,7 @@ void CBrowserAppUi::StartHeartbeatL()
     iHeartbeat = CPeriodic::NewL(CActive::EPriorityStandard);
     const TInt interval = 2000000;
     iHeartbeat->Start(interval, interval, TCallBack(Heartbeat, this));
-    BrowserLog("curl trace on, in curl.txt");
+    BrowserLog("heartbeat on");
 }
 
 TInt CBrowserAppUi::Heartbeat(TAny* aSelf)

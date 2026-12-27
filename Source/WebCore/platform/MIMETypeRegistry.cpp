@@ -693,7 +693,7 @@ bool MIMETypeRegistry::isSupportedModelMIMEType(const String& mimeType)
 // FIXME: Not great that CURL needs this concept; other platforms do not.
 static String NODELETE normalizedImageMIMEType(const String& mimeType)
 {
-#if USE(CURL)
+#if USE(CURL) || USE(SYMBIAN_HTTP)
     // FIXME: Since this is only used in isSupportedImageMIMEType, we should consider removing the non-image types below.
     static constexpr SortedArrayMap associationMap { WTF::toArray<std::pair<ComparableLettersLiteral, ASCIILiteral>>({
         { "application/ico"_s, "image/vnd.microsoft.icon"_s },
