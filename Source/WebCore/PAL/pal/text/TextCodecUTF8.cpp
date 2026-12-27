@@ -301,6 +301,46 @@ void TextCodecUTF8::handlePartialSequence(std::span<char16_t>& destination, std:
     } while (m_partialSequenceSize);
 }
 
+#if CPU(ARM_THUMB2) || CPU(ARM)
+WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
+// Four Latin-1 characters to UTF-16.
+static ALWAYS_INLINE void widen(char16_t* destination, uint32_t word)
+{
+    uint32_t even = word & 0x00FF00FF;
+    uint32_t odd = (word >> 8) & 0x00FF00FF;
+    uint32_t pairs[2] { (even & 0xFFFF) | odd << 16, even >> 16 | (odd & 0xFFFF0000) };
+    memcpy(destination, pairs, sizeof(pairs));
+}
+
+// Takes the ASCII characters ahead, 16 at a time.
+template<typename CharacterType>
+static void takeASCII(std::span<CharacterType>& destination, std::span<const uint8_t>& source)
+{
+    auto* from = source.data();
+    auto* end = from + (std::min(source.size(), destination.size()) & ~15);
+    auto* to = destination.data();
+    for (; from < end; from += 16, to += 16) {
+        uint32_t words[4];
+        memcpy(words, from, sizeof(words));
+        if ((words[0] | words[1] | words[2] | words[3]) & 0x80808080)
+            break;
+        if constexpr (sizeof(CharacterType) == 1)
+            memcpy(to, words, sizeof(words));
+        else {
+            widen(to, words[0]);
+            widen(to + 4, words[1]);
+            widen(to + 8, words[2]);
+            widen(to + 12, words[3]);
+        }
+    }
+    skip(source, from - source.data());
+    skip(destination, to - destination.data());
+}
+WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
+#else
+template<typename CharacterType> static void takeASCII(std::span<CharacterType>&, std::span<const uint8_t>&) { }
+#endif
+
 String TextCodecUTF8::decode(std::span<const uint8_t> bytes, bool flush, bool stopOnError, bool& sawError)
 {
     // Each input byte might turn into a character.
@@ -335,6 +375,7 @@ String TextCodecUTF8::decode(std::span<const uint8_t> bytes, bool flush, bool st
             if (isASCII(source[0])) {
                 // Fast path for ASCII. Most UTF-8 text will be ASCII.
                 if (WTF::isAlignedToMachineWord(source.data())) {
+                    takeASCII(destination, source);
                     while (source.data() < alignedEnd) {
                         auto chunk = reinterpretCastSpanStartTo<const WTF::MachineWord>(source);
                         if (!WTF::containsOnlyASCII<Latin1Character>(chunk))
@@ -400,8 +441,7 @@ upConvertTo16Bit:
     // Copy the already converted characters
     auto converted8 = buffer.span();
     size_t charactersToCopy = destination.data() - buffer.characters();
-    for (size_t i = 0; i < charactersToCopy; ++i)
-        destination16[i] = converted8[i];
+    WTF::copyElements(destination16.first(charactersToCopy), std::span<const Latin1Character> { converted8.first(charactersToCopy) });
     skip(destination16, charactersToCopy);
 
     do {
@@ -420,6 +460,7 @@ upConvertTo16Bit:
             if (isASCII(source[0])) {
                 // Fast path for ASCII. Most UTF-8 text will be ASCII.
                 if (WTF::isAlignedToMachineWord(source.data())) {
+                    takeASCII(destination16, source);
                     while (source.data() < alignedEnd) {
                         auto chunk = reinterpretCastSpanStartTo<const WTF::MachineWord>(source);
                         if (!WTF::containsOnlyASCII<Latin1Character>(chunk))

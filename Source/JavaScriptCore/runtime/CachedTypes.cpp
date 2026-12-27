@@ -127,11 +127,12 @@ public:
     ptrdiff_t offsetOf(const void* address)
     {
         ptrdiff_t offset;
-        ptrdiff_t baseOffset = 0;
-        for (const auto& page : m_pages) {
-            if (page.getOffset(address, offset))
+        ptrdiff_t baseOffset = m_baseOffset;
+        for (size_t i = m_pages.size(); i--;) {
+            if (m_pages[i].getOffset(address, offset))
                 return baseOffset + offset;
-            baseOffset += page.size();
+            if (i)
+                baseOffset -= m_pages[i - 1].size();
         }
         RELEASE_ASSERT_NOT_REACHED();
         return 0;

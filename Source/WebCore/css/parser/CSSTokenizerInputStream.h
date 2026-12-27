@@ -48,7 +48,7 @@ public:
     {
         if (m_offset >= m_stringLength)
             return kEndOfFileMarker;
-        return (*m_string)[m_offset];
+        return characterAt(m_offset);
     }
 
     // Gets the char at lookaheadOffset from the current stream position. Will
@@ -57,7 +57,7 @@ public:
     {
         if ((m_offset + lookaheadOffset) >= m_stringLength)
             return kEndOfFileMarker;
-        return (*m_string)[m_offset + lookaheadOffset];
+        return characterAt(m_offset + lookaheadOffset);
     }
 
     void advance(unsigned offset = 1) { m_offset += offset; }
@@ -84,6 +84,9 @@ public:
         return offset;
     }
 
+    // The length of the name at the stream position up to its first escape or NUL.
+    unsigned nameLength() const;
+
     void advanceUntilNonWhitespace();
     void advanceUntilNewlineOrNonWhitespace();
 
@@ -97,9 +100,16 @@ public:
     }
 
 private:
+    WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
+    // The callers have compared the index with the length.
+    char16_t characterAt(size_t index) const { return m_characters8 ? m_characters8[index] : m_characters16[index]; }
+    WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
+
     size_t m_offset;
     const size_t m_stringLength;
     RefPtr<StringImpl> m_string;
+    const Latin1Character* m_characters8 { nullptr };
+    const char16_t* m_characters16 { nullptr };
 };
 
 } // namespace WebCore

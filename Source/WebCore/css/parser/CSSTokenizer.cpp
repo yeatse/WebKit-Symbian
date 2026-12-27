@@ -41,11 +41,30 @@
 namespace WebCore {
 DEFINE_ALLOCATOR_WITH_HEAP_IDENTIFIER(CSSTokenizer);
 
+WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
+// Whether there is a NUL or a surrogate, two code units at a time.
+static bool mayNeedPreprocessing(std::span<const char16_t> characters)
+{
+    auto hasZero = [](uint32_t pair) { return (pair - 0x00010001) & ~pair & 0x80008000; };
+    auto* current = characters.data();
+    auto* end = current + characters.size();
+    for (; end - current >= 2; current += 2) {
+        uint32_t pair;
+        memcpy(&pair, current, sizeof(pair));
+        if (hasZero(pair) || hasZero((pair ^ 0xD800D800) & 0xF800F800))
+            return true;
+    }
+    return current < end && (!*current || U16_IS_SURROGATE(*current));
+}
+WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
+
 // https://drafts.csswg.org/css-syntax/#input-preprocessing
 String CSSTokenizer::preprocessString(const String& string)
 {
     // We don't replace '\r' and '\f' with '\n' as the specification suggests, instead
     // we treat them all the same in the isCSSNewline() function from CSSParserIdioms.h.
+    if (!string.isEmpty() && !string.is8Bit() && !mayNeedPreprocessing(string.span16()))
+        return string;
     StringImpl* oldImpl = string.impl();
     String replaced = makeStringByReplacingAll(string, '\0', replacementCharacter);
     replaced = replaceUnpairedSurrogatesWithReplacementCharacter(WTF::move(replaced));
@@ -762,17 +781,10 @@ bool CSSTokenizer::consumeIfNext(char16_t character)
 StringView CSSTokenizer::consumeName()
 {
     // Names without escapes get handled without allocations
-    for (unsigned size = 0; ; ++size) {
-        char16_t cc = m_input.peek(size);
-        if (isNameCodePoint(cc))
-            continue;
-        // peek will return NUL when we hit the end of the
-        // input. In that case we want to still use the rangeAt() fast path
-        // below.
-        if (cc == kEndOfFileMarker && m_input.offset() + size < m_input.length())
-            break;
-        if (cc == '\\')
-            break;
+    unsigned size = m_input.nameLength();
+    char16_t next = m_input.peek(size);
+    // peek() returns NUL at the end of the input too, which ends the name.
+    if (next != '\\' && (next != kEndOfFileMarker || m_input.offset() + size >= m_input.length())) {
         unsigned startOffset = m_input.offset();
         m_input.advance(size);
         return m_input.rangeAt(startOffset, size);

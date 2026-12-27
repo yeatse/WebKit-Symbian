@@ -42,7 +42,41 @@ CSSTokenizerInputStream::CSSTokenizerInputStream(const String& input)
     , m_stringLength(input.length())
     , m_string(input.impl())
 {
+    if (!m_string)
+        return;
+    if (m_string->is8Bit())
+        m_characters8 = m_string->span8().data();
+    else
+        m_characters16 = m_string->span16().data();
 }
+
+static constexpr auto nameCodePoints = [] {
+    std::array<bool, 128> table { };
+    for (unsigned i = 0; i < table.size(); ++i)
+        table[i] = isASCIIAlphanumeric(i) || i == '_' || i == '-';
+    return table;
+}();
+
+WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
+template<typename CharacterType>
+static unsigned countNameCodePoints(const CharacterType* characters, size_t length)
+{
+    auto* end = characters + length;
+    auto* current = characters;
+    while (current < end && (*current >= nameCodePoints.size() || nameCodePoints.data()[*current]))
+        ++current;
+    return current - characters;
+}
+
+unsigned CSSTokenizerInputStream::nameLength() const
+{
+    if (m_offset >= m_stringLength)
+        return 0;
+    if (m_characters8)
+        return countNameCodePoints(m_characters8 + m_offset, m_stringLength - m_offset);
+    return countNameCodePoints(m_characters16 + m_offset, m_stringLength - m_offset);
+}
+WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
 
 void CSSTokenizerInputStream::advanceUntilNonWhitespace()
 {
