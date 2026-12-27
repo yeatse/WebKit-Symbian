@@ -1563,12 +1563,14 @@ public:
 
 #if ENABLE(TOUCH_EVENTS) || ENABLE(TOUCH_EVENT_REGIONS)
     bool hasTouchEventHandlers() const;
+    // Whether a listener may still keep a touch from scrolling the page.
+    WEBCORE_EXPORT bool hasActiveTouchEventHandlers() const;
     bool touchEventTargetsContain(Node& node) const { return m_touchEventTargets.contains(node); }
 #else
     bool hasTouchEventHandlers() const { return false; }
     bool touchEventTargetsContain(Node&) const { return false; }
 #endif
-#if ENABLE(TOUCH_ACTION_REGIONS)
+#if ENABLE(TOUCH_ACTION_REGIONS) || OS(SYMBIAN)
     bool mayHaveElementsWithNonAutoTouchAction() const { return m_mayHaveElementsWithNonAutoTouchAction; }
     void setMayHaveElementsWithNonAutoTouchAction() { m_mayHaveElementsWithNonAutoTouchAction = true; }
 #endif
@@ -2842,7 +2844,7 @@ private:
     bool m_renderingIsSuppressedForViewTransition { false };
     bool m_enableRenderingIsSuppressedForViewTransitionAfterUpdateRendering { false };
 
-#if ENABLE(TOUCH_ACTION_REGIONS)
+#if ENABLE(TOUCH_ACTION_REGIONS) || OS(SYMBIAN)
     bool m_mayHaveElementsWithNonAutoTouchAction { false };
 #endif
 #if ENABLE(EDITABLE_REGION)

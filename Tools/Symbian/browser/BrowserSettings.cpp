@@ -34,6 +34,8 @@ Setting settings[] = {
         "Paint page tiles on the GPU; off paints them on the CPU and uploads them.", "" },
     { "shared-gl-context", "on", nullptr, nullptr, nullptr,
         "Skia and the compositor draw in one GL context, without waiting for the GPU; off keeps two.", "" },
+    { "scroll-thread", "on", nullptr, nullptr, nullptr,
+        "Scroll and present pages on a thread of their own, also while the page is busy.", "" },
     { "composited-video", "on", nullptr, "no-composited-video", "off",
         "Show video in a window under the page, which keeps EGL while it plays.", "" },
     { "backdrop-filters", "off", nullptr, "backdrop-filters", "on",

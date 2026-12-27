@@ -34,6 +34,7 @@ public:
     const EngineProtocol::TState& State() const { return *iState; }
     // KMaximumPointers of them, or NULL.
     EngineProtocol::TDrag* Drags() const;
+    void AddTouch(const EngineProtocol::TTouch& aTouch);
     // The group of the pages' windows, behind the browser's own.
     RWindowGroup& PageGroup() { return iPageGroup; }
     void PlacePageGroup();
@@ -66,6 +67,7 @@ private:
     RChunk iStateChunk;
     EngineProtocol::TState* iState;
     RSemaphore iSync;
+    RSemaphore iTouch;
     RProcess iProcess;
     CWatcher* iWatcher;
     RArray<TView> iViews;

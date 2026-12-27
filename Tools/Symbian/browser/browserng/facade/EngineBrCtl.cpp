@@ -1001,6 +1001,14 @@ void CEngineBrCtl::HandlePagePointer(const TPointerEvent& aEvent)
     if (pointer < 0 || pointer >= KMaximumPointers)
         return;
     const TInt32 position = PackPoint(aEvent.iPosition.iX, aEvent.iPosition.iY);
+    TTouch touch;
+    touch.iType = aEvent.iType;
+    touch.iView = iView;
+    touch.iPointer = pointer;
+    touch.iGesture = iGestures[pointer] + (aEvent.iType == TPointerEvent::EButton1Down);
+    touch.iPosition = position;
+    touch.iTime = User::NTickCount();
+    iClient->AddTouch(touch);
     TDrag* drag = iClient->Drags();
     drag = drag ? drag + pointer : NULL;
     switch (aEvent.iType)

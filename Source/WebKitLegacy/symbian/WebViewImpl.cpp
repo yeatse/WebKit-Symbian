@@ -28,6 +28,7 @@
 #include "LegacySocketProvider.h"
 #include "NetworkStorageSessionMap.h"
 #include "PageStorageSessionProvider.h"
+#include "PresentationThread.h"
 #include "SymbianChromeClient.h"
 #include "SymbianCompositor.h"
 #include "WebKitSymbianFrameStats.h"
@@ -60,6 +61,7 @@
 #include <WebCore/LocalFrameInlines.h>
 #include <WebCore/FrameDestructionObserverInlines.h>
 #include <WebCore/DummySpeechRecognitionProvider.h>
+#include <WebCore/ContainerNodeInlines.h>
 #include <WebCore/Editor.h>
 #include <WebCore/UserGestureIndicator.h>
 #include <WebCore/EmptyClients.h>
@@ -372,6 +374,24 @@ void WebView::setGPURasterizationEnabled(bool enabled)
 #endif
 }
 
+void WebView::setTouchSource(TouchSource* source)
+{
+#if USE(GRAPHICS_LAYER_TEXTURE_MAPPER)
+    PresentationThread::setTouchSource(source);
+#else
+    UNUSED_PARAM(source);
+#endif
+}
+
+void WebView::setPresentationThreadEnabled(bool enabled)
+{
+#if USE(GRAPHICS_LAYER_TEXTURE_MAPPER)
+    PresentationThread::setEnabled(enabled);
+#else
+    UNUSED_PARAM(enabled);
+#endif
+}
+
 void WebView::setSharedGLContextEnabled(bool enabled)
 {
     SymbianCompositor::setSharedGLContextEnabled(enabled);
@@ -439,6 +459,7 @@ WebViewImpl::WebViewImpl(WebViewClient& client, int width, int height)
 #endif
         m_page->isolatedUpdateRendering();
     })
+    , m_flingTimer([this] { continueFling(); })
 {
     auto storageProvider = PageStorageSessionProvider::create();
     auto configuration = pageConfigurationWithEmptyClients(PageIdentifier::generate(), PAL::SessionID::defaultSessionID());
@@ -507,6 +528,7 @@ WebViewImpl::~WebViewImpl()
     m_downloads->detach();
     m_scaleTimer.stop();
     m_renderingUpdateTimer.stop();
+    m_flingTimer.stop();
     cancelTouches();
     disableCompositing();
     m_page->localMainFrame()->loader().detachFromParent();
@@ -1280,9 +1302,73 @@ void WebViewImpl::cancelTouches()
 #endif
 }
 
-bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned modifiers)
+bool WebViewImpl::takeNewDocument()
 {
-    DOMTimer::noteUserInteraction();
+    RefPtr document = m_page->localMainFrame()->document();
+    if (m_scrolledDocument.get() == document.get())
+        return false;
+    m_scrolledDocument = document.get();
+    return true;
+}
+
+// Whether a box under the finger, not the page, scrolls first.
+bool WebViewImpl::scrollsOnMainThread(const IntPoint& point) const
+{
+    RefPtr frame = m_page->localMainFrame();
+    if (!frame || !frame->view())
+        return true;
+    auto hit = frame->eventHandler().hitTestResultAtPoint(frame->view()->windowToContents(point), { HitTestRequest::Type::ReadOnly, HitTestRequest::Type::Active, HitTestRequest::Type::AllowChildFrameContent });
+    RefPtr node = hit.innerNode();
+    if (!node)
+        return false;
+    for (CheckedPtr<RenderObject> renderer = node->renderer(); renderer; ) {
+        if (CheckedPtr box = dynamicDowncast<RenderBox>(*renderer); box && !is<RenderView>(*box) && box->canBeScrolledAndHasScrollableArea())
+            return true;
+        if (renderer->parent()) {
+            renderer = renderer->parent();
+            continue;
+        }
+        Ref document = renderer->document();
+        RefPtr view = document->view();
+        if (!view || document->frame() == frame)
+            return false;
+        if (view->maximumScrollPosition() != view->minimumScrollPosition())
+            return true;
+        RefPtr owner = document->ownerElement();
+        renderer = owner ? owner->renderer() : nullptr;
+    }
+    return false;
+}
+
+void WebViewImpl::startFling(const IntPoint& point, const FloatSize& velocity)
+{
+    constexpr float minimumVelocity = 60;
+    if (velocity.diagonalLength() < minimumVelocity)
+        return;
+    m_flingPoint = point;
+    m_flingVelocity = velocity;
+    m_flingDone = { };
+    m_flingStart = MonotonicTime::now();
+    m_flingTimer.startRepeating(1_s / 60);
+}
+
+void WebViewImpl::continueFling()
+{
+    Seconds elapsed = MonotonicTime::now() - m_flingStart;
+    IntSize distance = roundedIntSize(PresentationThread::flingDistance(m_flingVelocity, elapsed));
+    if (PresentationThread::flingEnds(m_flingVelocity, elapsed))
+        m_flingTimer.stop();
+    IntSize step = distance - m_flingDone;
+    m_flingDone = distance;
+    if (!step.isZero())
+        scrollAt(m_flingPoint, -step);
+}
+
+bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned modifiers, unsigned gesture)
+{
+    // The page's own work goes on while another thread scrolls it.
+    if (!m_touchScrolledElsewhere)
+        DOMTimer::noteUserInteraction();
     if (m_compositor)
         m_compositor->noteInput();
 #if ENABLE(TOUCH_EVENTS)
@@ -1317,7 +1403,11 @@ bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned
         return false;
     }
 
+    auto& presentation = PresentationThread::singleton();
     if (fresh) {
+        m_flingTimer.stop();
+        m_touchScrolledElsewhere = m_touchWasScroll = false;
+        m_touchStart = { points[0].x, points[0].y };
         m_lastTapWasOnFocusedEditableElement = false;
         ++m_touchGeneration;
         m_touchDOMCancelled = false;
@@ -1360,9 +1450,19 @@ bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned
         cancelDOMTouches();
     if (generation != m_touchGeneration)
         return false;
-    if (action.action == TouchGesture::Action::BeginScroll || action.action == TouchGesture::Action::Scroll)
-        scrollAt({ action.x, action.y }, { action.deltaX, action.deltaY });
-    else if (action.action == TouchGesture::Action::Tap) {
+    if (gesture && (prevented || count > 1))
+        presentation.resolveGesture(gesture, PresentationThread::Owner::Nobody);
+    if (action.action == TouchGesture::Action::BeginScroll) {
+        auto owner = scrollsOnMainThread(m_touchStart) ? PresentationThread::Owner::Main : PresentationThread::Owner::Thread;
+        m_touchScrolledElsewhere = gesture && presentation.resolveGesture(gesture, owner) == PresentationThread::Owner::Thread;
+        m_touchWasScroll = true;
+    }
+    if (action.action == TouchGesture::Action::BeginScroll || action.action == TouchGesture::Action::Scroll) {
+        if (!m_touchScrolledElsewhere)
+            scrollAt({ action.x, action.y }, { action.deltaX, action.deltaY });
+    } else if (gesture && action.action == TouchGesture::Action::Tap && presentation.gestureScrolled(gesture)) {
+        // It stopped a fling, or scrolled before the page took notice.
+    } else if (action.action == TouchGesture::Action::Tap) {
         tapped = tap({ action.x, action.y }, action.identifier, true);
     }
     // Also when the tap has cancelled the sequence, as a navigation does: WebCore
@@ -1374,8 +1474,12 @@ bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned
     }
     if (generation != m_touchGeneration)
         return false;
-    if (allReleased)
+    if (allReleased) {
         m_touchDOMCancelled = false;
+        if (std::exchange(m_touchWasScroll, false) && gesture && !m_touchScrolledElsewhere)
+            startFling(m_touchStart, presentation.gestureVelocity(gesture));
+        m_touchScrolledElsewhere = false;
+    }
     return tapped;
 #else
     UNUSED_PARAM(points);

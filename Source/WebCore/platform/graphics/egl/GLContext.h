@@ -104,6 +104,11 @@ public:
     WEBCORE_EXPORT bool attachWindowSurface(GLNativeWindowType);
     WEBCORE_EXPORT bool detachWindowSurface();
     WEBCORE_EXPORT bool swapBuffersChecked();
+    // Another context draws into the window between these. Null on failure.
+    WEBCORE_EXPORT EGLSurface parkWindowSurface();
+    WEBCORE_EXPORT bool unparkWindowSurface();
+    bool windowSurfaceIsParked() const { return m_parkedWindow; }
+    EGLConfig windowConfig() const { return m_windowConfig ? m_windowConfig : m_config; }
     const std::shared_ptr<SymbianGLResourceState>& resourceState() const { return m_resourceState; }
     void abandonResources() { m_resourceState->abandon(); }
 #endif
@@ -201,6 +206,8 @@ private:
     EGLConfig m_config { nullptr };
 #if OS(SYMBIAN)
     EGLConfig m_windowConfig { nullptr };
+    EGLSurface m_parkedWindow { nullptr };
+    EGLSurface m_parkingSurface { nullptr };
 #endif
 #if USE(WPE_RENDERER)
     struct wpe_renderer_backend_egl_offscreen_target* m_wpeTarget { nullptr };

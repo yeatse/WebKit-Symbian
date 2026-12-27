@@ -702,6 +702,40 @@ bool GLContext::replaceSurface(EGLSurface surface)
     return true;
 }
 
+EGLSurface GLContext::parkWindowSurface()
+{
+    auto display = m_display.get();
+    if (!display || m_parkedWindow)
+        return m_parkedWindow;
+    if (!m_parkingSurface) {
+        static const EGLint attributes[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
+        m_parkingSurface = eglCreatePbufferSurface(display->eglDisplay(), m_config, attributes);
+        if (m_parkingSurface == EGL_NO_SURFACE)
+            return nullptr;
+    }
+    EGLSurface window = m_surface;
+    if (!unmakeContextCurrent())
+        return nullptr;
+    m_surface = m_parkingSurface;
+    if (!makeContextCurrent()) {
+        m_surface = window;
+        makeContextCurrent();
+        return nullptr;
+    }
+    m_parkedWindow = window;
+    return window;
+}
+
+bool GLContext::unparkWindowSurface()
+{
+    if (!m_parkedWindow)
+        return true;
+    if (!unmakeContextCurrent())
+        return false;
+    m_surface = std::exchange(m_parkedWindow, nullptr);
+    return makeContextCurrent();
+}
+
 bool GLContext::attachWindowSurface(GLNativeWindowType window)
 {
     auto display = m_display.get();

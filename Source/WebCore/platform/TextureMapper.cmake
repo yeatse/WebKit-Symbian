@@ -134,12 +134,14 @@ if (USE_COORDINATED_GRAPHICS)
 else ()
     list(APPEND WebCore_SOURCES
         platform/graphics/texmap/GraphicsLayerTextureMapper.cpp
+        platform/graphics/texmap/PageScene.cpp
         platform/graphics/texmap/TextureMapperTile.cpp
         platform/graphics/texmap/TextureMapperTiledBackingStore.cpp
     )
 
     list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS
         platform/graphics/texmap/GraphicsLayerTextureMapper.h
+        platform/graphics/texmap/PageScene.h
         platform/graphics/texmap/TextureMapperTile.h
         platform/graphics/texmap/TextureMapperTiledBackingStore.h
     )

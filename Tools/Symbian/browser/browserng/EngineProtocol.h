@@ -13,13 +13,14 @@
 
 namespace EngineProtocol {
 
-const TInt KVersion = 5;
+const TInt KVersion = 6;
 const TInt KQueueSlots = 64;
 const TInt KMessageTextLength = 108;
 const TInt KMessageArguments = 8;
 const TInt KStateTextLength = 4096;
 const TInt KTransferLength = 32 * 1024; // of the buffer after the state
 const TInt KMaximumPointers = 8;
+const TInt KTouchSlots = 64; // a power of two
 
 // Process parameter slots of the engine; slot 0 is the command line.
 enum TParameterSlot {
@@ -28,7 +29,8 @@ enum TParameterSlot {
     EStateChunkSlot,
     ESyncSemaphoreSlot,
     EClientProcessSlot,
-    EVersionSlot
+    EVersionSlot,
+    ETouchSemaphoreSlot
 };
 
 enum TCommand {
@@ -144,14 +146,31 @@ struct TDrag {
     volatile TInt32 iGesture; // changes as the pointer goes down
 };
 
+// Every pointer event again, ahead of its EPointer message, for the thread of
+// the engine that scrolls. The semaphore counts them; iWritten is of the
+// facade, and a reader that falls behind loses the oldest.
+struct TTouch {
+    TInt32 iType; // TPointerEvent::TType
+    TInt32 iView;
+    TInt32 iPointer;
+    TInt32 iGesture;
+    TInt32 iPosition;
+    TUint32 iTime; // User::NTickCount()
+};
+struct TTouches {
+    volatile TUint32 iWritten;
+    TTouch iTouches[KTouchSlots];
+};
+
 inline TInt32 PackPoint(TInt aX, TInt aY) { return (aX << 16) | (aY & 0xFFFF); }
 inline TInt PackedX(TInt32 aPoint) { return aPoint >> 16; }
 inline TInt PackedY(TInt32 aPoint) { return TInt16(aPoint); }
 
 // The chunk both sides share: the state, the transfer buffer, a TDrag for
-// each pointer.
+// each pointer, the touches.
 const TInt KDragsOffset = sizeof(TState) + KTransferLength;
-const TInt KSharedLength = KDragsOffset + KMaximumPointers * sizeof(TDrag);
+const TInt KTouchesOffset = KDragsOffset + KMaximumPointers * sizeof(TDrag);
+const TInt KSharedLength = KTouchesOffset + sizeof(TTouches);
 
 // The words of a TSurfaceConfiguration.
 struct TSurface {

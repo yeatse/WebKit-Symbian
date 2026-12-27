@@ -61,6 +61,7 @@ if(BROWSER_ENGINE_PROCESS)
     browserng/engine/EngineDownloads.cpp
     browserng/engine/EngineProcess.cpp
     browserng/engine/EngineView.cpp
+    browserng/engine/EngineTouches.cpp
     browserng/engine/EngineWindows.cpp
     browserng/engine/PageSurface.cpp)
 elseif(browser_screenplay)

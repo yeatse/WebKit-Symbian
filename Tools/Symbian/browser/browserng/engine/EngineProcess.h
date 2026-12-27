@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../EngineChannel.h"
+#include "EngineTouches.h"
 #include "EngineDownloads.h"
 #include "NativeHeapDelete.h"
 #include "NetworkConnection.h"
@@ -77,6 +78,7 @@ private:
     RChunk iStateChunk;
     EngineProtocol::TState* iState { nullptr };
     RSemaphore iSync;
+    TEngineTouches iTouches;
     CClientWatcher* iWatcher { nullptr };
     CRunLoopDriver* iRunLoop { nullptr };
     CNetworkConnection* iNetwork { nullptr };

@@ -23,7 +23,10 @@
 
 #include "TransformationMatrix.h"
 #if OS(SYMBIAN) && USE(SKIA)
+#include "BitmapTexture.h"
+#include "FloatRect.h"
 #include "TextureMapperFlags.h"
+#include <wtf/Vector.h>
 #include <skia/core/SkImage.h>
 #endif
 
@@ -49,6 +52,13 @@ public:
     virtual OptionSet<TextureMapperFlags> skiaFlags() const { return TextureMapperFlags::ShouldBlend; }
     virtual bool isSkiaHolePunch() const { return false; }
     virtual void didPaintSkiaHole(const IntRect&) { }
+    struct SceneTile {
+        Ref<BitmapTexture> texture;
+        FloatRect rect;
+    };
+    // The contents as textures, in rectangles of the unit square; false when
+    // they are not that.
+    virtual bool sceneTiles(TextureMapper&, Vector<SceneTile>&) { return false; }
 #endif
 
     WEBCORE_EXPORT virtual void drawBorder(TextureMapper&, const Color&, float borderWidth, const FloatRect&, const TransformationMatrix&);

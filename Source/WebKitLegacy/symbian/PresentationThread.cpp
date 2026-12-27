@@ -1,0 +1,826 @@
+/* Copyright (C) 2026 The symbian-webkit authors. All rights reserved.
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+#include "PresentationThread.h"
+
+#if USE(GRAPHICS_LAYER_TEXTURE_MAPPER)
+#include "WebKitSymbianFrameStats.h"
+#include <GLES2/gl2.h>
+#include <cmath>
+#include <wtf/MainThread.h>
+#include <wtf/symbian/SymbianSystem.h>
+
+namespace WebKitSymbian {
+using namespace WebCore;
+
+static TouchSource* s_touchSource;
+static bool s_enabled = true;
+
+static constexpr Seconds frameInterval = 1_s / 60;
+// While the thread draws, the page itself follows more slowly: its work
+// leaves time for loading, and tiles cover more than one step.
+static constexpr Seconds commitInterval = 32_ms;
+// A page that is too busy to say whether it wants a touch loses it.
+static constexpr Seconds decisionTimeout = 200_ms;
+static constexpr int slop = 8;
+static constexpr float flingTimeConstant = 0.45; // s
+static constexpr float minimumFlingVelocity = 60; // pixels a second
+static constexpr float maximumFlingVelocity = 6000;
+static constexpr float endingVelocity = 20;
+
+PresentationThread& PresentationThread::singleton()
+{
+    static NeverDestroyed<PresentationThread> thread;
+    return thread;
+}
+
+void PresentationThread::setTouchSource(TouchSource* source) { s_touchSource = source; }
+void PresentationThread::setEnabled(bool enabled) { s_enabled = enabled; }
+bool PresentationThread::available() { return s_enabled && s_touchSource; }
+
+FloatSize PresentationThread::flingDistance(const FloatSize& velocity, Seconds elapsed)
+{
+    return velocity * (flingTimeConstant * (1 - std::exp(-elapsed.seconds() / flingTimeConstant)));
+}
+
+bool PresentationThread::flingEnds(const FloatSize& velocity, Seconds elapsed)
+{
+    return velocity.diagonalLength() * std::exp(-elapsed.seconds() / flingTimeConstant) < endingVelocity;
+}
+
+// The main thread's part.
+
+bool PresentationThread::attach(Client& client, int view)
+{
+    if (!available())
+        return false;
+    {
+        Locker locker { m_lock };
+        if (m_failed || (m_client && m_client != &client))
+            return false;
+        m_client = &client;
+        m_view = view;
+    }
+    if (!m_thread)
+        m_thread = Thread::create("Presentation"_s, [this] { run(); }, ThreadType::Graphics);
+    return true;
+}
+
+void PresentationThread::detach(Client& client)
+{
+    {
+        Locker locker { m_lock };
+        if (m_client != &client)
+            return;
+    }
+    takeWindow();
+    Vector<std::pair<unsigned, Ref<PageScene>>> retired;
+    RefPtr<PageScene> scene;
+    RefPtr<PageScene> next;
+    {
+        Locker locker { m_lock };
+        m_client = nullptr;
+        stopMotion();
+        m_touching = false;
+        retired = std::exchange(m_retiredScenes, { });
+        scene = std::exchange(m_scene, nullptr);
+        next = std::exchange(m_nextScene, nullptr);
+    }
+}
+
+void PresentationThread::giveWindow(EGLDisplay display, EGLSurface window, EGLConfig config, EGLContext sharing)
+{
+    {
+        Locker locker { m_lock };
+        m_display = display;
+        m_config = config;
+        m_sharing = sharing;
+        m_window = window;
+    }
+    s_touchSource->wake();
+}
+
+void PresentationThread::takeWindow()
+{
+    if (!m_thread)
+        return;
+    {
+        Locker locker { m_lock };
+        m_window = EGL_NO_SURFACE;
+        if (m_boundWindow == EGL_NO_SURFACE)
+            return;
+    }
+    s_touchSource->wake();
+    Locker locker { m_lock };
+    while (m_boundWindow != EGL_NO_SURFACE)
+        m_windowCondition.wait(m_lock);
+}
+
+void PresentationThread::present(Ref<PageScene>&& scene)
+{
+    Vector<Ref<PageScene>> released;
+    RefPtr<PageScene> replaced;
+    {
+        Locker locker { m_lock };
+        replaced = std::exchange(m_nextScene, WTF::move(scene));
+        constexpr unsigned framesInGPU = 2;
+        m_retiredScenes.removeAllMatching([&](auto& entry) {
+            if (m_frame - entry.first < framesInGPU)
+                return false;
+            released.append(entry.second.copyRef());
+            return true;
+        });
+    }
+    s_touchSource->wake();
+}
+
+void PresentationThread::setPage(PageState&& page)
+{
+    Locker locker { m_lock };
+    m_page = WTF::move(page);
+}
+
+IntPoint PresentationThread::scrollPositionForPage(const IntPoint& current)
+{
+    Locker locker { m_lock };
+    if (current != m_pagePosition) {
+        // The page scrolled itself, or moved what is on screen.
+        FloatSize change = current - m_pagePosition;
+        m_pagePosition = current;
+        if (scrolling()) {
+            m_position += change;
+            m_grabbedPosition += change;
+            m_flingOrigin += change;
+        }
+    }
+    if (!scrolling()) {
+        m_position = current;
+        return current;
+    }
+    return roundedIntPoint(m_position);
+}
+
+void PresentationThread::pageDidScroll(const IntPoint& position)
+{
+    Locker locker { m_lock };
+    m_pagePosition = position;
+    if (!m_panning && !m_flinging)
+        m_position = position;
+}
+
+void PresentationThread::resetScroll(const IntPoint& position)
+{
+    Locker locker { m_lock };
+    stopMotion();
+    m_pagePosition = position;
+    m_position = position;
+}
+
+auto PresentationThread::findGesture(unsigned identifier) -> Gesture*
+{
+    for (auto& gesture : m_gestures) {
+        if (gesture.identifier == identifier)
+            return &gesture;
+    }
+    return nullptr;
+}
+
+auto PresentationThread::resolveGesture(unsigned identifier, Owner wanted) -> Owner
+{
+    bool wake = false;
+    Owner owner;
+    {
+        Locker locker { m_lock };
+        auto* gesture = identifier ? findGesture(identifier) : nullptr;
+        if (!gesture)
+            return wanted == Owner::Thread ? Owner::Main : wanted;
+        if (gesture->owner == Owner::Undecided) {
+            gesture->owner = wanted;
+            wake = gesture == &currentGesture() && m_waiting;
+        }
+        owner = gesture->owner;
+    }
+    if (wake)
+        s_touchSource->wake();
+    return owner;
+}
+
+bool PresentationThread::gestureScrolled(unsigned identifier)
+{
+    Locker locker { m_lock };
+    auto* gesture = identifier ? findGesture(identifier) : nullptr;
+    return gesture && gesture->scrolled;
+}
+
+FloatSize PresentationThread::gestureVelocity(unsigned identifier)
+{
+    Locker locker { m_lock };
+    auto* gesture = identifier ? findGesture(identifier) : nullptr;
+    return gesture ? gesture->velocity : FloatSize();
+}
+
+// The thread's part: motion.
+
+bool PresentationThread::scrolling() const
+{
+    return m_panning || m_flinging || roundedIntPoint(m_position) != m_pagePosition;
+}
+
+void PresentationThread::stopMotion()
+{
+    m_panning = false;
+    m_flinging = false;
+    m_waiting = false;
+}
+
+void PresentationThread::setPosition(FloatPoint position)
+{
+    m_position = position.constrainedBetween(m_page.minimum, m_page.maximum);
+}
+
+FloatSize PresentationThread::velocityAt(uint32_t time) const
+{
+    // Over the last tenth of a second; a finger that rested there has none.
+    constexpr uint32_t window = 100;
+    constexpr uint32_t rest = 50;
+    if (m_tracked < 2)
+        return { };
+    auto& last = m_track[(m_tracked - 1) % m_track.size()];
+    if (time - last.time > rest)
+        return { };
+    const TrackedPoint* first = &last;
+    for (unsigned i = 2; i <= std::min<unsigned>(m_tracked, m_track.size()); ++i) {
+        auto& point = m_track[(m_tracked - i) % m_track.size()];
+        if (last.time - point.time > window)
+            break;
+        first = &point;
+    }
+    float seconds = (last.time - first->time) / 1000.f;
+    if (seconds < 0.008f)
+        return { };
+    FloatSize velocity = last.position - first->position;
+    velocity.scale(-1 / seconds);
+    return velocity.constrainedBetween({ -maximumFlingVelocity, -maximumFlingVelocity }, { maximumFlingVelocity, maximumFlingVelocity });
+}
+
+void PresentationThread::beginPan()
+{
+    m_waiting = false;
+    m_panning = true;
+    m_grabbedPosition = m_position;
+    m_stats = { };
+    m_stats.start = MonotonicTime::now();
+}
+
+void PresentationThread::startFling(const FloatSize& velocity)
+{
+    m_panning = false;
+    FloatSize fling(m_panX ? velocity.width() : 0, m_panY ? velocity.height() : 0);
+    if (fling.diagonalLength() < minimumFlingVelocity)
+        return;
+    m_flinging = true;
+    m_flingVelocity = fling;
+    m_flingOrigin = m_position;
+    m_flingStart = MonotonicTime::now();
+}
+
+void PresentationThread::decide(Owner owner)
+{
+    auto& gesture = currentGesture();
+    if (gesture.owner == Owner::Undecided)
+        gesture.owner = owner;
+    if (gesture.owner != Owner::Thread) {
+        m_waiting = false;
+        return;
+    }
+    gesture.scrolled = true;
+    beginPan();
+    if (!m_touching) {
+        // A flick that was over before the decision.
+        setPosition(m_position - (m_touchPosition - m_grabPoint));
+        startFling(gesture.velocity);
+    }
+}
+
+void PresentationThread::release()
+{
+    m_touching = false;
+    if (m_panning)
+        startFling(currentGesture().velocity);
+}
+
+void PresentationThread::handleTouch(const TouchSample& sample)
+{
+    if (!m_client || sample.view != m_view)
+        return;
+    const IntPoint point(sample.x, sample.y);
+    if (sample.pointer) {
+        if (sample.type == TouchSample::Type::Down && m_touching) {
+            m_severalTouches = true;
+            m_panning = false;
+            m_waiting = false;
+            if (currentGesture().owner == Owner::Undecided)
+                currentGesture().owner = Owner::Nobody;
+        }
+        return;
+    }
+    switch (sample.type) {
+    case TouchSample::Type::Down: {
+        const bool wasFlinging = m_flinging;
+        stopMotion();
+        m_lastGesture = (m_lastGesture + 1) % m_gestures.size();
+        currentGesture() = { sample.gesture, Owner::Undecided, wasFlinging, { } };
+        m_touching = true;
+        m_severalTouches = false;
+        m_touchStart = m_touchPosition = point;
+        m_tracked = 0;
+        m_track[m_tracked++] = { sample.time, point };
+        break;
+    }
+    case TouchSample::Type::Move: {
+        if (!m_touching || m_severalTouches || currentGesture().identifier != sample.gesture)
+            break;
+        m_track[m_tracked++ % m_track.size()] = { sample.time, point };
+        m_touchPosition = point;
+        if (m_panning) {
+            FloatPoint position = m_grabbedPosition;
+            if (m_panX)
+                position.move(m_grabPoint.x() - point.x(), 0);
+            if (m_panY)
+                position.move(0, m_grabPoint.y() - point.y());
+            setPosition(position);
+            break;
+        }
+        if (m_waiting || currentGesture().owner == Owner::Main || currentGesture().owner == Owner::Nobody)
+            break;
+        const IntSize moved = point - m_touchStart;
+        const int distanceX = std::abs(moved.width());
+        const int distanceY = std::abs(moved.height());
+        if (distanceX <= slop && distanceY <= slop)
+            break;
+        // Mostly along one axis is along that axis only.
+        m_panX = distanceX * 2 > distanceY;
+        m_panY = distanceY * 2 > distanceX;
+        m_grabPoint = point;
+        IntPoint start = m_touchStart + (roundedIntPoint(m_position) - m_page.scrollPosition);
+        bool ask = m_page.mainThreadDecides || m_page.scrollers.containsIf([&](auto& rect) { return rect.contains(start); });
+        if (!ask || currentGesture().owner == Owner::Thread)
+            decide(Owner::Thread);
+        else {
+            m_waiting = true;
+            m_waitDeadline = MonotonicTime::now() + decisionTimeout;
+        }
+        break;
+    }
+    case TouchSample::Type::Up:
+        if (!m_touching || currentGesture().identifier != sample.gesture)
+            break;
+        // The point of lifting differs from the last one by the finger's roll.
+        currentGesture().velocity = m_severalTouches ? FloatSize() : velocityAt(sample.time);
+        release();
+        break;
+    case TouchSample::Type::Cancel:
+        if (m_touching) {
+            currentGesture().velocity = { };
+            m_waiting = false;
+            release();
+        }
+        break;
+    }
+}
+
+void PresentationThread::advance(MonotonicTime now)
+{
+    if (m_waiting && (currentGesture().owner != Owner::Undecided || now >= m_waitDeadline))
+        decide(Owner::Thread);
+    if (!m_flinging)
+        return;
+    // Drawn a frame from now.
+    Seconds elapsed = now + frameInterval - m_flingStart;
+    FloatPoint target = m_flingOrigin + flingDistance(m_flingVelocity, elapsed);
+    setPosition(target);
+    bool stoppedX = !m_flingVelocity.width() || m_position.x() != target.x();
+    bool stoppedY = !m_flingVelocity.height() || m_position.y() != target.y();
+    if ((stoppedX && stoppedY) || flingEnds(m_flingVelocity, elapsed)) {
+        m_flinging = false;
+        m_position = roundedIntPoint(m_position);
+    }
+}
+
+void PresentationThread::queueCommit(MonotonicTime now)
+{
+    m_commitQueued = true;
+    m_nextCommit = now + (m_boundWindow != EGL_NO_SURFACE ? commitInterval : frameInterval);
+    callOnMainThread([this] {
+        Client* client;
+        {
+            Locker locker { m_lock };
+            m_commitQueued = false;
+            client = m_client;
+        }
+        if (client)
+            client->presentationDidScroll();
+    });
+}
+
+void PresentationThread::run()
+{
+    WTF::SymbianSystem::raiseCurrentThreadPriorityAboveUI();
+    IntPoint drawnPosition;
+    bool drawn = false;
+    MonotonicTime lastFrame;
+    unsigned quickSwaps = 0;
+    int timeout = -1;
+    while (true) {
+        if (timeout)
+            s_touchSource->wait(timeout);
+        updateWindow();
+        MonotonicTime now = MonotonicTime::now();
+        RefPtr<PageScene> scene;
+        IntPoint position;
+        bool hasWindow;
+        {
+            Locker locker { m_lock };
+            for (TouchSample sample; s_touchSource->next(sample);)
+                handleTouch(sample);
+            hasWindow = m_boundWindow != EGL_NO_SURFACE;
+            if (!hasWindow)
+                drawn = false;
+            // Where swapping does not wait for the display.
+            Seconds untilFrame = lastFrame + frameInterval - now;
+            constexpr unsigned swapsAhead = 4;
+            if (m_flinging && quickSwaps > swapsAhead && untilFrame > 1_ms) {
+                timeout = std::max(1, static_cast<int>(untilFrame.milliseconds()));
+                continue;
+            }
+            advance(now);
+            position = roundedIntPoint(m_position);
+            if (m_client && position != m_pagePosition && !m_commitQueued && now >= m_nextCommit)
+                queueCommit(now);
+            bool newScene = false;
+            if (hasWindow && m_nextScene) {
+                if (m_scene)
+                    m_retiredScenes.append({ m_frame, m_scene.releaseNonNull() });
+                m_scene = std::exchange(m_nextScene, nullptr);
+                newScene = true;
+            }
+            if (newScene || !drawn)
+                m_uploadedScene = nullptr;
+            if (hasWindow && m_scene && (newScene || !drawn || position != drawnPosition)) {
+                scene = m_scene;
+                m_stats.scenes += newScene;
+            }
+            timeout = -1;
+            auto wakeAt = [&](MonotonicTime time) {
+                int wait = std::max(0, static_cast<int>(std::ceil((time - now).milliseconds())));
+                timeout = timeout < 0 ? wait : std::min(timeout, wait);
+            };
+            if (m_waiting)
+                wakeAt(m_waitDeadline);
+            if (m_flinging)
+                scene ? wakeAt(now) : wakeAt(now + frameInterval);
+            if (m_client && position != m_pagePosition && !m_commitQueued)
+                wakeAt(m_nextCommit);
+            if (!m_flinging && !m_panning && !m_touching && m_stats.frames > 1 && frameStatsEnabled()) {
+                WTFLogAlways("scroll: %u frames in %.0f ms, worst %.0f ms, %u scenes, %u with gaps", m_stats.frames,
+                    (m_stats.last - m_stats.start).milliseconds(), m_stats.worst.milliseconds(), m_stats.scenes, m_stats.gaps);
+                m_stats = { };
+            }
+        }
+        if (!scene)
+            continue;
+        draw(*scene, position);
+        EGLSurface window = eglGetCurrentSurface(EGL_DRAW);
+        if (!eglSwapBuffers(m_display, window)) {
+            fail("the window takes no frame"_s);
+            continue;
+        }
+        // An error flag read waits for the GPU: only as the drawing starts.
+        if (m_checkedFrames < 2) {
+            ++m_checkedFrames;
+            if (GLenum error = glGetError(); error != GL_NO_ERROR) {
+                WTFLogAlways("Presentation thread: GL error 0x%x", error);
+                fail("GL error"_s);
+                continue;
+            }
+            WTFLogAlways("Presentation thread: presented %dx%d, %zu rectangles", scene->viewSize.width(), scene->viewSize.height(), scene->quads.size());
+        }
+        drawn = true;
+        drawnPosition = position;
+        now = MonotonicTime::now();
+        quickSwaps = now - lastFrame < 10_ms ? quickSwaps + 1 : 0;
+        lastFrame = now;
+        {
+            Locker locker { m_lock };
+            ++m_frame;
+            if (m_panning || m_flinging) {
+                ++m_stats.frames;
+                m_stats.gaps += m_drewGap;
+                if (m_stats.last)
+                    m_stats.worst = std::max(m_stats.worst, lastFrame - m_stats.last);
+                m_stats.last = lastFrame;
+            }
+        }
+    }
+}
+
+// The thread's part: drawing.
+
+void PresentationThread::updateWindow()
+{
+    EGLSurface wanted;
+    EGLSurface bound;
+    {
+        Locker locker { m_lock };
+        wanted = m_window;
+        bound = m_boundWindow;
+    }
+    if (wanted == bound)
+        return;
+    bool success = bindWindow(wanted);
+    {
+        Locker locker { m_lock };
+        // Never keep one the main thread waits for.
+        m_boundWindow = success ? wanted : EGL_NO_SURFACE;
+        m_windowCondition.notifyAll();
+    }
+    if (!success)
+        fail("the context does not take the window"_s);
+}
+
+bool PresentationThread::bindWindow(EGLSurface window)
+{
+    if (window == EGL_NO_SURFACE) {
+        glFlush();
+        return eglMakeCurrent(m_display, m_parking, m_parking, m_context) || eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    }
+    if (m_context == EGL_NO_CONTEXT && !prepareContext())
+        return false;
+    if (!eglMakeCurrent(m_display, window, window, m_context))
+        return false;
+    eglSwapInterval(m_display, 1);
+    return m_vertexBuffers[0] || prepareState();
+}
+
+bool PresentationThread::prepareContext()
+{
+    static const EGLint contextAttributes[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
+    static const EGLint surfaceAttributes[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
+    m_context = eglCreateContext(m_display, m_config, m_sharing, contextAttributes);
+    if (m_context == EGL_NO_CONTEXT)
+        return false;
+    m_parking = eglCreatePbufferSurface(m_display, m_config, surfaceAttributes);
+    return true;
+}
+
+void PresentationThread::fail(ASCIILiteral reason)
+{
+    WTFLogAlways("Presentation thread: %s (EGL 0x%x), leaving frames to the main thread", reason.characters(), eglGetError());
+    bindWindow(EGL_NO_SURFACE);
+    {
+        Locker locker { m_lock };
+        m_failed = true;
+        m_window = EGL_NO_SURFACE;
+        m_boundWindow = EGL_NO_SURFACE;
+        m_windowCondition.notifyAll();
+    }
+    callOnMainThread([this] {
+        Client* client;
+        {
+            Locker locker { m_lock };
+            client = m_client;
+        }
+        if (client)
+            client->presentationDidFail();
+    });
+}
+
+static GLuint compile(GLenum type, const char* first, const char* second)
+{
+    GLuint shader = glCreateShader(type);
+    const char* sources[] = { first, second };
+    glShaderSource(shader, 2, sources, nullptr);
+    glCompileShader(shader);
+    GLint compiled = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
+    if (compiled)
+        return shader;
+    char log[256] { };
+    glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
+    WTFLogAlways("Presentation thread: shader: %s", log);
+    glDeleteShader(shader);
+    return 0;
+}
+
+bool PresentationThread::prepareProgram(unsigned kind)
+{
+    constexpr auto* vertexSource =
+        "attribute vec4 a_vertex; attribute vec2 a_mask; uniform vec2 u_scale; uniform vec2 u_offset; varying vec2 v_texture; varying vec2 v_mask;"
+        "void main() { gl_Position = vec4((a_vertex.xy + u_offset) * u_scale + vec2(-1.0, 1.0), 0.0, 1.0); v_texture = a_vertex.zw; v_mask = a_mask; }";
+    constexpr auto* fragmentSource =
+        "\nprecision mediump float; varying vec2 v_texture; varying vec2 v_mask; uniform vec4 u_paint;"
+        "\n#ifdef TEXTURE\nuniform sampler2D u_texture;\n#endif"
+        "\n#ifdef MASK\nuniform sampler2D u_mask;\n#endif"
+        "\n#ifdef ROUND\nuniform vec4 u_box; uniform float u_radius;"
+        "float cover() { vec2 d = abs(gl_FragCoord.xy - u_box.xy) - u_box.zw + u_radius;"
+        "return clamp(u_radius + 0.5 - length(max(d, 0.0)), 0.0, 1.0); }\n#endif"
+        "\nvoid main() {\n#ifdef TEXTURE\nvec4 color = texture2D(u_texture, v_texture) * u_paint.a;\n#else\nvec4 color = u_paint;\n#endif"
+        "\n#ifdef ROUND\ncolor *= cover();\n#endif\n#ifdef MASK\ncolor *= texture2D(u_mask, v_mask).a;\n#endif\ngl_FragColor = color; }";
+    char defines[64];
+    snprintf(defines, sizeof(defines), "%s%s%s", kind & drawsTexture ? "#define TEXTURE 1\n" : "", kind & drawsRound ? "#define ROUND 1\n" : "", kind & drawsMasked ? "#define MASK 1\n" : "");
+    GLuint vertex = compile(GL_VERTEX_SHADER, "", vertexSource);
+    GLuint fragment = compile(GL_FRAGMENT_SHADER, defines, fragmentSource);
+    if (!vertex || !fragment)
+        return false;
+    auto& program = m_programs[kind];
+    program.name = glCreateProgram();
+    glAttachShader(program.name, vertex);
+    glAttachShader(program.name, fragment);
+    glBindAttribLocation(program.name, 0, "a_vertex");
+    glBindAttribLocation(program.name, 1, "a_mask");
+    glLinkProgram(program.name);
+    glDeleteShader(vertex);
+    glDeleteShader(fragment);
+    GLint linked = GL_FALSE;
+    glGetProgramiv(program.name, GL_LINK_STATUS, &linked);
+    if (!linked)
+        return false;
+    program.viewScale = glGetUniformLocation(program.name, "u_scale");
+    program.offset = glGetUniformLocation(program.name, "u_offset");
+    program.paint = glGetUniformLocation(program.name, "u_paint");
+    program.box = glGetUniformLocation(program.name, "u_box");
+    program.radius = glGetUniformLocation(program.name, "u_radius");
+    glUseProgram(program.name);
+    if (kind & drawsMasked)
+        glUniform1i(glGetUniformLocation(program.name, "u_mask"), 1);
+    return true;
+}
+
+bool PresentationThread::prepareState()
+{
+    // The others when a page needs them.
+    if (!prepareProgram(0) || !prepareProgram(drawsTexture))
+        return false;
+    glGenBuffers(m_vertexBuffers.size(), m_vertexBuffers.data());
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_DITHER);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glActiveTexture(GL_TEXTURE0);
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    return true;
+}
+
+static FloatRect boundsOf(const std::array<FloatPoint, 4>& points)
+{
+    float left = std::min({ points[0].x(), points[1].x(), points[2].x(), points[3].x() });
+    float top = std::min({ points[0].y(), points[1].y(), points[2].y(), points[3].y() });
+    float right = std::max({ points[0].x(), points[1].x(), points[2].x(), points[3].x() });
+    float bottom = std::max({ points[0].y(), points[1].y(), points[2].y(), points[3].y() });
+    return { left, top, right - left, bottom - top };
+}
+
+void PresentationThread::draw(const PageScene& scene, const IntPoint& position)
+{
+    const FloatRect view(FloatPoint(), scene.viewSize);
+    if (m_uploadedScene != &scene) {
+        m_uploadedScene = &scene;
+        constexpr unsigned vertexFloats = 6;
+        Vector<GLfloat, 1024> vertices;
+        vertices.reserveInitialCapacity(scene.quads.size() * 4 * vertexFloats);
+        for (auto& quad : scene.quads) {
+            constexpr GLfloat corners[4][2] = { { 0, 0 }, { 0, 1 }, { 1, 0 }, { 1, 1 } };
+            for (unsigned i = 0; i < 4; ++i) {
+                vertices.append(quad.points[i].x());
+                vertices.append(quad.points[i].y());
+                vertices.append(corners[i][0]);
+                vertices.append(corners[i][1]);
+                auto mask = quad.mask < 0 ? FloatPoint() : scene.masks[quad.mask].toTexture.mapPoint(quad.points[i]);
+                vertices.append(mask.x());
+                vertices.append(mask.y());
+            }
+        }
+        // Not the one the last frame reads.
+        m_vertexBuffer = (m_vertexBuffer + 1) % m_vertexBuffers.size();
+        glBindBuffer(GL_ARRAY_BUFFER, m_vertexBuffers[m_vertexBuffer]);
+        glBufferData(GL_ARRAY_BUFFER, vertices.sizeInBytes(), vertices.span().data(), GL_STREAM_DRAW);
+        glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, vertexFloats * sizeof(GLfloat), nullptr);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, vertexFloats * sizeof(GLfloat), reinterpret_cast<const void*>(4 * sizeof(GLfloat)));
+    }
+    glDisable(GL_SCISSOR_TEST);
+    glViewport(0, 0, scene.viewSize.width(), scene.viewSize.height());
+    auto background = scene.background.resolved();
+    glClearColor(background.red, background.green, background.blue, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    Vector<FloatSize, 8> offsets;
+    for (unsigned i = 0; i < scene.groups.size(); ++i)
+        offsets.append(scene.groupOffset(i, position));
+
+    const Program* current = nullptr;
+    unsigned preparedPrograms = 0;
+    FloatSize offset;
+    std::array<SRGBA<float>, 8> paints;
+    unsigned texture = 0;
+    int blends = -1;
+    IntRect scissor;
+    bool scissorEnabled = false;
+    float documentTop = view.maxY();
+    float documentBottom = 0;
+    for (unsigned index = 0; index < scene.quads.size(); ++index) {
+        auto& quad = scene.quads[index];
+        FloatRect bounds = boundsOf(quad.points);
+        bounds.move(offsets[quad.group]);
+        FloatRect clip = view;
+        FloatRect round;
+        float radius = 0;
+        for (int i = quad.clip; i >= 0; i = scene.clips[i].parent) {
+            FloatRect rect = scene.clips[i].rect;
+            rect.move(offsets[scene.clips[i].group]);
+            clip.intersect(rect);
+            if (scene.clips[i].radius && !radius) {
+                round = rect;
+                radius = std::min({ scene.clips[i].radius, rect.width() / 2, rect.height() / 2 });
+            }
+        }
+        FloatRect visible = intersection(clip, bounds);
+        if (visible.isEmpty())
+            continue;
+        if (quad.group == PageScene::documentGroup) {
+            documentTop = std::min(documentTop, visible.y());
+            documentBottom = std::max(documentBottom, visible.maxY());
+        }
+        if (radius) {
+            // Only what reaches into a corner needs the shader that rounds.
+            FloatRect inner = round;
+            inner.inflateX(-radius);
+            FloatRect middle = round;
+            middle.inflateY(-radius);
+            if (inner.contains(visible) || middle.contains(visible))
+                radius = 0;
+        }
+
+        unsigned kind = (quad.texture ? drawsTexture : 0) | (radius ? drawsRound : 0) | (quad.mask >= 0 ? drawsMasked : 0);
+        auto& program = m_programs[kind];
+        if (!program.name && !prepareProgram(kind))
+            continue;
+        bool prepared = preparedPrograms & (1 << kind);
+        if (current != &program) {
+            glUseProgram(program.name);
+            current = &program;
+            if (!prepared)
+                glUniform2f(program.viewScale, 2 / view.width(), -2 / view.height());
+            offset = offsets[quad.group];
+            glUniform2f(program.offset, offset.width(), offset.height());
+        } else if (offset != offsets[quad.group]) {
+            offset = offsets[quad.group];
+            glUniform2f(program.offset, offset.width(), offset.height());
+        }
+        SRGBA<float> paint = quad.texture ? SRGBA<float> { 0, 0, 0, quad.opacity } : quad.color;
+        if (!prepared || paints[kind] != paint) {
+            paints[kind] = paint;
+            auto components = paint.resolved();
+            glUniform4f(program.paint, components.red, components.green, components.blue, components.alpha);
+        }
+        preparedPrograms |= 1 << kind;
+        if (radius) {
+            FloatPoint center = round.center();
+            glUniform4f(program.box, center.x(), view.height() - center.y(), round.width() / 2, round.height() / 2);
+            glUniform1f(program.radius, radius);
+        }
+        if (quad.texture && quad.texture->id() != texture) {
+            texture = quad.texture->id();
+            glBindTexture(GL_TEXTURE_2D, texture);
+        }
+        if (quad.mask >= 0) {
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, scene.masks[quad.mask].texture->id());
+            glActiveTexture(GL_TEXTURE0);
+        }
+        bool blend = quad.blends || radius;
+        if (blends != blend) {
+            blends = blend;
+            blend ? glEnable(GL_BLEND) : glDisable(GL_BLEND);
+        }
+        bool clipped = !clip.contains(bounds) && !clip.contains(view);
+        if (clipped) {
+            IntRect box = roundedIntRect(clip);
+            if (!scissorEnabled)
+                glEnable(GL_SCISSOR_TEST);
+            if (!scissorEnabled || box != scissor)
+                glScissor(box.x(), scene.viewSize.height() - box.maxY(), box.width(), box.height());
+            scissor = box;
+            scissorEnabled = true;
+        } else if (scissorEnabled) {
+            glDisable(GL_SCISSOR_TEST);
+            scissorEnabled = false;
+        }
+        glDrawArrays(GL_TRIANGLE_STRIP, index * 4, 4);
+    }
+    m_drewGap = documentTop > 0 || documentBottom < view.maxY();
+}
+
+} // namespace WebKitSymbian
+#endif

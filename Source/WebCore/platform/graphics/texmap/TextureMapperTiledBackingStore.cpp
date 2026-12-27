@@ -172,6 +172,28 @@ sk_sp<SkImage> TextureMapperTiledBackingStore::skiaImage()
     return m_skiaContentsImage;
 }
 
+bool TextureMapperTiledBackingStore::sceneTiles(TextureMapper& textureMapper, Vector<SceneTile>& tiles)
+{
+    updateContentsFromImageIfNeeded(textureMapper);
+    FloatRect whole = rect();
+    if (whole.isEmpty())
+        return true;
+    auto append = [&](const TextureMapperTile& tile) {
+        if (auto texture = tile.texture()) {
+            FloatRect part = tile.rect();
+            part.scale(1 / whole.width(), 1 / whole.height());
+            tiles.append({ texture.releaseNonNull(), part });
+        }
+    };
+    for (auto& tile : m_tiles)
+        append(tile);
+    for (auto& tile : m_coverageTiles) {
+        if (tile.painted)
+            append(tile.tile);
+    }
+    return true;
+}
+
 bool TextureMapperTiledBackingStore::updateSkiaBackingStore(SkiaBackingStore& backingStore, TextureMapper& textureMapper)
 {
     updateContentsFromImageIfNeeded(textureMapper);
@@ -411,15 +433,17 @@ bool TextureMapperTiledBackingStore::paintCoverageTiles(const Vector<CoveragePai
         MonotonicTime copyStart = MonotonicTime::now();
         // Drawing into a texture that a queued frame samples waits for that
         // frame on a tile-based GPU: an on-screen tile gets a new texture,
-        // with the old contents copied for a partial repaint.
+        // with the old contents copied for a partial repaint. So does one
+        // that a scene still shows.
+        constexpr unsigned textureReferencesOfTile = 3; // The tile, the pool and this loop.
         for (auto& entry : paints) {
             auto& coverageTile = m_coverageTiles[entry.index];
             auto old = coverageTile.tile.texture();
-            if (!coverageTile.valid || !old)
+            if (!old || (!coverageTile.valid && old->refCount() <= textureReferencesOfTile))
                 continue;
             IntRect tileRect = enclosingIntRect(coverageTile.tile.rect());
             auto fresh = BitmapTexturePool::singleton().acquireTexture(tileRect.size(), { BitmapTexture::Flags::SupportsAlpha });
-            if (entry.rect != tileRect) {
+            if (coverageTile.valid && entry.rect != tileRect) {
                 auto image = SkiaBackingStore::imageForTexture(*old);
                 if (!image)
                     continue;
@@ -467,7 +491,7 @@ bool TextureMapperTiledBackingStore::paintCoverageTiles(const Vector<CoveragePai
         s_paintSplit.raster += MonotonicTime::now() - rasterStart;
         if (painted) {
             for (auto& entry : paints) {
-                m_coverageTiles[entry.index].valid = true;
+                m_coverageTiles[entry.index].valid = m_coverageTiles[entry.index].painted = true;
                 addSkiaDamage(entry.rect);
             }
             static bool logged;
@@ -503,7 +527,7 @@ bool TextureMapperTiledBackingStore::paintCoverageTiles(const Vector<CoveragePai
             IntRect target = entry.rect;
             target.move(-tileRect.x(), -tileRect.y());
             coverageTile.tile.texture()->updateContents(image.get(), target, IntPoint(entry.rect.x() - area.x(), entry.rect.y() - area.y()));
-            coverageTile.valid = true;
+            coverageTile.valid = coverageTile.painted = true;
 #if OS(SYMBIAN) && USE(SKIA)
             addSkiaDamage(entry.rect);
 #endif
@@ -595,7 +619,7 @@ bool TextureMapperTiledBackingStore::updateContentsWithCoverage(TextureMapper& t
                     }
                 }
                 if (!exists)
-                    m_coverageTiles.append({ TextureMapperTile(FloatRect(tileRect)), false });
+                    m_coverageTiles.append({ TextureMapperTile(FloatRect(tileRect)), false, false });
             }
         }
     }

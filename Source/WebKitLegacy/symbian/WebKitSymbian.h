@@ -242,6 +242,11 @@ public:
     static void setGPURasterizationEnabled(bool);
     // Off gives the compositor a GL context of its own beside Skia's.
     static void setSharedGLContextEnabled(bool);
+    // Scroll and present the page on a thread of its own, which takes touches
+    // from the source; without one, or off, the main thread does it. Set
+    // before the first setNativeWindow().
+    static void setTouchSource(TouchSource*);
+    static void setPresentationThreadEnabled(bool);
     // Draw backdrop-filter (off by default: it costs about 10 ms a frame on a
     // Nokia 808; without it the element shows the page under it unfiltered).
     static void setBackdropFiltersEnabled(bool);
@@ -304,8 +309,11 @@ public:
     // Returns the accepted capacity; zero retains the mouse-only fallback.
     virtual unsigned setTouchCapabilities(unsigned) { return 0; }
     // Each frame includes stationary contacts as well as changed contacts.
+    // gesture is that of the first finger's TouchSample, or 0.
     // Returns true only when an unprevented single-finger tap clicked.
-    virtual bool handleTouch(const TouchPoint*, unsigned, unsigned /* modifiers */) { return false; }
+    virtual bool handleTouch(const TouchPoint*, unsigned, unsigned /* modifiers */, unsigned /* gesture */ = 0) { return false; }
+    // The view's name in the samples of the touch source.
+    virtual void setTouchView(int) { }
     // Native input may open only after a direct tap on the field still focused.
     virtual bool lastTapWasOnFocusedEditableElement() const { return false; }
     virtual void cancelTouches() { }

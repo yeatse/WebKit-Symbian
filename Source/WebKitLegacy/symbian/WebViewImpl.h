@@ -27,6 +27,8 @@
 #include "WebKitSymbian.h"
 #include "SymbianDownloadManager.h"
 #include "SymbianTouchGesture.h"
+#include <WebCore/Document.h>
+#include <WebCore/FloatSize.h>
 #include <WebCore/IntPoint.h>
 #include <WebCore/IntRect.h>
 #include <WebCore/IntSize.h>
@@ -99,6 +101,9 @@ public:
     bool requiresNativeVideoWindow() const final;
     unsigned maximumTouchPoints() const { return m_touchCapacity; }
     void cancelTouches() final;
+    int touchView() const { return m_touchView; }
+    // Whether the frame shows another document since the last call.
+    bool takeNewDocument();
 
 private:
     // WebView
@@ -131,7 +136,8 @@ private:
     void setMediaPlaybackRequiresUserGesture(bool) final;
     void handlePointer(PointerEvent, int x, int y) final;
     unsigned setTouchCapabilities(unsigned) final;
-    bool handleTouch(const TouchPoint*, unsigned count, unsigned modifiers) final;
+    bool handleTouch(const TouchPoint*, unsigned count, unsigned modifiers, unsigned gesture) final;
+    void setTouchView(int view) final { m_touchView = view; }
     bool lastTapWasOnFocusedEditableElement() const final { return m_lastTapWasOnFocusedEditableElement; }
     void cancelDOMTouches();
     void scrollBy(int dx, int dy) final;
@@ -192,6 +198,21 @@ private:
     bool m_touchAllowsDoubleTap { true };
     Vector<TouchPoint> m_touchPoints;
     TouchGesture m_touchGesture;
+    int m_touchView { 0 };
+    bool m_touchScrolledElsewhere { false }; // by the presentation thread
+    bool m_touchWasScroll { false };
+    WebCore::IntPoint m_touchStart;
+    WeakPtr<WebCore::Document, WebCore::WeakPtrImplWithEventTargetData> m_scrolledDocument;
+
+    // Of a box that scrolls on the main thread.
+    void startFling(const WebCore::IntPoint&, const WebCore::FloatSize& velocity);
+    void continueFling();
+    bool scrollsOnMainThread(const WebCore::IntPoint&) const;
+    WebCore::Timer m_flingTimer;
+    WebCore::IntPoint m_flingPoint;
+    WebCore::FloatSize m_flingVelocity;
+    WebCore::IntSize m_flingDone;
+    MonotonicTime m_flingStart;
 
     // Legacy mouse-only fallback when no native digitizer is available.
     bool m_pointerDown { false };

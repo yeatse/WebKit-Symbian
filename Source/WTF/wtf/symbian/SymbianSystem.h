@@ -52,6 +52,10 @@ void lowerCurrentThreadPriority();
 // still runs while the UI thread is busy.
 void raiseCurrentThreadPriorityToNormal();
 
+// Runs the calling thread before the UI thread, for one that seldom runs and
+// not for long, and lets it call system libraries that leave.
+void raiseCurrentThreadPriorityAboveUI();
+
 // Moves the thread of an openCurrentThread() handle to the UI thread's
 // priority, or back below it: for a thread the UI thread is about to wait
 // for, which threads of the UI thread's priority would otherwise hold back.

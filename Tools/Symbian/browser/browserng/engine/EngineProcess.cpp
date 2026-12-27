@@ -142,6 +142,7 @@ void CEngineProcess::ConstructL()
     User::LeaveIfError(iStateChunk.Open(EStateChunkSlot));
     User::LeaveIfError(iSync.Open(ESyncSemaphoreSlot));
     iState = reinterpret_cast<TState*>(iStateChunk.Base());
+    User::LeaveIfError(iTouches.Open(iStateChunk.Base()));
     iDownloads = new (ELeave) CEngineDownloads(*iChannel, reinterpret_cast<TUint8*>(iState + 1));
     iWatcher = new (ELeave) CClientWatcher(*this);
     iWatcher->StartL();
@@ -166,6 +167,8 @@ void CEngineProcess::ConstructL()
     WebView::setSkiaCompositionEnabled(BrowserSetting("skia-compositor"));
     WebView::setGPURasterizationEnabled(BrowserSetting("gpu-raster"));
     WebView::setSharedGLContextEnabled(BrowserSetting("shared-gl-context"));
+    WebView::setTouchSource(&iTouches);
+    WebView::setPresentationThreadEnabled(BrowserSetting("scroll-thread"));
 #endif
 #if SYMBIAN_BROWSER_MEDIA
     WebView::setMediaEnabled(true);

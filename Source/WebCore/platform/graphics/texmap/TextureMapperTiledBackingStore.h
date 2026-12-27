@@ -45,6 +45,7 @@ public:
     bool updateSkiaBackingStore(SkiaBackingStore&, TextureMapper&) override;
     Vector<IntRect> takeSkiaDamage() override { return std::exchange(m_skiaDamage, { }); }
     sk_sp<SkImage> skiaImage() override;
+    bool sceneTiles(TextureMapper&, Vector<SceneTile>&) override;
 #endif
 
     void updateContentsScale(float);
@@ -100,6 +101,9 @@ private:
     struct CoverageTile {
         TextureMapperTile tile;
         bool valid { false };
+        // Painted once, if not since the last change: better than a gap for
+        // a scene that shows more than the last frame did.
+        bool painted { false };
     };
     void clearCoverageTiles();
     void removeCoverageTile(size_t index);

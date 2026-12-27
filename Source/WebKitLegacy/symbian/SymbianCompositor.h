@@ -5,6 +5,7 @@
 
 #if USE(GRAPHICS_LAYER_TEXTURE_MAPPER)
 #include <WebCore/GraphicsLayerClient.h>
+#include "PresentationThread.h"
 #include "WebKitSymbianFrameStats.h"
 #include <WebCore/Timer.h>
 #include <cstdint>
@@ -24,7 +25,7 @@ class TextureMapper;
 namespace WebKitSymbian {
 class WebViewImpl;
 
-class SymbianCompositor final : public WebCore::GraphicsLayerClient {
+class SymbianCompositor final : public WebCore::GraphicsLayerClient, private PresentationThread::Client {
 public:
     static std::unique_ptr<SymbianCompositor> create(WebViewImpl&, void* nativeWindow);
     ~SymbianCompositor();
@@ -48,6 +49,19 @@ private:
     void notifySubsequentFlushRequired(const WebCore::GraphicsLayer*) final;
     void paintContents(const WebCore::GraphicsLayer&, WebCore::GraphicsContext&, const WebCore::FloatRect&, OptionSet<WebCore::GraphicsLayerPaintBehavior>) final;
     float deviceScaleFactor() const final;
+
+    // PresentationThread::Client
+    void presentationDidScroll() final;
+    void presentationDidFail() final;
+    bool usesPresentationThread();
+    void updateScrollPosition();
+    void updatePageState();
+    // Null when the thread cannot show the page.
+    RefPtr<WebCore::PageScene> createScene();
+    bool giveWindowToThread();
+    bool takeWindowFromThread();
+    enum class ThreadResult { NotPresented, Presented, Unchanged };
+    ThreadResult presentOnThread();
 
     WebViewImpl& m_view;
     void* m_nativeWindow;
@@ -74,6 +88,15 @@ private:
     bool wrapWindowForSkia();
     void recordDamage(const WebCore::Damage&, bool fullDamage, bool emptyDamage);
     void releaseSkiaFrame();
+
+    bool m_attachedToThread { false };
+    bool m_threadHasWindow { false };
+    RefPtr<WebCore::PageScene> m_presentedScene;
+    ASCIILiteral m_unsupportedReason;
+    // Until then the main thread keeps the window.
+    MonotonicTime m_threadPausedUntil;
+    unsigned m_threadScenes { 0 };
+    bool m_retryThread { false };
 
     struct SkiaFrame;
     std::unique_ptr<SkiaFrame> m_skiaFrame;

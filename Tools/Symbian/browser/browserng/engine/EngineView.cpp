@@ -84,6 +84,7 @@ void CEngineView::ConstructL(TInt aTouchPoints)
     }
 #endif
     iWebView = WebView::create(*this, iRect.Width(), iRect.Height());
+    iWebView->setTouchView(iIdentifier);
     iTouchTracker = SymbianBrowser::TouchTracker(iWebView->setTouchCapabilities(Max(1, aTouchPoints)));
     iDirty.Reset(TRect(iRect.Size()));
 }
@@ -280,11 +281,13 @@ void CEngineView::HandlePointer(const TInt32* aArguments)
         modifiers |= ControlKey;
     if (static_cast<TUint>(aArguments[4]) & EModifierAlt)
         modifiers |= AltKey;
+    if (!pointer)
+        iGesture = TEngineTouches::Gesture(iIdentifier, aArguments[5]);
     const TPoint screen = iRect.iTl + point;
     SymbianBrowser::TouchFrame frame;
     if (!iTouchTracker.update(state, pointer, point.iX, point.iY, screen.iX, screen.iY, pressure, frame))
         return;
-    if (iWebView->handleTouch(frame.points.data(), frame.count, modifiers)
+    if (iWebView->handleTouch(frame.points.data(), frame.count, modifiers, iGesture)
         && iWebView->lastTapWasOnFocusedEditableElement()) {
         iProcess.UpdateState(*this);
         iProcess.Channel().Send(ETappedField, iIdentifier);

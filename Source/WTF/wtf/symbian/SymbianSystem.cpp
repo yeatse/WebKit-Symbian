@@ -28,7 +28,7 @@
 
 #include <limits.h>
 #include <stdlib.h>
-#include <e32std.h>
+#include <e32base.h>
 #include <hal.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -61,6 +61,12 @@ void lowerCurrentThreadPriority()
 void raiseCurrentThreadPriorityToNormal()
 {
     RThread().SetPriority(EPriorityNormal);
+}
+
+void raiseCurrentThreadPriorityAboveUI()
+{
+    RThread().SetPriority(EPriorityMuchMore);
+    CTrapCleanup::New();
 }
 
 // On unless the embedder turns it off: with the threads below the UI thread,

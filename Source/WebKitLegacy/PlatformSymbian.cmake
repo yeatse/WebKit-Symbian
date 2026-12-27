@@ -8,6 +8,7 @@ list(APPEND WebKitLegacy_SOURCES
     symbian/SocketStreamHandleImplSymbian.cpp
     symbian/WebResourceLoadSchedulerSymbian.cpp
     symbian/BackForwardList.cpp
+    symbian/PresentationThread.cpp
     symbian/SymbianChromeClient.cpp
     symbian/SymbianClipboard.cpp
     symbian/SymbianDownload.cpp

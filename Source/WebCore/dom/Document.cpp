@@ -9730,6 +9730,33 @@ bool Document::hasTouchEventHandlers() const
 
     return !m_touchEventTargets.isEmptyIgnoringNullReferences() || !touchEventHandlerCountsIsEmpty;
 }
+
+bool Document::hasActiveTouchEventHandlers() const
+{
+    auto hasActiveListener = [](EventTarget& target) {
+        for (auto& type : { eventNames().touchstartEvent, eventNames().touchmoveEvent }) {
+            for (auto& listener : target.eventListeners(type)) {
+                if (!listener->isPassive())
+                    return true;
+            }
+        }
+        return false;
+    };
+    unsigned checked = 0;
+    for (auto handler : m_touchEventTargets) {
+        Ref node = handler.key;
+        // The document also stands for listeners of the window.
+        if (RefPtr document = dynamicDowncast<Document>(node)) {
+            if (document != this && document->hasActiveTouchEventHandlers())
+                return true;
+            if (document == this && window() && hasActiveListener(*window()))
+                return true;
+        }
+        if (hasActiveListener(node) || ++checked > 200)
+            return true;
+    }
+    return false;
+}
 #endif
 
 DocumentLoader* Document::loader() const

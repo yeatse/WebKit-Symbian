@@ -112,6 +112,17 @@ TDrag* CEngineClient::Drags() const
     return iState ? reinterpret_cast<TDrag*>(iStateChunk.Base() + KDragsOffset) : NULL;
     }
 
+void CEngineClient::AddTouch(const TTouch& aTouch)
+    {
+    if (!iState || !iTouch.Handle())
+        return;
+    TTouches& touches = *reinterpret_cast<TTouches*>(iStateChunk.Base() + KTouchesOffset);
+    touches.iTouches[touches.iWritten % KTouchSlots] = aTouch;
+    // The members are volatile, which is enough on one core.
+    ++touches.iWritten;
+    iTouch.Signal();
+    }
+
 void CEngineClient::Shutdown()
     {
     if (iWatcher)
@@ -121,6 +132,7 @@ void CEngineClient::Shutdown()
     iProcess.Close();
     iStateChunk.Close();
     iSync.Close();
+    iTouch.Close();
     iState = NULL;
     iReady = EFalse;
     }
@@ -136,6 +148,7 @@ void CEngineClient::StartL()
     User::LeaveIfError(iStateChunk.CreateGlobal(KNullDesC, KSharedLength, KSharedLength));
     iState = reinterpret_cast<TState*>(iStateChunk.Base());
     User::LeaveIfError(iSync.CreateGlobal(KNullDesC, 0));
+    User::LeaveIfError(iTouch.CreateGlobal(KNullDesC, 0));
 
     TInt error = iProcess.Create(KEngineName, KNullDesC);
     Trace("engine process created:", error);
@@ -147,6 +160,8 @@ void CEngineClient::StartL()
         error = iProcess.SetParameter(EStateChunkSlot, iStateChunk);
     if (!error)
         error = iProcess.SetParameter(ESyncSemaphoreSlot, iSync);
+    if (!error)
+        error = iProcess.SetParameter(ETouchSemaphoreSlot, iTouch);
     TPckgBuf<TProcessId> identifier(RProcess().Id());
     if (!error)
         error = iProcess.SetParameter(EClientProcessSlot, identifier);

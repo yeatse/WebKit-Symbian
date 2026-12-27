@@ -22,6 +22,7 @@
 #include "Damage.h"
 #include "FilterOperations.h"
 #include "TextureMapperAnimation.h"
+#include "PageScene.h"
 #include "TextureMapperSolidColorLayer.h"
 #include <wtf/TZoneMalloc.h>
 #include <wtf/WeakPtr.h>
@@ -129,6 +130,8 @@ public:
 #if OS(SYMBIAN) && USE(SKIA)
     WEBCORE_EXPORT SkiaCompositingLayer& syncSkiaLayer(TextureMapper&);
     WEBCORE_EXPORT SkiaCompositingLayer& skiaLayer();
+    // After prepareForPainting and the update of the backing stores.
+    WEBCORE_EXPORT void addToScene(PageSceneBuilder&, TextureMapper&);
     void setSkiaNeedsDisplay() { m_skiaVisualDamage = true; }
     WEBCORE_EXPORT void setSkiaNeedsDisplay(const FloatRect&);
     void setSkiaBlendMode(BlendMode value) { if (m_skiaBlendMode != value) { m_skiaBlendMode = value; setSkiaNeedsDisplay(); } }
@@ -166,6 +169,9 @@ private:
 
     void processDescendantLayersFlatteningRequirements();
     void processFlatteningRequirements();
+#if OS(SYMBIAN) && USE(SKIA)
+    void addToScene(PageSceneBuilder&, TextureMapper&, PageSceneBuilder::Place, float opacity);
+#endif
     void computeFlattenedRegion(Region&, bool) const;
     void destroyFlattenedDescendantLayers();
 

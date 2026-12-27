@@ -37,6 +37,7 @@
 #include "CoordinatedAnimatedBackingStoreClient.h"
 #endif
 #if OS(SYMBIAN) && USE(SKIA)
+#include "PageScene.h"
 #include "SkiaCompositingLayer.h"
 #include "SkiaBackingStore.h"
 #include <skia/core/SkPathBuilder.h>
@@ -289,6 +290,114 @@ SkiaCompositingLayer& TextureMapperLayer::syncSkiaLayer(TextureMapper& mapper)
         children.append(child->syncSkiaLayer(mapper));
     layer.setChildren(WTF::move(children));
     return layer;
+}
+#endif
+
+#if OS(SYMBIAN) && USE(SKIA)
+void TextureMapperLayer::addToScene(PageSceneBuilder& builder, TextureMapper& mapper)
+{
+    addToScene(builder, mapper, { }, 1);
+}
+
+void TextureMapperLayer::addToScene(PageSceneBuilder& builder, TextureMapper& mapper, PageSceneBuilder::Place place, float opacity)
+{
+    // Frames that Skia composes start from full damage again.
+    if (m_backingStore)
+        m_backingStore->takeSkiaDamage();
+    m_damageInLayerCoordinateSpace = std::nullopt;
+    if (!isVisible())
+        return;
+    place.group = builder.groupFor(*this, place.group);
+    opacity *= m_currentOpacity;
+    const auto& transform = m_layerTransforms.combined;
+    const FloatRect bounds = layerRect();
+    if (hasMask()) {
+        auto& mask = *m_state.maskLayer;
+        Vector<TextureMapperPlatformLayer::SceneTile> tiles;
+        FloatRect maskBounds = mask.layerRect();
+        if (mask.m_backingStore) {
+            mask.m_backingStore->takeSkiaDamage();
+            mask.m_backingStore->sceneTiles(mapper, tiles);
+        }
+        if (tiles.size() != 1 || !builder.addMask(tiles[0].texture, mask.m_layerTransforms.combined, maskBounds, place))
+            builder.lacks("a mask"_s, transform, bounds);
+        auto shape = builder.addClip(mask.m_layerTransforms.combined, FloatRoundedRect(maskBounds), place.group, place.clip);
+        if (!shape)
+            return;
+        place.clip = *shape;
+    }
+    if (m_state.replicaLayer)
+        builder.lacks("a reflection"_s, transform, bounds);
+    if (hasFilters())
+        builder.lacks("a filter"_s, transform, bounds);
+    if (hasBackdrop() && !m_state.backdropLayer->m_state.filters.isEmpty())
+        builder.lacks("a backdrop filter"_s, transform, m_state.backdropFiltersRect.rect());
+    if (m_skiaBlendMode != BlendMode::Normal)
+        builder.lacks("a blend mode"_s, transform, bounds);
+    if (isFlattened() || m_state.preserves3D)
+        builder.lacks("a 3D scene"_s, transform, bounds);
+    if (m_state.shapeClip) {
+        auto shape = builder.addClip(transform, *m_state.shapeClip, place.group, place.clip);
+        if (!shape)
+            return;
+        place.clip = *shape;
+    }
+
+    if (m_state.visible && m_state.contentsVisible && !bounds.isEmpty()) {
+        Vector<TextureMapperPlatformLayer::SceneTile> tiles;
+        auto addTiles = [&](const FloatRect& rect, const PageSceneBuilder::Place& place, bool blends) {
+            for (auto& tile : tiles) {
+                FloatRect part = tile.rect;
+                part.scale(rect.width(), rect.height());
+                part.moveBy(rect.location());
+                builder.addTexture(tile.texture, transform, part, opacity, blends, place);
+            }
+            tiles.clear();
+        };
+        if (m_state.backgroundColor.isValid())
+            builder.addColor(m_state.backgroundColor, transform, bounds, opacity, place);
+        else if (m_backingStore) {
+            m_backingStore->sceneTiles(mapper, tiles);
+            addTiles(bounds, place, !m_state.contentsOpaque);
+        }
+        const auto& contents = m_state.contentsRect;
+        bool hasColor = m_state.solidColor.isVisible();
+        if ((hasColor || m_contentsLayer) && !contents.isEmpty()) {
+            std::optional<int> contentsClip = place.clip;
+            if (m_state.contentsClippingRect.hasNonZeroRadii() || !m_state.contentsClippingRect.rect().contains(contents))
+                contentsClip = builder.addClip(transform, m_state.contentsClippingRect, place.group, place.clip);
+            auto contentsPlace = place;
+            contentsPlace.clip = contentsClip.value_or(-1);
+            if (!contentsClip) {
+                // Nothing of it shows.
+            } else if (hasColor)
+                builder.addColor(m_state.solidColor, transform, contents, opacity, contentsPlace);
+            else if (!m_state.contentsTileSize.isEmpty() && m_state.contentsTileSize != contents.size())
+                builder.lacks("a tiled image"_s, transform, contents);
+            else if (m_contentsLayer->sceneTiles(mapper, tiles))
+                addTiles(contents, contentsPlace, true);
+            else
+                builder.lacks("a canvas or video"_s, transform, contents);
+        }
+    }
+
+    if (m_children.isEmpty())
+        return;
+    if ((m_state.masksToBounds || m_state.contentsRectClipsDescendants) && !m_state.preserves3D) {
+        std::optional<int> childClip;
+        if (m_state.contentsRectClipsDescendants)
+            childClip = builder.addClip(transform, m_state.contentsClippingRect, place.group, place.clip);
+        else {
+            auto clipTransform = transform;
+            clipTransform.translate(m_state.boundsOrigin.x(), m_state.boundsOrigin.y());
+            childClip = builder.addClip(clipTransform, FloatRoundedRect(bounds), place.group, place.clip);
+        }
+        if (!childClip)
+            return;
+        place.clip = *childClip;
+    }
+    for (auto* child : m_children)
+        child->addToScene(builder, mapper, place, opacity);
 }
 #endif
 

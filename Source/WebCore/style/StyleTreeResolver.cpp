@@ -445,6 +445,10 @@ auto TreeResolver::resolveElement(Element& element, const Style::ComputedStyle* 
     // FIXME: Track this exactly.
     if (!update.style->touchAction().isAuto() && !m_document->quirks().shouldDisablePointerEventsQuirk())
         m_document->setMayHaveElementsWithNonAutoTouchAction();
+#elif OS(SYMBIAN)
+    // Only what keeps a touch from scrolling the page.
+    if (!update.style->touchAction().isAuto() && !update.style->touchAction().isManipulation())
+        m_document->setMayHaveElementsWithNonAutoTouchAction();
 #endif
 #if ENABLE(EDITABLE_REGION)
     if (update.style->usedUserModify() != UserModify::ReadOnly)

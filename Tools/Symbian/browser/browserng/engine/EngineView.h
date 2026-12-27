@@ -102,6 +102,7 @@ private:
     CPageSurface* iSurface { nullptr };
     WebKitSymbian::WebView* iWebView { nullptr };
     SymbianBrowser::TouchTracker iTouchTracker;
+    unsigned iGesture { 0 }; // of the first finger
     uint64_t iDownload { 0 };
     TInt iAuthenticationDialog { 0 };
 

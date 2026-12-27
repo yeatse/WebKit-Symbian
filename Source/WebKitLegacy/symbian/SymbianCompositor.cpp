@@ -21,6 +21,13 @@
 #include <WebCore/GraphicsContext.h>
 #include <WebCore/GraphicsLayerTextureMapper.h>
 #include <WebCore/LocalFrameInlines.h>
+#include <WebCore/RenderLayer.h>
+#include <WebCore/RenderLayerBacking.h>
+#include <WebCore/RenderLayerCompositor.h>
+#include <WebCore/RenderLayerScrollableArea.h>
+#include <WebCore/RenderObjectInlines.h>
+#include <WebCore/RenderView.h>
+#include <WebCore/LocalFrameInlines.h>
 #include <WebCore/LocalFrameView.h>
 #include <WebCore/Page.h>
 #include <WebCore/PlatformDisplaySymbian.h>
@@ -190,6 +197,11 @@ bool SymbianCompositor::initialize()
 SymbianCompositor::~SymbianCompositor()
 {
     prepareForDestruction();
+    if (m_attachedToThread) {
+        takeWindowFromThread();
+        PresentationThread::singleton().detach(*this);
+    }
+    m_presentedScene = nullptr;
     // GPU-backed layers must release their textures before their GL context.
     if (m_root)
         m_root->removeAllChildren();
@@ -571,6 +583,8 @@ bool SymbianCompositor::resize()
 {
     if (m_root->size() == FloatSize(m_view.size()))
         return true;
+    if (!takeWindowFromThread())
+        return false;
     if (!m_context->resizeWindowSurface(m_nativeWindow)) {
         WTFLogAlways("Symbian compositor: EGL resize failed: %s", GLContext::lastErrorString());
         return false;
@@ -629,6 +643,8 @@ bool SymbianCompositor::glStageFailed(const char* stage)
 // Runs once frames stop coming, so the last ones do not stay unchecked.
 void SymbianCompositor::checkGLAfterFrames()
 {
+    if (std::exchange(m_retryThread, false))
+        scheduleRenderingUpdate();
     if (m_rendering || m_checkGLStages || !m_context || !m_context->makeContextCurrent())
         return;
     m_framesSinceGLCheck = 0;
@@ -669,6 +685,7 @@ bool SymbianCompositor::render()
     WTF::MainThreadProfile::Scope profileScope(WTF::MainThreadProfile::Category::Frame);
     auto beforeRendering = WTF::MainThreadProfile::totals();
     MonotonicTime start = timing ? MonotonicTime::now() : MonotonicTime();
+    updateScrollPosition();
     m_view.page().isolatedUpdateRendering();
     if (timing && profileScope.active()) {
         // Split the render stage by kind, to find what runs in each frame.
@@ -734,6 +751,20 @@ bool SymbianCompositor::render()
         return retryAfterGLError();
     MonotonicTime backed = timing ? MonotonicTime::now() : MonotonicTime();
     bool hasRunningAnimations = false;
+    updatePageState();
+    if (auto result = presentOnThread(); result != ThreadResult::NotPresented) {
+        m_glCheckTimer.startOneShot(100_ms);
+        hasRunningAnimations = root.layer().descendantsOrSelfHaveRunningAnimations();
+        if (result == ThreadResult::Presented) {
+            m_idleFrames = 0;
+        } else if (!morePending)
+            ++m_idleFrames;
+        if (hasRunningAnimations)
+            scheduleAnimationFrame();
+        else if (morePending)
+            m_flushTimer.startOneShot(0_s);
+        return true;
+    }
     if (TextureMapper::skiaCompositionEnabled()) {
         auto& scene = root.layer().syncSkiaLayer(*m_textureMapper);
 #if ENABLE(VIDEO)
@@ -874,6 +905,195 @@ bool SymbianCompositor::render()
         m_flushTimer.startOneShot(0_s);
     }
     return true;
+}
+
+// Presentation on a thread of its own.
+
+bool SymbianCompositor::usesPresentationThread()
+{
+    if (!m_attachedToThread && PresentationThread::available())
+        m_attachedToThread = PresentationThread::singleton().attach(*this, m_view.touchView());
+    return m_attachedToThread;
+}
+
+void SymbianCompositor::presentationDidScroll()
+{
+    noteInput();
+    scheduleRenderingUpdate();
+}
+
+void SymbianCompositor::presentationDidFail()
+{
+    takeWindowFromThread();
+    PresentationThread::singleton().detach(*this);
+    m_attachedToThread = false;
+    scheduleRenderingUpdate();
+}
+
+void SymbianCompositor::updateScrollPosition()
+{
+    if (!usesPresentationThread())
+        return;
+    RefPtr view = m_view.page().localMainFrame()->view();
+    if (!view)
+        return;
+    auto& thread = PresentationThread::singleton();
+    if (m_view.takeNewDocument())
+        thread.resetScroll(view->scrollPosition());
+    IntPoint current = view->scrollPosition();
+    IntPoint wanted = thread.scrollPositionForPage(current);
+    if (wanted == current)
+        return;
+    view->setLastUserScrollType(LocalFrameView::UserScrollType::Explicit);
+    view->setScrollPosition(wanted);
+    thread.pageDidScroll(view->scrollPosition());
+}
+
+void SymbianCompositor::updatePageState()
+{
+    if (!m_attachedToThread)
+        return;
+    RefPtr view = m_view.page().localMainFrame()->view();
+    RefPtr document = m_view.page().localMainFrame()->document();
+    if (!view || !document)
+        return;
+    PresentationThread::PageState state;
+    state.viewSize = m_view.size();
+    state.scrollPosition = view->scrollPosition();
+    state.minimum = view->minimumScrollPosition();
+    state.maximum = view->maximumScrollPosition();
+    const IntRect visible(IntPoint(), m_view.size());
+    for (RefPtr<Frame> frame = &m_view.page().mainFrame(); frame; frame = frame->tree().traverseNext()) {
+        RefPtr localFrame = dynamicDowncast<LocalFrame>(*frame);
+        RefPtr frameView = localFrame ? localFrame->view() : nullptr;
+        if (!frameView)
+            continue;
+        if (RefPtr frameDocument = localFrame->document())
+            state.mainThreadDecides |= frameDocument->hasActiveTouchEventHandlers() || frameDocument->mayHaveElementsWithNonAutoTouchAction();
+        if (frameView != view && frameView->maximumScrollPosition() != frameView->minimumScrollPosition())
+            state.scrollers.append(frameView->contentsToWindow(IntRect(frameView->scrollPosition(), frameView->size())));
+        if (auto* areas = frameView->scrollableAreas()) {
+            for (auto& area : *areas) {
+                auto* layerArea = dynamicDowncast<RenderLayerScrollableArea>(area);
+                if (!layerArea || (!layerArea->hasScrollableHorizontalOverflow() && !layerArea->hasScrollableVerticalOverflow()))
+                    continue;
+                auto rect = frameView->contentsToWindow(layerArea->layer().renderer().absoluteBoundingBoxRect());
+                if (rect.intersects(visible) || state.scrollers.size() < 64)
+                    state.scrollers.append(rect);
+            }
+        }
+    }
+    PresentationThread::singleton().setPage(WTF::move(state));
+    // What the frame's scripts and layout did to the position.
+    PresentationThread::singleton().scrollPositionForPage(view->scrollPosition());
+}
+
+RefPtr<PageScene> SymbianCompositor::createScene()
+{
+    RefPtr view = m_view.page().localMainFrame()->view();
+    CheckedPtr renderView = m_view.page().localMainFrame()->contentRenderer();
+    if (!view || !renderView)
+        return nullptr;
+    Ref scene = PageScene::create();
+    scene->viewSize = m_view.size();
+    scene->scrollPosition = view->scrollPosition();
+    scene->scale = view->frameScaleFactor();
+    if (auto background = view->documentBackgroundColor(); background.isOpaque())
+        scene->background = background.toColorTypeLossy<SRGBA<float>>();
+    PageSceneBuilder builder(scene);
+    if (auto* scrolled = renderView->compositor().scrolledContentsLayer())
+        builder.setGroup(downcast<GraphicsLayerTextureMapper>(*scrolled).layer(), PageScene::documentGroup);
+    if (auto* objects = view->viewportConstrainedObjects()) {
+        for (auto& object : *objects) {
+            auto* backing = object.layer() ? object.layer()->backing() : nullptr;
+            auto* layer = backing ? backing->childForSuperlayers() : nullptr;
+            if (!layer)
+                continue;
+            unsigned group = PageScene::fixedGroup;
+            if (object.isStickilyPositioned()) {
+                auto& box = downcast<RenderBoxModelObject>(object);
+                if (box.enclosingClippingBoxForStickyPosition().second)
+                    continue;
+                StickyPositionViewportConstraints constraints;
+                scene->constrainingRect = box.constrainingRectForStickyPosition();
+                box.computeStickyPositionConstraints(constraints, scene->constrainingRect);
+                group = builder.addStickyGroup(constraints);
+            }
+            builder.setGroup(downcast<GraphicsLayerTextureMapper>(*layer).layer(), group);
+        }
+    }
+    downcast<GraphicsLayerTextureMapper>(*m_root).layer().addToScene(builder, *m_textureMapper);
+    auto reason = builder.unsupported();
+    if (reason != m_unsupportedReason) {
+        m_unsupportedReason = reason;
+        if (frameStatsEnabled())
+        if (frameStatsEnabled())
+            WTFLogAlways("Symbian compositor: %s", reason.isNull() ? "frames go to the presentation thread" : reason.characters());
+    }
+    if (!reason.isNull())
+        return nullptr;
+    return scene;
+}
+
+bool SymbianCompositor::giveWindowToThread()
+{
+    if (m_threadHasWindow)
+        return true;
+    EGLSurface window = m_context->parkWindowSurface();
+    if (!window)
+        return false;
+    m_threadHasWindow = true;
+    m_presentedScene = nullptr;
+    auto& display = PlatformDisplay::sharedDisplay();
+    PresentationThread::singleton().giveWindow(display.glDisplay().eglDisplay(), window, m_context->windowConfig(), m_context->platformContext());
+    return true;
+}
+
+bool SymbianCompositor::takeWindowFromThread()
+{
+    if (!m_threadHasWindow)
+        return true;
+    PresentationThread::singleton().takeWindow();
+    m_threadHasWindow = false;
+    m_presentedScene = nullptr;
+    m_forceFullDamage = true;
+    m_needsPresentation = true;
+    return m_context->unparkWindowSurface();
+}
+
+auto SymbianCompositor::presentOnThread() -> ThreadResult
+{
+    if (!m_attachedToThread || m_ownedContext || !TextureMapper::skiaCompositionEnabled())
+        return ThreadResult::NotPresented;
+    // A page that goes back and forth would pass the window every frame.
+    constexpr Seconds pause = 250_ms;
+    auto now = MonotonicTime::now();
+    RefPtr scene = createScene();
+    if (!scene) {
+        if (m_threadHasWindow)
+            m_threadPausedUntil = now + pause;
+        takeWindowFromThread();
+        return ThreadResult::NotPresented;
+    }
+    if (!m_threadHasWindow && now < m_threadPausedUntil) {
+        m_glCheckTimer.startOneShot(m_threadPausedUntil - now);
+        m_retryThread = true;
+        return ThreadResult::NotPresented;
+    }
+    if (!giveWindowToThread())
+        return ThreadResult::NotPresented;
+#if ENABLE(VIDEO)
+    m_view.setVideoUnderlayVisible(false);
+#endif
+    if (m_presentedScene && m_presentedScene->looksLike(*scene))
+        return ThreadResult::Unchanged;
+    // What the scene's textures show must be on its way to the GPU before
+    // another context reads them.
+    glFlush();
+    m_presentedScene = scene;
+    PresentationThread::singleton().present(scene.releaseNonNull());
+    ++m_threadScenes;
+    return ThreadResult::Presented;
 }
 
 void SymbianCompositor::scheduleAnimationFrame()
