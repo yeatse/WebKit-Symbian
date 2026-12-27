@@ -2,8 +2,9 @@
 // browser gets the engine process; every other program, and the browser when
 // that engine cannot start, gets the ROM's own library.
 #include "EngineBrCtl.h"
+#include "Trace.h"
 
-#include <e32debug.h>
+#include <aknnotewrappers.h>
 #include <f32file.h>
 
 const TInt KExportCount = 86;
@@ -15,6 +16,19 @@ _LIT(KStockMarker, "c:\\data\\browserengine\\stock-engine");
 enum TMode { EUndecided, EEngine, ERom };
 static TMode gMode;
 static TLibraryFunction gRom[KExportCount + 1];
+
+static struct TLoaded
+    {
+    TLoaded() { TraceLoaded(); }
+    } gLoaded;
+
+static void ShowFailureL(TInt aError)
+    {
+    TBuf<80> text;
+    text.Format(_L("Web engine did not start (%d). Using the phone's own."), aError);
+    CAknErrorNote* note = new (ELeave) CAknErrorNote(EFalse);
+    note->ExecuteLD(text);
+    }
 
 extern "C" TLibraryFunction RomExport(TInt aOrdinal)
     {
@@ -69,22 +83,30 @@ extern "C" EXPORT_C CBrCtlInterface* ord01(CCoeControl* aParent, TRect aRect, TU
     MBrCtlLayoutObserver* aLayout, MBrCtlDialogsProvider* aDialogs, MBrCtlWindowObserver* aWindow, MBrCtlDownloadObserver* aDownload)
     {
     if (gMode == EUndecided && !WantsEngine())
+        {
+        Trace("the phone's engine is wanted");
         gMode = ERom;
+        }
     if (gMode != ERom)
         {
         CEngineBrCtl::TObservers observers = { aSoftkeys, aLinkResolver, aSpecialLoad, aLayout, aDialogs, aWindow, aDownload };
         CEngineBrCtl* control = NULL;
+        if (gMode == EUndecided)
+            TraceEngineFiles();
         TRAPD(error, control = CEngineBrCtl::NewL(aParent, aRect, aCapabilities, aCommandBase, observers));
         if (!error)
             {
+            if (gMode == EUndecided)
+                Trace("engine control created");
             gMode = EEngine;
             return control;
             }
-        RDebug::Printf("browserng: engine unavailable (%d)", error);
+        Trace("engine unavailable", error);
         // Controls of both kinds in one browser would not work together.
         if (gMode == EEngine)
             User::Leave(error);
         gMode = ERom;
+        TRAP_IGNORE(ShowFailureL(error));
         }
     return reinterpret_cast<TCreate>(RomExport(1))(aParent, aRect, aCapabilities, aCommandBase, aSoftkeys, aLinkResolver,
         aSpecialLoad, aLayout, aDialogs, aWindow, aDownload);

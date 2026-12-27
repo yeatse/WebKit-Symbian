@@ -10,11 +10,11 @@ USERINCLUDE .
 MW_LAYER_SYSTEMINCLUDE
 APP_LAYER_SYSTEMINCLUDE
 SOURCEPATH .
-SOURCE Exports.cpp EngineBrCtl.cpp EngineClient.cpp EngineDownloads.cpp EngineChannel.cpp
+SOURCE Exports.cpp EngineBrCtl.cpp EngineClient.cpp EngineDownloads.cpp EngineChannel.cpp Trace.cpp
 DEFFILE ./browserengine.def
 nostrictdef
 LIBRARY euser.lib cone.lib ws32.lib gdi.lib bitgdi.lib fbscli.lib egul.lib apparc.lib
 LIBRARY eikcore.lib eikcoctl.lib eikctl.lib avkon.lib fepbase.lib etext.lib bafl.lib efsrv.lib hal.lib
-LIBRARY commondialogs.lib platformenv.lib downloadmgr.lib downloadmgruilib.lib esock.lib
+LIBRARY commondialogs.lib platformenv.lib downloadmgr.lib downloadmgruilib.lib esock.lib sysutil.lib
 ALWAYS_BUILD_AS_ARM
 UNCOMPRESSED

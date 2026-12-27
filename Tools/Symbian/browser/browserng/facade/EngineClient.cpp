@@ -1,12 +1,11 @@
 #include "EngineClient.h"
+#include "Trace.h"
 
-#include <e32debug.h>
 #include <hal.h>
 
 using namespace EngineProtocol;
 
 _LIT(KEngineName, "brwebkit.exe");
-_LIT8(KEngineRestarting, "browserng: engine died (type %d reason %d)");
 
 // An engine that dies this often within a minute is not started again.
 const TInt KMaximumRestarts = 3;
@@ -96,8 +95,10 @@ void CEngineClient::StartL()
     iState = reinterpret_cast<TState*>(iStateChunk.Base());
     User::LeaveIfError(iSync.CreateGlobal(KNullDesC, 0));
 
-    User::LeaveIfError(iProcess.Create(KEngineName, KNullDesC));
-    TInt error = iProcess.SetParameter(ECommandQueueSlot, iChannel->Outgoing());
+    TInt error = iProcess.Create(KEngineName, KNullDesC);
+    Trace("engine process created:", error);
+    User::LeaveIfError(error);
+    error = iProcess.SetParameter(ECommandQueueSlot, iChannel->Outgoing());
     if (!error)
         error = iProcess.SetParameter(EEventQueueSlot, iChannel->Incoming());
     if (!error)
@@ -111,6 +112,7 @@ void CEngineClient::StartL()
         error = iProcess.SetParameter(EVersionSlot, KVersion);
     if (error)
         {
+        Trace("engine parameters:", error);
         iProcess.Kill(error);
         User::Leave(error);
         }
@@ -123,7 +125,11 @@ void CEngineClient::StartL()
 
 void CEngineClient::EngineDied()
     {
-    RDebug::Printf((const char*)KEngineRestarting().Ptr(), iProcess.ExitType(), iProcess.ExitReason());
+    TBuf8<80> text;
+    text.Copy(iProcess.ExitCategory());
+    text.Insert(0, _L8("engine died, "));
+    text.AppendFormat(_L8(", type %d, reason"), iProcess.ExitType());
+    Trace(reinterpret_cast<const char*>(text.PtrZ()), iProcess.ExitReason());
     TInt period = 1000;
     HAL::Get(HAL::ENanoTickPeriod, period);
     TInt seconds = TInt(TInt64(User::NTickCount() - iLastStart) * period / 1000000);
