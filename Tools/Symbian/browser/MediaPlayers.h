@@ -5,7 +5,9 @@
 #include <WebKitSymbian.h>
 #include <e32std.h>
 
+class CWsScreenDevice;
 class RWindow;
+class RWsSession;
 
 class MNativeVideoWindow {
 public:
@@ -14,6 +16,8 @@ public:
     // window is under a composited page, the embedding first retires its page
     // surface, then makes the page window transparent where it has alpha.
     virtual TInt PrepareNativeVideoWindow() = 0;
+    virtual RWsSession& VideoSession() = 0;
+    virtual CWsScreenDevice& VideoDevice() = 0;
 protected:
     ~MNativeVideoWindow() = default;
 };

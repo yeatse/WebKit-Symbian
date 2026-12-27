@@ -119,6 +119,8 @@ private:
     void goForward() final;
     bool canGoBack() const final;
     bool canGoForward() const final;
+    unsigned historyAdditions() const final;
+    bool goToHistoryURL(const char*) final;
     void setFocused(bool) final;
     void setMediaPlaybackRequiresUserGesture(bool) final;
     void handlePointer(PointerEvent, int x, int y) final;

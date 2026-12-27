@@ -9,7 +9,7 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/Source/cmake")
 
-if (CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
+if (CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND NOT PORT STREQUAL "Symbian")
     # Resolve the SDK and pin tools before the call to project().
     include(WebKitXcodeSDK)
 endif ()

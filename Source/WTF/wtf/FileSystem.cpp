@@ -48,6 +48,12 @@
 #include <unistd.h>
 #endif
 
+#if OS(SYMBIAN)
+// The CMake probe finds <filesystem>, but FileSystemSymbian.cpp implements these functions.
+#undef HAVE_STD_FILESYSTEM
+#define HAVE_STD_FILESYSTEM 0
+#endif
+
 #if HAVE(STD_FILESYSTEM) || HAVE(STD_EXPERIMENTAL_FILESYSTEM)
 #include <wtf/StdFilesystem.h>
 #endif

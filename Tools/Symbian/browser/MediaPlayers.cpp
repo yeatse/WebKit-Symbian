@@ -1,6 +1,5 @@
 #include "MediaPlayers.h"
 
-#include <coemain.h>
 #include <e32debug.h>
 #include <f32file.h>
 #include <mdaaudiosampleplayer.h>
@@ -20,11 +19,19 @@ const TInt KDefaultMediaVolumeLevel = 4;
 _LIT(KMediaVolumeFile, "C:\\Data\\WebKit\\media-volume");
 TInt gMediaVolumeLevel = -1; // Not read yet.
 
+// The engine process of browserng/ has no CONE environment to take one from.
+struct TFileSession {
+    TFileSession() { iFs.Connect(); }
+    ~TFileSession() { iFs.Close(); }
+    RFs iFs;
+};
+
 TInt ReadMediaVolumeLevel()
 {
     TInt level = KDefaultMediaVolumeLevel;
+    TFileSession session;
     RFile file;
-    if (file.Open(CCoeEnv::Static()->FsSession(), KMediaVolumeFile, EFileRead | EFileShareReadersOrWriters) == KErrNone) {
+    if (file.Open(session.iFs, KMediaVolumeFile, EFileRead | EFileShareReadersOrWriters) == KErrNone) {
         TBuf8<8> text;
         TInt stored;
         if (file.Read(text) == KErrNone && TLex8(text).Val(stored) == KErrNone && stored >= 0 && stored <= KMediaVolumeSteps)
@@ -36,8 +43,9 @@ TInt ReadMediaVolumeLevel()
 
 void WriteMediaVolumeLevel(TInt aLevel)
 {
+    TFileSession session;
     RFile file;
-    if (file.Replace(CCoeEnv::Static()->FsSession(), KMediaVolumeFile, EFileWrite) != KErrNone)
+    if (file.Replace(session.iFs, KMediaVolumeFile, EFileWrite) != KErrNone)
         return;
     TBuf8<8> text;
     text.Num(aLevel);
@@ -440,7 +448,6 @@ private:
             iWindowAdded = EFalse;
             return KErrNone;
         }
-        CCoeEnv* env = CCoeEnv::Static();
         if (!iWindowAdded) {
             TInt error = iNativeVideoWindow.PrepareNativeVideoWindow();
             if (error != KErrNone)
@@ -448,7 +455,7 @@ private:
         }
         TRAPD(error, {
             if (!iWindowAdded) {
-                iUtility->AddDisplayWindowL(env->WsSession(), *env->ScreenDevice(), iWindow, iRect, iClip);
+                iUtility->AddDisplayWindowL(iNativeVideoWindow.VideoSession(), iNativeVideoWindow.VideoDevice(), iWindow, iRect, iClip);
                 iWindowAdded = ETrue;
             } else {
                 iUtility->SetVideoExtentL(iWindow, iRect);

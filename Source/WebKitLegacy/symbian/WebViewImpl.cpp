@@ -786,12 +786,12 @@ void WebViewImpl::loadErrorPage(const ResourceError& error)
     WTFLogAlways("load failed: %s: %s (%d)", error.failingURL().string().utf8().data(),
         error.localizedDescription().utf8().data(), error.errorCode());
     StringBuilder html;
-    html.append("<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
+    html.append(String::fromUTF8("<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
         "<meta name=viewport content='width=device-width'><title>网页无法打开</title></head>"
         "<body style='font-family:sans-serif;margin:16px'>"
         "<h3>无法打开此网页</h3>"
-        "<p>请检查网络连接，确认网址正确，或稍后重试。</p><p>"_s);
-    html.append(error.localizedDescription().isEmpty() ? "未知错误"_s : error.localizedDescription());
+        "<p>请检查网络连接，确认网址正确，或稍后重试。</p><p>"));
+    html.append(error.localizedDescription().isEmpty() ? String::fromUTF8("未知错误") : error.localizedDescription());
     html.append("</p><p style='word-wrap:break-word;color:#666'>"_s);
     html.append(error.failingURL().string());
     html.append("</p></body></html>"_s);
@@ -898,7 +898,11 @@ void WebViewImpl::paint(uint8_t* pixels, int stride, const Rect& area)
         LocalFrameView* view = m_page->localMainFrame()->view();
         if (view) {
             view->updateLayoutAndStyleIfNeededRecursive();
-            view->paint(context, rect);
+            // Composited layers paint into their own textures unless flattened.
+            if (m_compositor)
+                view->paintContentsForSnapshot(context, rect, nullptr, LocalFrameView::IncludeSelection, LocalFrameView::ViewCoordinates);
+            else
+                view->paint(context, rect);
         } else
             context.fillRect(rect, Color::white);
     }
@@ -1035,6 +1039,33 @@ bool WebViewImpl::canGoBack() const
 bool WebViewImpl::canGoForward() const
 {
     return m_page->backForward().canGoBackOrForward(1);
+}
+
+unsigned WebViewImpl::historyAdditions() const
+{
+    return static_cast<BackForwardList&>(m_page->backForward().client()).additions();
+}
+
+bool WebViewImpl::goToHistoryURL(const char* url)
+{
+    LocalFrame& frame = *m_page->localMainFrame();
+    auto& list = static_cast<BackForwardList&>(m_page->backForward().client());
+    String string = String::fromUTF8(url);
+    int back = list.backListCount();
+    int forward = list.forwardListCount();
+    for (int distance = 1; distance <= std::max(back, forward); ++distance) {
+        for (int index : { -distance, distance }) {
+            if (index < -back || index > forward)
+                continue;
+            RefPtr item = list.itemAtIndex(index, frame.frameID());
+            if (!item || item->urlString() != string)
+                continue;
+            m_client.cancelAuthenticationChallenge(0);
+            m_page->goToItem(frame, *item, FrameLoadType::IndexedBackForward, ShouldTreatAsContinuingLoad::No);
+            return true;
+        }
+    }
+    return false;
 }
 
 void WebViewImpl::setMediaPlaybackRequiresUserGesture(bool required)

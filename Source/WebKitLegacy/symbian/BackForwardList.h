@@ -61,6 +61,8 @@ public:
     unsigned backListCount() const final;
     unsigned forwardListCount() const final;
     bool containsItem(const WebCore::HistoryItem&) const final;
+    // Items added so far: tells a new entry from a load within the list.
+    unsigned additions() const { return m_additions; }
 
     void close() override;
     bool closed();
@@ -75,6 +77,7 @@ private:
     HistoryItemHashSet m_entryHash;
     unsigned m_current;
     unsigned m_capacity;
+    unsigned m_additions { 0 };
     bool m_closed;
     bool m_enabled;
 };

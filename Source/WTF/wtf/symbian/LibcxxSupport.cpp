@@ -30,22 +30,96 @@
 #include <cstdlib>
 #include <exception>
 
-// Open C's libm predates C99 log2.
-extern "C" double log2(double x)
+// Open C's libm predates C99 log2. Weak, because newer SDK runtimes have these functions.
+extern "C" __attribute__((weak)) double log2(double x)
 {
     return log(x) * 1.44269504088896340736; // log2(e)
 }
 
-extern "C" float log2f(float x)
+extern "C" __attribute__((weak)) float log2f(float x)
 {
     // Calling log2 here can be folded back to log2f by the compiler.
     return static_cast<float>(log(static_cast<double>(x)) * 1.44269504088896340736);
 }
 
 // The SDK runtime has the other EABI float/int64 conversions, but not this one.
-extern "C" long long __aeabi_f2lz(float value)
+extern "C" __attribute__((weak)) long long __aeabi_f2lz(float value)
 {
     return static_cast<long long>(static_cast<double>(value));
+}
+
+// Complex arithmetic as in C99 Annex G, for SDK runtimes that lack it.
+extern "C" __attribute__((weak)) double _Complex __muldc3(double a, double b, double c, double d)
+{
+    double ac = a * c, bd = b * d, ad = a * d, bc = b * c;
+    double real = ac - bd, imag = ad + bc;
+    if (__builtin_isnan(real) && __builtin_isnan(imag)) {
+        bool recalculate = false;
+        auto clearNaN = [](double& value) {
+            if (__builtin_isnan(value))
+                value = __builtin_copysign(0.0, value);
+        };
+        auto box = [](double& value) {
+            value = __builtin_copysign(__builtin_isinf(value) ? 1.0 : 0.0, value);
+        };
+        if (__builtin_isinf(a) || __builtin_isinf(b)) {
+            box(a);
+            box(b);
+            clearNaN(c);
+            clearNaN(d);
+            recalculate = true;
+        }
+        if (__builtin_isinf(c) || __builtin_isinf(d)) {
+            box(c);
+            box(d);
+            clearNaN(a);
+            clearNaN(b);
+            recalculate = true;
+        }
+        if (!recalculate && (__builtin_isinf(ac) || __builtin_isinf(bd) || __builtin_isinf(ad) || __builtin_isinf(bc))) {
+            clearNaN(a);
+            clearNaN(b);
+            clearNaN(c);
+            clearNaN(d);
+            recalculate = true;
+        }
+        if (recalculate) {
+            real = __builtin_inf() * (a * c - b * d);
+            imag = __builtin_inf() * (a * d + b * c);
+        }
+    }
+    return __builtin_complex(real, imag);
+}
+
+extern "C" __attribute__((weak)) double _Complex __divdc3(double a, double b, double c, double d)
+{
+    int scale = 0;
+    double exponent = logb(fmax(fabs(c), fabs(d)));
+    if (__builtin_isfinite(exponent)) {
+        scale = static_cast<int>(exponent);
+        c = scalbn(c, -scale);
+        d = scalbn(d, -scale);
+    }
+    double denominator = c * c + d * d;
+    double real = scalbn((a * c + b * d) / denominator, -scale);
+    double imag = scalbn((b * c - a * d) / denominator, -scale);
+    if (__builtin_isnan(real) && __builtin_isnan(imag)) {
+        if (!denominator && (!__builtin_isnan(a) || !__builtin_isnan(b))) {
+            real = __builtin_copysign(__builtin_inf(), c) * a;
+            imag = __builtin_copysign(__builtin_inf(), c) * b;
+        } else if ((__builtin_isinf(a) || __builtin_isinf(b)) && __builtin_isfinite(c) && __builtin_isfinite(d)) {
+            a = __builtin_copysign(__builtin_isinf(a) ? 1.0 : 0.0, a);
+            b = __builtin_copysign(__builtin_isinf(b) ? 1.0 : 0.0, b);
+            real = __builtin_inf() * (a * c + b * d);
+            imag = __builtin_inf() * (b * c - a * d);
+        } else if (__builtin_isinf(exponent) && exponent > 0 && __builtin_isfinite(a) && __builtin_isfinite(b)) {
+            c = __builtin_copysign(__builtin_isinf(c) ? 1.0 : 0.0, c);
+            d = __builtin_copysign(__builtin_isinf(d) ? 1.0 : 0.0, d);
+            real = 0.0 * (a * c + b * d);
+            imag = 0.0 * (b * c - a * d);
+        }
+    }
+    return __builtin_complex(real, imag);
 }
 
 _LIBCPP_BEGIN_NAMESPACE_STD

@@ -1,0 +1,173 @@
+// The exports of the ROM's BrowserEngine.dll, by its ordinals. The phone's
+// browser gets the engine process; every other program, and the browser when
+// that engine cannot start, gets the ROM's own library.
+#include "EngineBrCtl.h"
+
+#include <e32debug.h>
+#include <f32file.h>
+
+const TInt KExportCount = 86;
+const TInt KBrowserUid = 0x10008D39;
+_LIT(KRomLibrary, "z:\\sys\\bin\\browserengine.dll");
+// Its presence keeps the phone's own engine.
+_LIT(KStockMarker, "c:\\data\\webkit\\stock-engine");
+
+enum TMode { EUndecided, EEngine, ERom };
+static TMode gMode;
+static TLibraryFunction gRom[KExportCount + 1];
+
+extern "C" TLibraryFunction RomExport(TInt aOrdinal)
+    {
+    if (!gRom[aOrdinal])
+        {
+        // Kept open: the browser runs in it from now on.
+        RLibrary library;
+        TInt error = library.Load(KRomLibrary);
+        if (error != KErrNone)
+            User::Panic(_L("BrowserEngine"), error);
+        for (TInt i = 1; i <= KExportCount; ++i)
+            gRom[i] = library.Lookup(i);
+        }
+    return gRom[aOrdinal];
+    }
+
+#define FORWARD(name, ordinal) \
+    extern "C" EXPORT_C void ord##name() __attribute__((naked)); \
+    void ord##name() \
+        { \
+        asm("push {r0-r3, r12, lr}\n" \
+            "mov r0, #" #ordinal "\n" \
+            "bl RomExport\n" \
+            "mov r12, r0\n" \
+            "pop {r0-r3}\n" \
+            "str r12, [sp]\n" \
+            "ldr lr, [sp, #4]\n" \
+            "ldr r12, [sp], #8\n" \
+            "bx r12"); \
+        }
+#include "ForwardedExports.inc"
+
+static TBool WantsEngine()
+    {
+    if (RProcess().SecureId().iId != TUint32(KBrowserUid))
+        return EFalse;
+    RFs fs;
+    if (fs.Connect() != KErrNone)
+        return EFalse;
+    TEntry entry;
+    TBool stock = fs.Entry(KStockMarker, entry) == KErrNone;
+    fs.Close();
+    return !stock;
+    }
+
+typedef CBrCtlInterface* (*TCreate)(CCoeControl*, TRect, TUint, TUint, MBrCtlSoftkeysObserver*, MBrCtlLinkResolver*,
+    MBrCtlSpecialLoadObserver*, MBrCtlLayoutObserver*, MBrCtlDialogsProvider*, MBrCtlWindowObserver*, MBrCtlDownloadObserver*);
+
+// CreateBrowserControlL
+extern "C" EXPORT_C CBrCtlInterface* ord01(CCoeControl* aParent, TRect aRect, TUint aCapabilities, TUint aCommandBase,
+    MBrCtlSoftkeysObserver* aSoftkeys, MBrCtlLinkResolver* aLinkResolver, MBrCtlSpecialLoadObserver* aSpecialLoad,
+    MBrCtlLayoutObserver* aLayout, MBrCtlDialogsProvider* aDialogs, MBrCtlWindowObserver* aWindow, MBrCtlDownloadObserver* aDownload)
+    {
+    if (gMode == EUndecided && !WantsEngine())
+        gMode = ERom;
+    if (gMode != ERom)
+        {
+        CEngineBrCtl::TObservers observers = { aSoftkeys, aLinkResolver, aSpecialLoad, aLayout, aDialogs, aWindow, aDownload };
+        CEngineBrCtl* control = NULL;
+        TRAPD(error, control = CEngineBrCtl::NewL(aParent, aRect, aCapabilities, aCommandBase, observers));
+        if (!error)
+            {
+            gMode = EEngine;
+            return control;
+            }
+        RDebug::Printf("browserng: engine unavailable (%d)", error);
+        // Controls of both kinds in one browser would not work together.
+        if (gMode == EEngine)
+            User::Leave(error);
+        gMode = ERom;
+        }
+    return reinterpret_cast<TCreate>(RomExport(1))(aParent, aRect, aCapabilities, aCommandBase, aSoftkeys, aLinkResolver,
+        aSpecialLoad, aLayout, aDialogs, aWindow, aDownload);
+    }
+
+// CBrowserControlExtension, which no public header declares.
+class CEngineExtension : public CBase
+    {
+public:
+    CEngineExtension(CEngineBrCtl& aControl) : iControl(aControl) { }
+    CEngineBrCtl& iControl;
+    };
+
+typedef TInt (*TExtensionFunction)(CEngineExtension*, TInt, TInt, TInt);
+
+// An extension function this engine has no use for.
+#define IGNORED(name, ordinal) \
+    extern "C" EXPORT_C TInt ord##name(CEngineExtension* aThis, TInt a1, TInt a2, TInt a3) \
+        { \
+        return gMode == ERom ? reinterpret_cast<TExtensionFunction>(RomExport(ordinal))(aThis, a1, a2, a3) : 0; \
+        }
+
+IGNORED(54, 54) // SetGestureObserver
+IGNORED(58, 58) // SetContextMenuObserver
+IGNORED(59, 59) // SetCacheSize
+IGNORED(61, 61)
+IGNORED(62, 62)
+IGNORED(68, 68)
+IGNORED(69, 69)
+IGNORED(70, 70)
+IGNORED(75, 75)
+IGNORED(77, 77)
+IGNORED(78, 78)
+
+// HandleContentViewSizeChanged: also when the window has moved
+extern "C" EXPORT_C TInt ord60(CEngineExtension* aThis, TInt a1, TInt a2, TInt a3)
+    {
+    if (gMode == ERom)
+        return reinterpret_cast<TExtensionFunction>(RomExport(60))(aThis, a1, a2, a3);
+    aThis->iControl.SendRect();
+    return 0;
+    }
+
+// SetHistoryObserver
+extern "C" EXPORT_C TInt ord71(CEngineExtension* aThis, TInt a1, TInt a2, TInt a3)
+    {
+    if (gMode == ERom)
+        return reinterpret_cast<TExtensionFunction>(RomExport(71))(aThis, a1, a2, a3);
+    aThis->iControl.SetHistoryObserver(reinterpret_cast<MHistoryObserver*>(a1));
+    return 0;
+    }
+
+// LoadHistoryUrl, with a TPtrC8 by value
+extern "C" EXPORT_C TInt ord72(CEngineExtension* aThis, TInt a1, TInt a2, TInt a3)
+    {
+    if (gMode == ERom)
+        return reinterpret_cast<TExtensionFunction>(RomExport(72))(aThis, a1, a2, a3);
+    aThis->iControl.LoadHistoryUrl(TPtrC8(reinterpret_cast<const TUint8*>(a2), a1 & 0x0FFFFFFF));
+    return 0;
+    }
+
+// CBrowserControlExtension::NewL
+extern "C" EXPORT_C CEngineExtension* ord55(CBrCtlInterface* aControl)
+    {
+    if (gMode == ERom)
+        return reinterpret_cast<CEngineExtension* (*)(CBrCtlInterface*)>(RomExport(55))(aControl);
+    return new (ELeave) CEngineExtension(*static_cast<CEngineBrCtl*>(aControl));
+    }
+
+// The browser window becomes active
+extern "C" EXPORT_C TInt ord73(CEngineExtension* aThis, TInt a1, TInt a2, TInt a3)
+    {
+    if (gMode == ERom)
+        return reinterpret_cast<TExtensionFunction>(RomExport(73))(aThis, a1, a2, a3);
+    aThis->iControl.SetActive(ETrue);
+    return 0;
+    }
+
+// The browser window becomes inactive
+extern "C" EXPORT_C TInt ord74(CEngineExtension* aThis, TInt a1, TInt a2, TInt a3)
+    {
+    if (gMode == ERom)
+        return reinterpret_cast<TExtensionFunction>(RomExport(74))(aThis, a1, a2, a3);
+    aThis->iControl.SetActive(EFalse);
+    return 0;
+    }

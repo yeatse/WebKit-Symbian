@@ -238,6 +238,10 @@ public:
     virtual void goForward() = 0;
     virtual bool canGoBack() const = 0;
     virtual bool canGoForward() const = 0;
+    // For an embedding with a history list of its own: how many entries the
+    // page has added, and going to the nearest entry with a URL.
+    virtual unsigned historyAdditions() const { return 0; }
+    virtual bool goToHistoryURL(const char* /* url */) { return false; }
 
     virtual void setFocused(bool) = 0;
     // Audible media and AudioContext start only from a user gesture by

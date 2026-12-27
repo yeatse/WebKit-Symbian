@@ -153,6 +153,8 @@ private:
 #if SYMBIAN_BROWSER_MEDIA
     RWindow& VideoWindow() override;
     TInt PrepareNativeVideoWindow() override;
+    RWsSession& VideoSession() override { return iCoeEnv->WsSession(); }
+    CWsScreenDevice& VideoDevice() override { return *iCoeEnv->ScreenDevice(); }
     void CreateVideoWindow();
     void setVideoUnderlayVisible(bool) override;
 #endif

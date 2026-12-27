@@ -4,8 +4,10 @@
 #
 #   scripts/build-browser.sh            the browser
 #   STUB=1 scripts/build-browser.sh     the shell with a stand-in engine
+#   ENGINE=1 scripts/build-browser.sh   the engine process of browser/browserng
 . "$(dirname "$0")/common.sh"
 require_sdk
+if [ -n "${ENGINE:-}" ]; then BROWSER_PRESENTATION=bitmap; fi
 if [ "${BROWSER_PRESENTATION:-auto}" != bitmap ]; then
   python3 "$REPO/scripts/rebuild-sdk-screenplay.py" \
     --sdk "$SDK" --converter "$SYMBIAN_NATIVE" \
@@ -17,6 +19,10 @@ if [ -n "${STUB:-}" ]; then
 else
   build=$BROWSER_BUILD
   options=(-DBROWSER_STUB_ENGINE=OFF)
+fi
+if [ -n "${ENGINE:-}" ]; then
+  build=$build-engine
+  options+=(-DBROWSER_ENGINE_PROCESS=ON -DBROWSER_UID3=0xE1A5C003)
 fi
 "$SDK/bin/cmake" -S "$REPO/browser" -B "$build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$SDK/cmake/symbian-arm.cmake" -DSYMBIAN_SDK_PREFIX="$SDK" \
@@ -33,5 +39,5 @@ fi
 fpu_flags=()
 if [ -z "${STUB:-}" ]; then fpu_flags=(--fpu=vfpv2); fi
 python3 "$REPO/scripts/e32-header.py" "$build/e32/browser.exe" \
-  "${BROWSER_HEAP_MIN:-0x100000}" "${BROWSER_HEAP_MAX:-0x8000000}" "${BROWSER_STACK:-0x100000}" "${fpu_flags[@]}"
+  "${BROWSER_HEAP_MIN:-0x100000}" "${BROWSER_HEAP_MAX:-0x8000000}" "${BROWSER_STACK:-0x100000}" ${fpu_flags[@]+"${fpu_flags[@]}"}
 ls -l "$build/e32/"

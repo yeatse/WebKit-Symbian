@@ -80,6 +80,7 @@ void BackForwardList::addItem(Ref<HistoryItem>&& newItem)
     m_entryHash.add(newItem.ptr());
     m_entries.insert(m_current + 1, WTF::move(newItem));
     ++m_current;
+    ++m_additions;
 }
 
 void BackForwardList::goBack()

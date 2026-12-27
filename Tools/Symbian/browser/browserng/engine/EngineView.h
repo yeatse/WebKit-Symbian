@@ -1,0 +1,108 @@
+// A WebView in a window of the engine's, with its client calls sent over the
+// channel.
+#pragma once
+
+#include "../EngineChannel.h"
+#include "DamageRegion.h"
+#include "EngineWindows.h"
+#if SYMBIAN_BROWSER_MEDIA
+#include "MediaPlayers.h"
+#endif
+#include "NativeHeapDelete.h"
+#include "TouchTracker.h"
+
+#include <WebKitSymbian.h>
+#include <e32base.h>
+
+class CEngineProcess;
+class CFbsBitmap;
+
+class CEngineView final : public CBase
+    , public WebKitSymbian::WebViewClient
+#if SYMBIAN_BROWSER_MEDIA
+    , private MNativeVideoWindow
+#endif
+    , private MEngineWindowOwner {
+public:
+    SYMBIAN_BROWSER_NATIVE_DELETE
+    static CEngineView* NewL(CEngineProcess& aProcess, TInt aIdentifier, const TRect& aRect, TInt aTouchPoints);
+    ~CEngineView();
+
+    TInt Identifier() const { return iIdentifier; }
+    void HandleMessageL(const EngineProtocol::TMessage& aMessage, const CEngineTexts& aTexts);
+    void LoadL(const TDesC& aUrl);
+    // Whether the page's own history had the URL.
+    TBool GoToHistoryL(const TDesC& aUrl);
+    void WriteState(EngineProtocol::TState& aState) const;
+
+private:
+    CEngineView(CEngineProcess& aProcess, TInt aIdentifier, const TRect& aRect);
+    void ConstructL(TInt aTouchPoints);
+
+    void SetRect(const TRect& aRect);
+    void SetVisible(TBool aVisible, TInt aBrowserGroup);
+    void HandleKey(TInt aKeyCode, TInt aCharacter, TInt aModifiers);
+    void Snapshot(TInt aBitmap);
+    void PaintSoftware(CFbsBitmap& aBitmap, const TDamageRegion& aRegion);
+
+    // MEngineWindowOwner
+    void HandlePointer(const TPointerEvent&) final;
+    void Redraw(CWindowGc&, const TRect&) final;
+
+#if SYMBIAN_BROWSER_MEDIA
+    // MNativeVideoWindow
+    RWindow& VideoWindow() final;
+    TInt PrepareNativeVideoWindow() final;
+    RWsSession& VideoSession() final;
+    CWsScreenDevice& VideoDevice() final;
+#endif
+    void StateChanged(EngineProtocol::TEvent aEvent);
+
+    // WebKitSymbian::WebViewClient
+    void didInvalidate(const WebKitSymbian::Rect&) final;
+    void didChangeTitle(WebKitSymbian::Text) final;
+    void didChangeURL(WebKitSymbian::Text) final;
+    void didChangeProgress(bool, double) final;
+    void didChangeEditingState() final;
+    void didChangeSelection() final;
+    void didCancelTouchSequence() final;
+    void runJavaScriptAlert(WebKitSymbian::Text) final;
+    bool runJavaScriptConfirm(WebKitSymbian::Text) final;
+    bool runJavaScriptPrompt(WebKitSymbian::Text, WebKitSymbian::Text, WebKitSymbian::TextResult&) final;
+    bool runAuthenticationChallenge(uint64_t, WebKitSymbian::Text, unsigned, WebKitSymbian::TextResult&, WebKitSymbian::TextResult&) final;
+    void cancelAuthenticationChallenge(uint64_t) final;
+    bool chooseFile(WebKitSymbian::TextResult&) final;
+    void didStartDownload(uint64_t) final;
+    int chooseDownloadDestination(uint64_t, WebKitSymbian::Text, WebKitSymbian::Text, WebKitSymbian::TextResult&) final;
+    WebKitSymbian::DownloadFile* createDownloadFile() final;
+    void didChangeDownloadProgress(uint64_t, uint64_t, int64_t) final;
+    void didFinishDownload(uint64_t, WebKitSymbian::Text, WebKitSymbian::DownloadFailure, int, int, WebKitSymbian::Text) final;
+    int runSelectPopup(const WebKitSymbian::Text*, int, int) final;
+#if SYMBIAN_BROWSER_MEDIA
+    void setVideoUnderlayVisible(bool) final;
+#endif
+
+    CEngineProcess& iProcess;
+    TInt iIdentifier;
+    TRect iRect; // on the screen
+    RWindow iWindow;
+    WebKitSymbian::WebView* iWebView { nullptr };
+    SymbianBrowser::TouchTracker iTouchTracker;
+    uint64_t iDownload { 0 };
+    TInt iAuthenticationDialog { 0 };
+
+    CFbsBitmap* iBitmap { nullptr }; // where there is no EGL
+    TDamageRegion iDirty;
+    TInt iMaximumPressure { 0 };
+    TBool iCommitted { EFalse }; // and not yet shown
+    TUint iHistoryAdditions { 0 };
+#if SYMBIAN_BROWSER_MEDIA
+    class CVideoBackground;
+    CVideoBackground* iVideoBackground { nullptr };
+    RWindow iVideoWindow;
+#endif
+    TBool iVisible { EFalse };
+    TBool iClosing { EFalse };
+    // The change comes from the input method, which needs no notice of it.
+    TBool iEditingFromClient { EFalse };
+};

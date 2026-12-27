@@ -1,0 +1,242 @@
+#include "EngineClient.h"
+
+#include <e32debug.h>
+#include <hal.h>
+
+using namespace EngineProtocol;
+
+_LIT(KEngineName, "brwebkit.exe");
+_LIT8(KEngineRestarting, "browserng: engine died (type %d reason %d)");
+
+// An engine that dies this often within a minute is not started again.
+const TInt KMaximumRestarts = 3;
+const TInt KRestartWindowSeconds = 60;
+const TInt KSyncTimeout = 400000;
+
+static CEngineClient* gClient;
+
+class CEngineClient::CWatcher : public CActive
+    {
+public:
+    CWatcher(CEngineClient& aClient)
+        : CActive(EPriorityHigh), iClient(aClient)
+        {
+        CActiveScheduler::Add(this);
+        }
+    ~CWatcher() { Cancel(); }
+    void Start()
+        {
+        iClient.iProcess.Logon(iStatus);
+        SetActive();
+        }
+
+private:
+    void RunL() { iClient.EngineDied(); }
+    void DoCancel() { iClient.iProcess.LogonCancel(iStatus); }
+    CEngineClient& iClient;
+    };
+
+CEngineClient* CEngineClient::OpenL()
+    {
+    if (!gClient)
+        {
+        CEngineClient* client = new (ELeave) CEngineClient;
+        CleanupStack::PushL(client);
+        client->StartL();
+        CleanupStack::Pop(client);
+        gClient = client;
+        }
+    ++gClient->iUsers;
+    return gClient;
+    }
+
+void CEngineClient::Close()
+    {
+    if (--iUsers)
+        return;
+    gClient = NULL;
+    delete this;
+    }
+
+CEngineClient::CEngineClient()
+    {
+    }
+
+CEngineClient::~CEngineClient()
+    {
+    if (iChannel)
+        iChannel->Send(EExit, 0);
+    Shutdown();
+    delete iWatcher;
+    iViews.Close();
+    }
+
+void CEngineClient::Shutdown()
+    {
+    if (iWatcher)
+        iWatcher->Cancel();
+    delete iChannel;
+    iChannel = NULL;
+    iProcess.Close();
+    iStateChunk.Close();
+    iSync.Close();
+    iState = NULL;
+    iReady = EFalse;
+    }
+
+void CEngineClient::StartL()
+    {
+    iLastStart = User::NTickCount();
+    iChannel = new (ELeave) CEngineChannel(*this);
+    iChannel->ConstructL();
+    // Without a name, but global: only such objects pass to another process.
+    User::LeaveIfError(iChannel->Outgoing().CreateGlobal(KNullDesC, KQueueSlots, sizeof(TMessage)));
+    User::LeaveIfError(iChannel->Incoming().CreateGlobal(KNullDesC, KQueueSlots, sizeof(TMessage)));
+    User::LeaveIfError(iStateChunk.CreateGlobal(KNullDesC, sizeof(TState), sizeof(TState)));
+    iState = reinterpret_cast<TState*>(iStateChunk.Base());
+    User::LeaveIfError(iSync.CreateGlobal(KNullDesC, 0));
+
+    User::LeaveIfError(iProcess.Create(KEngineName, KNullDesC));
+    TInt error = iProcess.SetParameter(ECommandQueueSlot, iChannel->Outgoing());
+    if (!error)
+        error = iProcess.SetParameter(EEventQueueSlot, iChannel->Incoming());
+    if (!error)
+        error = iProcess.SetParameter(EStateChunkSlot, iStateChunk);
+    if (!error)
+        error = iProcess.SetParameter(ESyncSemaphoreSlot, iSync);
+    TPckgBuf<TProcessId> identifier(RProcess().Id());
+    if (!error)
+        error = iProcess.SetParameter(EClientProcessSlot, identifier);
+    if (!error)
+        error = iProcess.SetParameter(EVersionSlot, KVersion);
+    if (error)
+        {
+        iProcess.Kill(error);
+        User::Leave(error);
+        }
+    if (!iWatcher)
+        iWatcher = new (ELeave) CWatcher(*this);
+    iWatcher->Start();
+    iChannel->StartReceiving();
+    iProcess.Resume();
+    }
+
+void CEngineClient::EngineDied()
+    {
+    RDebug::Printf((const char*)KEngineRestarting().Ptr(), iProcess.ExitType(), iProcess.ExitReason());
+    TInt period = 1000;
+    HAL::Get(HAL::ENanoTickPeriod, period);
+    TInt seconds = TInt(TInt64(User::NTickCount() - iLastStart) * period / 1000000);
+    if (seconds > KRestartWindowSeconds)
+        iRestarts = 0;
+    Shutdown();
+    TInt error = KErrGeneral;
+    if (++iRestarts <= KMaximumRestarts)
+        {
+        TRAP(error, StartL());
+        if (error)
+            Shutdown();
+        }
+    if (error)
+        {
+        // The controls keep a channel to send to, with nobody at its end.
+        iChannel = new CEngineChannel(*this);
+        if (iChannel)
+            iChannel->Stop();
+        }
+    for (TInt i = iViews.Count() - 1; i >= 0; --i)
+        {
+        if (i >= iViews.Count())
+            continue;
+        if (error)
+            iViews[i].iView->EngineFailed();
+        else
+            iViews[i].iView->EngineRestarted();
+        }
+    }
+
+TInt CEngineClient::AddViewL(MEngineView& aView)
+    {
+    TView view;
+    view.iIdentifier = ++iLastView;
+    view.iView = &aView;
+    iViews.AppendL(view);
+    return view.iIdentifier;
+    }
+
+TBool CEngineClient::HasView(TInt aIdentifier) const
+    {
+    for (TInt i = 0; i < iViews.Count(); ++i)
+        {
+        if (iViews[i].iIdentifier == aIdentifier)
+            return ETrue;
+        }
+    return EFalse;
+    }
+
+void CEngineClient::RemoveView(TInt aIdentifier)
+    {
+    for (TInt i = 0; i < iViews.Count(); ++i)
+        {
+        if (iViews[i].iIdentifier == aIdentifier)
+            {
+            iViews.Remove(i);
+            return;
+            }
+        }
+    }
+
+TBool CEngineClient::CanHandleMessage(const TMessage&) const
+    {
+    return ETrue;
+    }
+
+void CEngineClient::HandleMessageL(const TMessage& aMessage, const CEngineTexts& aTexts)
+    {
+    if (aMessage.iType == EReady)
+        {
+        iReady = ETrue;
+        return;
+        }
+    for (TInt i = 0; i < iViews.Count(); ++i)
+        {
+        if (iViews[i].iIdentifier == aMessage.iView)
+            {
+            iViews[i].iView->HandleEngineEventL(aMessage, aTexts);
+            return;
+            }
+        }
+    }
+
+void CEngineClient::Sync()
+    {
+    if (!iReady || !iState)
+        return;
+    iChannel->Send(ESync, 0, ++iSyncSequence);
+    while (iState->iSynced != iSyncSequence)
+        {
+        if (iSync.Wait(KSyncTimeout) != KErrNone)
+            return;
+        }
+    }
+
+void CEngineClient::ReadState(TState& aState) const
+    {
+    if (!iState)
+        {
+        Mem::FillZ(&aState, sizeof(aState));
+        return;
+        }
+    for (TInt attempt = 0; attempt < 20; ++attempt)
+        {
+        TInt before = iState->iSequence;
+        if (!(before & 1))
+            {
+            Mem::Copy(&aState, iState, sizeof(aState));
+            if (iState->iSequence == before)
+                return;
+            }
+        User::After(1000);
+        }
+    Mem::Copy(&aState, iState, sizeof(aState));
+    }

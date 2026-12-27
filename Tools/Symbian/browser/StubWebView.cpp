@@ -3,6 +3,8 @@
 // logged through RDebug.
 
 #include <WebKitSymbian.h>
+// The SDK takes sources of this project only.
+#include <SymbianClipboard.cpp>
 
 #include <e32debug.h>
 #include <e32std.h>

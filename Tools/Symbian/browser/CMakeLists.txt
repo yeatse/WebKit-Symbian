@@ -17,6 +17,9 @@ set(ICU_LIBRARY_DIR "" CACHE PATH "Cross-built ICU libraries")
 set(JPEG_LIBRARY "${DEPS_DIR}/lib/libjpeg.a" CACHE FILEPATH "libjpeg-turbo static library")
 set(BROWSER_UID3 0xE1A5C002 CACHE STRING "UID3 of browser.exe (unprotected range)")
 option(BROWSER_STUB_ENGINE "Link the stand-in engine instead of WebKit" OFF)
+# The engine process behind the phone's own browser (browserng/) instead of
+# the browser: the same image, without AVKON.
+option(BROWSER_ENGINE_PROCESS "Build browserng's engine process" OFF)
 # auto: ScreenPlay, with EGL composition while a page has composited layers.
 # screenplay: ScreenPlay without EGL. bitmap: window server bitmaps only.
 set(BROWSER_PRESENTATION "auto" CACHE STRING "Presentation: auto, screenplay, or bitmap")
@@ -45,7 +48,19 @@ set(shell_sources
   PageList.cpp
   RunLoopDriver.cpp
   WebContainer.cpp)
-if(browser_screenplay)
+if(BROWSER_ENGINE_PROCESS)
+  set(shell_sources
+    BrowserLog.cpp
+    BrowserSettings.cpp
+    ClipboardNative.cpp
+    DownloadFileNative.cpp
+    NetworkConnection.cpp
+    RunLoopDriver.cpp
+    browserng/EngineChannel.cpp
+    browserng/engine/EngineProcess.cpp
+    browserng/engine/EngineView.cpp
+    browserng/engine/EngineWindows.cpp)
+elseif(browser_screenplay)
   list(APPEND shell_sources ScreenPlaySurface.cpp ScreenPlayUpdateSession.cpp)
 endif()
 
@@ -81,18 +96,20 @@ if (NOT BROWSER_STUB_ENGINE)
   endforeach()
 endif()
 if(browser_media)
-  list(APPEND shell_sources MediaPlayers.cpp MediaVolumeKeys.cpp)
+  list(APPEND shell_sources MediaPlayers.cpp)
+  if(NOT BROWSER_ENGINE_PROCESS)
+    list(APPEND shell_sources MediaVolumeKeys.cpp)
+  endif()
 endif()
 
 if (BROWSER_STUB_ENGINE)
-  symbian_add_executable(browser SOURCES ${shell_sources} StubWebView.cpp
-    "${WEBKIT_SOURCE_DIR}/Source/WebKitLegacy/symbian/SymbianClipboard.cpp")
+  symbian_add_executable(browser SOURCES ${shell_sources} StubWebView.cpp)
 else ()
   symbian_add_executable(browser SOURCES ${shell_sources})
 endif ()
 
 target_include_directories(browser PRIVATE "${WEBKIT_SOURCE_DIR}/Source/WebKitLegacy/symbian")
-target_include_directories(browser PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_include_directories(browser PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_features(browser PRIVATE cxx_std_23)
 target_compile_definitions(browser PRIVATE
   SYMBIAN_BROWSER_MEDIA=$<BOOL:${browser_media}>
@@ -202,6 +219,10 @@ endif ()
 
 # NetworkServices (bit 13) for Open C's sockets.
 symbian_publish_executable(browser UID3 ${BROWSER_UID3} CAPABILITIES 0x2000)
+
+if(BROWSER_ENGINE_PROCESS)
+  return()
+endif()
 
 # Registration and caption resources, as the SDK's packager compiles them:
 # preprocess as C, then rcomp.
