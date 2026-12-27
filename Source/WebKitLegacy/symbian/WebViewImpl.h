@@ -162,6 +162,8 @@ private:
     WebCore::ViewportAttributes viewportAttributes() const;
     void updateLayoutSize();
     void updateScale();
+    void rememberReadingPosition();
+    void restoreReadingPosition();
     RefPtr<WebCore::Element> editableElementAt(const WebCore::IntPoint&) const;
     bool tap(const WebCore::IntPoint&, unsigned touchIdentifier = 0, bool fromTouch = false);
     void zoomAt(const WebCore::IntPoint&);
@@ -188,6 +190,9 @@ private:
     // those without one, and start scaled to fit the view.
     WebCore::ViewportArguments m_viewportArguments;
     WebCore::Timer m_scaleTimer;
+    // What the reader looks at while the page gets another width.
+    WeakPtr<WebCore::Element, WebCore::WeakPtrImplWithEventTargetData> m_readingElement;
+    float m_readingFraction { 0 };
     WebCore::Timer m_renderingUpdateTimer;
     float m_initialScale { 1 };
     float m_minimumScale { 1 };

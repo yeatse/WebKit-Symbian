@@ -106,6 +106,7 @@
 #include <WebCore/HitTestResult.h>
 #include <WebCore/RenderLayer.h>
 #include <WebCore/RenderLayerCompositor.h>
+#include <WebCore/RenderElementInlines.h>
 #include <WebCore/RenderObjectInlines.h>
 #include <WebCore/RenderView.h>
 #include <WebCore/StyleComputedStyle+GettersInlines.h>
@@ -903,6 +904,8 @@ void WebViewImpl::loadErrorPage(const ResourceError& error)
 void WebViewImpl::setSize(int width, int height)
 {
     bool widthChanged = width != m_size.width();
+    if (widthChanged)
+        rememberReadingPosition();
     m_size = IntSize(width, height);
 #if USE(GRAPHICS_LAYER_TEXTURE_MAPPER)
     if (m_compositor && !m_compositor->resize())
@@ -925,6 +928,7 @@ void WebViewImpl::viewportChanged(const ViewportArguments& arguments)
     // Each new document starts with implicit arguments, before its
     // <meta name=viewport> if it has one.
     m_viewportArguments = arguments;
+    rememberReadingPosition();
     updateLayoutSize();
 }
 
@@ -955,8 +959,61 @@ void WebViewImpl::updateLayoutSize()
 
 void WebViewImpl::updateScale()
 {
-    if (m_page->localMainFrame()->document())
-        m_page->setPageScaleFactor(m_initialScale, IntPoint());
+    LocalFrameView* view = m_page->localMainFrame()->view();
+    if (!view || !m_page->localMainFrame()->document())
+        return;
+    FloatPoint position = view->scrollPosition();
+    position.scale(m_initialScale / m_page->pageScaleFactor());
+    m_page->setPageScaleFactor(m_initialScale, roundedIntPoint(position));
+    restoreReadingPosition();
+}
+
+static const int readingLine = 4;
+
+void WebViewImpl::rememberReadingPosition()
+{
+    LocalFrame* frame = m_page->localMainFrame();
+    LocalFrameView* view = frame->view();
+    if (m_readingElement || !view || !frame->document() || m_size.isEmpty() || !view->scrollPosition().y())
+        return;
+    IntPoint point = view->windowToContents(IntPoint(m_size.width() / 2, m_size.height() / readingLine));
+    auto hit = frame->eventHandler().hitTestResultAtPoint(point, { HitTestRequest::Type::ReadOnly, HitTestRequest::Type::Active,
+        HitTestRequest::Type::CollectMultipleElements, HitTestRequest::Type::IncludeAllElementsUnderPoint, HitTestRequest::Type::DisallowUserAgentShadowContent });
+    auto movesWithPage = [](const Element& element) {
+        for (auto* renderer = element.renderer(); renderer; renderer = renderer->parent()) {
+            if (renderer->isFixedPositioned() || renderer->isStickilyPositioned())
+                return false;
+        }
+        return !!element.renderer();
+    };
+    for (auto& node : hit.listBasedTestResult()) {
+        RefPtr element = dynamicDowncast<Element>(node.get());
+        if (!element)
+            element = node->parentElement();
+        if (!element || !movesWithPage(*element))
+            continue;
+        IntRect rect = element->renderer()->absoluteBoundingBoxRect();
+        if (rect.isEmpty())
+            continue;
+        m_readingElement = *element;
+        m_readingFraction = clampTo<float>(static_cast<float>(point.y() - rect.y()) / rect.height(), 0, 1);
+        return;
+    }
+}
+
+void WebViewImpl::restoreReadingPosition()
+{
+    RefPtr element = std::exchange(m_readingElement, nullptr).get();
+    LocalFrame* frame = m_page->localMainFrame();
+    if (!element || &element->document() != frame->document())
+        return;
+    protect(element->document())->updateLayoutIgnorePendingStylesheets();
+    LocalFrameView* view = frame->view();
+    if (!view || !element->renderer())
+        return;
+    IntRect rect = element->renderer()->absoluteBoundingBoxRect();
+    int y = rect.y() + rect.height() * m_readingFraction - m_size.height() / readingLine;
+    view->setScrollPosition(IntPoint(view->scrollPosition().x(), std::max(y, 0)));
 }
 
 // Toggles between the initial scale and one where text is readable, keeping
