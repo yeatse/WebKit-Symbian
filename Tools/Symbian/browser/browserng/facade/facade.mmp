@@ -2,6 +2,8 @@ TARGET browserengine.dll
 TARGETTYPE dll
 UID 0x1000008d 0x101F8712
 VENDORID 0
+// The loader takes the highest minor version of the imported major one: 18.789 in the ROM.
+VERSION 18.9999
 CAPABILITY ALL -TCB
 EPOCALLOWDLLDATA
 USERINCLUDE .
