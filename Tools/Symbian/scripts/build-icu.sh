@@ -31,6 +31,7 @@ if [ ! -f "$host/data/out/tmp/icudt70l.dat" ]; then
 fi
 target=$ICU_DIR/symbian
 mkdir -p "$target"
+vfp="-mfloat-abi=softfp -mfpu=vfpv2"
 # Read the data file with stdio (Open C's mmap does not map files reliably) from
 # ICU_DATA_DIR unless the ICU_DATA environment variable or u_setDataDirectory
 # says otherwise.
@@ -43,7 +44,7 @@ EOF
 (cd "$target" && CC="$REPO/toolchain/sym-cc" CXX="$REPO/toolchain/sym-c++" \
    AR="$SDK/bin/llvm-ar" RANLIB="$SDK/bin/llvm-ranlib" \
    CPPFLAGS="-DU_USING_ICU_NAMESPACE=0 -DU_HAVE_NL_LANGINFO_CODESET=0 -include $ICU_DIR/symbian-config.h" \
-   CFLAGS="$OPTIMIZE" CXXFLAGS="$OPTIMIZE -std=c++11 -fno-exceptions" \
+   CFLAGS="$OPTIMIZE $vfp" CXXFLAGS="$OPTIMIZE $vfp -std=c++11 -fno-exceptions" \
    "$src/icu4c/source/configure" --host=arm-linux-gnueabi \
      --with-cross-build="$host" --disable-shared --enable-static \
      --disable-tests --disable-samples --disable-extras --disable-tools \

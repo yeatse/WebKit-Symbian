@@ -62,6 +62,7 @@ private:
     RefPtr<WebCore::PageScene> createScene();
     bool giveWindowToThread();
     bool takeWindowFromThread();
+    bool renderAnimations();
     enum class ThreadResult { NotPresented, Presented, Unchanged };
     ThreadResult presentOnThread();
 
@@ -93,6 +94,8 @@ private:
 
     bool m_attachedToThread { false };
     bool m_threadHasWindow { false };
+    bool m_animationFrame { false };
+    bool m_pageMayHaveChanged { true };
     RefPtr<WebCore::PageScene> m_presentedScene;
     ASCIILiteral m_unsupportedReason;
     // Until then the main thread keeps the window.

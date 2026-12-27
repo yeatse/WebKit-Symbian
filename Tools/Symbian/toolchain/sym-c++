@@ -7,7 +7,7 @@ link=1; for a in "$@"; do case "$a" in -c|-E|-S|-M|-MM) link=0;; esac; done
 if [ $link = 1 ]; then
   # libdl and libpthread are host library names CMake adds; Open C's are
   # among the proxies below.
-  args=(); for a in "$@"; do case "$a" in -lm|-ldl|-lpthread|-rdynamic) ;; *) args+=("$a");; esac; done
+  args=(); for a in "$@"; do case "$a" in -lm|-ldl|-lpthread|-rdynamic) ;; -fprofile-generate) args+=("$SYMBIAN_PROFILE_RUNTIME");; *) args+=("$a");; esac; done
   P=$SDK/proxies
   exec "$SDK/bin/clang++" $SYM_ARCH $SYM_DEFS $SYM_INC "${args[@]}" -nostdlib -fuse-ld=lld \
     -Wl,-e,main -Wl,--no-undefined -Wl,-Bdynamic -Wl,--start-group \

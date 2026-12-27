@@ -162,6 +162,7 @@ void CEngineProcess::ConstructL()
     BrowserSettingsDescribe([](const char* aLine) { BrowserLog("%s", aLine); });
     WebView::setTimersDeferredDuringInput(BrowserSetting("timer-deferral"));
     WebView::setCompilerThreadsShareUIPriority(BrowserSetting("jit-priority"));
+    WebView::setPrefersReducedMotion(BrowserSetting("reduced-motion"));
 #if SYMBIAN_BROWSER_COMPOSITING
     WebView::setBackdropFiltersEnabled(BrowserSetting("backdrop-filters"));
     WebView::setSkiaCompositionEnabled(BrowserSetting("skia-compositor"));

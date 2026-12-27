@@ -167,10 +167,11 @@ size_t fastMallocGoodSize(size_t bytes)
 
 
 // Page-aligned GC blocks use disconnected native chunks so physical pages
-// can be committed and decommitted independently. Other aligned allocations
-// use the SDK's mimalloc heap.
+// can be committed and decommitted independently. Everything else, malloc()
+// included, comes from mimalloc.
 extern "C" void* mi_malloc_aligned(size_t, size_t);
 extern "C" void mi_free(void*);
+extern "C" void mi_collect(bool) noexcept;
 extern "C" bool mi_is_in_heap_region(const void*) noexcept;
 
 namespace {
@@ -470,11 +471,11 @@ void* fastCalloc(size_t n_elements, size_t element_size)
 
 void fastFree(void* p)
 {
-    if (!p || alignedPool().free(p))
+    if (!p)
         return;
-    if (mi_is_in_heap_region(p))
+    if (mi_is_in_heap_region(p)) [[likely]]
         mi_free(p);
-    else
+    else if (!alignedPool().free(p))
         ::free(p);
 }
 
@@ -495,8 +496,8 @@ TryMallocReturnValue tryFastRealloc(void* p, size_t n)
     return realloc(p, n);
 }
 
-void releaseFastMallocFreeMemory() { }
-void releaseFastMallocFreeMemoryForThisThread() { }
+void releaseFastMallocFreeMemory() { mi_collect(true); }
+void releaseFastMallocFreeMemoryForThisThread() { mi_collect(false); }
 
 FastMallocStatistics fastMallocStatistics()
 {

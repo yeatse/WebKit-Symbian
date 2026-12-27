@@ -29,6 +29,13 @@ ICU_LOCALES=${ICU_LOCALES:-"en zh ja ko es fr de ru pt it ar hi tr vi id th nl p
 
 # Optimization for the code in the images: -Os (default) or -O2/-O3.
 # CMake's Release default, -O3, made browser.exe's code 34 MB.
+# PROFILE=<file>.profdata instead builds what the profile found hot for speed
+# and the rest for size; <file>.order beside it gives the linker's order.
+PROFILE=${PROFILE:-}
+if [ -n "$PROFILE" ]; then
+  OPTIMIZE="-O2 -mtune=arm1176jzf-s -fprofile-use=$PROFILE -mllvm -pgo-cold-func-opt=minsize -Wno-profile-instr-out-of-date -Wno-backend-plugin"
+  JSC_OPTIMIZE=
+fi
 OPTIMIZE=${OPTIMIZE:--Os}
 # JavaScriptCore and WTF alone are built for speed: JSC_OPTIMIZE, or empty to
 # build them like the rest.

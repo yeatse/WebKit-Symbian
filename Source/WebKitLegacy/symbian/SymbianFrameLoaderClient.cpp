@@ -313,6 +313,10 @@ String SymbianFrameLoaderClient::userAgent(const URL& url) const
     auto host = url.host();
     if (host == "youtube.com"_s || host.endsWith(".youtube.com"_s))
         return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"_s;
+    // Google Search refuses unknown browsers. Its results for new ones run scripts for
+    // more than a minute on this processor; those for old ones, for two seconds.
+    if (host.startsWith("www.google."_s))
+        return "Mozilla/5.0 (Linux; Android 4.4.2; SM-G900F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/36.0.1985.135 Mobile Safari/537.36"_s;
     return standardUserAgent();
 }
 

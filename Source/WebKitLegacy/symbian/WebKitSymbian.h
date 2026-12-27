@@ -247,6 +247,8 @@ public:
     // before the first setNativeWindow().
     static void setTouchSource(TouchSource*);
     static void setPresentationThreadEnabled(bool);
+    // Tells pages that the user prefers reduced motion, for views created later.
+    static void setPrefersReducedMotion(bool);
     // Draw backdrop-filter (off by default: it costs about 10 ms a frame on a
     // Nokia 808; without it the element shows the page under it unfiltered).
     static void setBackdropFiltersEnabled(bool);

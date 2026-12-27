@@ -128,6 +128,17 @@ set_property(SOURCE ${shell_sources} APPEND PROPERTY COMPILE_OPTIONS -fno-rtti)
 # The SDK's Symbian::Avkon target is withheld because AknUtils.h needs a
 # generated avkon.rsg; the shell does not include it, so it takes the native
 # headers and ABI settings and names the import proxies itself.
+# The fast runtime (scripts/build-runtime.sh) comes first, whole, so that its
+# functions win over the SDK's and Open C's.
+if (NOT BROWSER_STUB_ENGINE)
+  target_link_libraries(browser PRIVATE --whole-archive "${DEPS_DIR}/lib/arm/libruntime.a" --no-whole-archive)
+  foreach (function malloc calloc realloc free
+      pthread_create pthread_exit pthread_self pthread_getspecific pthread_setspecific pthread_key_delete
+      pthread_mutex_init pthread_mutex_destroy pthread_mutex_lock pthread_mutex_trylock pthread_mutex_unlock
+      pthread_cond_init pthread_cond_destroy pthread_cond_wait pthread_cond_timedwait pthread_cond_signal pthread_cond_broadcast)
+    target_link_options(browser PRIVATE --wrap=${function})
+  endforeach ()
+endif ()
 target_link_libraries(browser PRIVATE SymbianNativeAbi Symbian::EUser)
 # Stand-ins for two generated AVKON headers the SDK lacks (see include/).
 target_include_directories(browser SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -163,7 +174,6 @@ if (NOT BROWSER_STUB_ENGINE)
   set(L "${WEBKIT_BUILD_DIR}/lib")
   set(D "${DEPS_DIR}/lib")
   set(M "${SYMBIAN_SDK_PREFIX}/lib/armv6/mbedtls/lib")
-  set(S "${SYMBIAN_SDK_PREFIX}/lib/armv6")
   set(graphics_libraries)
   if(browser_compositing)
     list(APPEND graphics_libraries "${L}/libSymbianEGLBridge.a"
@@ -194,8 +204,7 @@ if (NOT BROWSER_STUB_ENGINE)
     "${D}/libwebpdemux.a" "${D}/libwebp.a"
     "${D}/libbrotlidec.a" "${D}/libbrotlicommon.a" "${M}/libmbedcrypto.a"
     "${ICU_LIBRARY_DIR}/libicui18n.a" "${ICU_LIBRARY_DIR}/libicuuc.a" "${ICU_LIBRARY_DIR}/libicudata.a"
-    "${S}/libsymbian_portable_freetype.a" "${S}/libsymbian_portable_png.a"
-    "${JPEG_LIBRARY}" "${S}/libsymbian_portable_zlib.a"
+    "${D}/arm/libfreetype.a" "${D}/arm/libpng.a" "${JPEG_LIBRARY}" "${D}/arm/libz.a"
     --end-group
     Symbian::Streams
     "${SYMBIAN_SDK_PREFIX}/proxies/euser/euser.dso"
@@ -204,6 +213,10 @@ if (NOT BROWSER_STUB_ENGINE)
   # position-independent LLD thunks, which need no relocation and which the
   # E32 converter follows to the PLT (patches/symbian-native/0002).
   target_link_options(browser PRIVATE -znocopyreloc -znotext --icf=all --pic-veneer)
+  # Hot functions side by side: the ARM11 has a 16 KB cache and few TLB entries.
+  if (BROWSER_SYMBOL_ORDER)
+    target_link_options(browser PRIVATE --symbol-ordering-file=${BROWSER_SYMBOL_ORDER} --no-warn-symbol-ordering)
+  endif ()
 endif ()
 
 # The SDK replaces an exception-enabled executable's layout with its own

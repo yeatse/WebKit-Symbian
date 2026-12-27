@@ -220,6 +220,9 @@ private:
         m_timer->schedule(m_incomplete ? retryMicroseconds : resyncMicroseconds);
         if (!m_sawConnected && m_incomplete)
             return;
+        // Before the browser starts the first connection, a page is not offline.
+        if (!m_sawConnected && !m_known)
+            return;
         if (m_known && m_online == m_sawConnected)
             return;
         m_online = m_sawConnected;

@@ -453,12 +453,12 @@ void CEngineView::Snapshot(TInt aBitmap)
     CFbsBitmap bitmap;
     if (bitmap.Duplicate(aBitmap) != KErrNone || bitmap.DisplayMode() != EColor16MAP)
         return;
-    TRect area(bitmap.SizeInPixels());
-    area.Intersection(TRect(iRect.Size()));
-    TDamageRegion region;
-    region.Reset(area);
-    iWebView->updateLayout();
-    PaintSoftware(bitmap, region);
+    const TSize size = bitmap.SizeInPixels();
+    if (size.iWidth < iRect.Width() || size.iHeight < iRect.Height())
+        return;
+    bitmap.BeginDataAccess();
+    iWebView->paintSnapshot(reinterpret_cast<TUint8*>(bitmap.DataAddress()), CFbsBitmap::ScanLineLength(size.iWidth, EColor16MAP));
+    bitmap.EndDataAccess();
 }
 
 #if SYMBIAN_BROWSER_MEDIA

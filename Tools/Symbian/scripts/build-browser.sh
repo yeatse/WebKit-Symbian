@@ -24,6 +24,7 @@ if [ -n "${ENGINE:-}" ]; then
   build=$build-engine
   options+=(-DBROWSER_ENGINE_PROCESS=ON -DBROWSER_UID3=0xE1A5C003)
 fi
+options+=(-DBROWSER_SYMBOL_ORDER="${PROFILE:+${PROFILE%.profdata}.order}")
 "$SDK/bin/cmake" -S "$REPO/browser" -B "$build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$SDK/cmake/symbian-arm.cmake" -DSYMBIAN_SDK_PREFIX="$SDK" \
   -DCMAKE_MAKE_PROGRAM="$SDK/bin/ninja" -DCMAKE_BUILD_TYPE=Release \
@@ -39,7 +40,7 @@ fi
 flags=()
 if [ -z "${STUB:-}" ]; then flags=(--fpu=vfpv2); fi
 # The engine only runs on the 808, whose version of this library is 12.9.
-if [ -n "${ENGINE:-}" ]; then flags+=(--import-version=mediaclientvideo=12); fi
+if [ -n "${ENGINE:-}" ]; then flags+=(--import-version=mediaclientvideo=12); BROWSER_HEAP_MAX=${BROWSER_HEAP_MAX:-0x3000000}; fi
 python3 "$REPO/scripts/e32-header.py" "$build/e32/browser.exe" \
   "${BROWSER_HEAP_MIN:-0x100000}" "${BROWSER_HEAP_MAX:-0x8000000}" "${BROWSER_STACK:-0x100000}" ${flags[@]+"${flags[@]}"}
 ls -l "$build/e32/"

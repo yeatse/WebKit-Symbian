@@ -137,7 +137,7 @@ s{(static int mkFullPathname\(.*?int i, j;\n)}{$1  if( zPath[0] && zPath[1]==':'
 EOF
   grep -q 'Symbian: a drive' "$dir/sqlite3.c"
   "$CC" $cflags -include "$dir/symbian-fchown.h" -DSQLITE_OMIT_LOAD_EXTENSION \
-    -DSQLITE_THREADSAFE=1 -DSQLITE_MAX_MMAP_SIZE=0 -DSQLITE_OMIT_WAL -DHAVE_USLEEP=1 \
+    -DSQLITE_THREADSAFE=2 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_MAX_MMAP_SIZE=0 -DSQLITE_OMIT_WAL -DHAVE_USLEEP=1 \
     -c "$dir/sqlite3.c" -o "$dir/sqlite3.o"
   "$AR" rcs "$P/lib/libsqlite3.a" "$dir/sqlite3.o"
   cp "$dir/sqlite3.h" "$dir/sqlite3ext.h" "$P/include/"

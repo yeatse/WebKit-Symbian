@@ -282,7 +282,7 @@ void WebView::initializeProcess(const char* directory)
 
 
     // A phone's worth of caches.
-    MemoryCache::singleton().setCapacities(0, 4 * MB, 8 * MB);
+    MemoryCache::singleton().setCapacities(0, 8 * MB, 16 * MB);
     BackForwardCache::singleton().setMaxSize(1);
 }
 
@@ -338,6 +338,7 @@ void WebView::setFrameStatsEnabled(bool enabled)
 }
 
 static bool s_tiledCompositingEnabled = true;
+static bool s_prefersReducedMotion;
 
 void WebView::setCompositedVideoEnabled(bool enabled)
 {
@@ -383,6 +384,11 @@ void WebView::setTouchSource(TouchSource* source)
 #else
     UNUSED_PARAM(source);
 #endif
+}
+
+void WebView::setPrefersReducedMotion(bool reduced)
+{
+    s_prefersReducedMotion = reduced;
 }
 
 void WebView::setPresentationThreadEnabled(bool enabled)
@@ -513,6 +519,20 @@ WebViewImpl::WebViewImpl(WebViewClient& client, int width, int height)
     settings.setServiceWorkersEnabled(false);
     settings.setSharedWorkerEnabled(false);
     settings.setCacheAPIEnabled(false);
+    // Off in WebCore's defaults, on in the ports that use WebPreferences.
+    settings.setLazyImageLoadingEnabled(true);
+    settings.setLazyIframeLoadingEnabled(true);
+    settings.setBeaconAPIEnabled(true);
+    settings.setCompressionStreamEnabled(true);
+    settings.setUserActivationAPIEnabled(true);
+    settings.setVisualViewportAPIEnabled(true);
+    settings.setNeedsSiteSpecificQuirks(true);
+    // Work that pages can put off, or that nobody sees, must not delay the page.
+    settings.setRequestIdleCallbackEnabled(true);
+    settings.setHiddenPageDOMTimerThrottlingEnabled(true);
+    settings.setHiddenPageCSSAnimationSuspensionEnabled(true);
+    settings.setSpeculationRulesPrefetchEnabled(false);
+    settings.setForcedPrefersReducedMotionAccessibilityValue(s_prefersReducedMotion ? ForcedAccessibilityValue::On : ForcedAccessibilityValue::Off);
     settings.setLoadsImagesAutomatically(true);
     settings.setTextAreasAreResizable(false);
     settings.setDefaultTextEncodingName("UTF-8"_s);

@@ -36,6 +36,8 @@ Setting settings[] = {
         "Skia and the compositor draw in one GL context, without waiting for the GPU; off keeps two.", "" },
     { "scroll-thread", "on", nullptr, nullptr, nullptr,
         "Scroll and present pages on a thread of their own, also while the page is busy.", "" },
+    { "reduced-motion", "on", nullptr, nullptr, nullptr,
+        "Ask pages to leave out decorative animations (prefers-reduced-motion).", "" },
     { "composited-video", "on", nullptr, "no-composited-video", "off",
         "Show video in a window under the page, which keeps EGL while it plays.", "" },
     { "backdrop-filters", "off", nullptr, "backdrop-filters", "on",

@@ -559,6 +559,7 @@ Seconds SymbianCompositor::idleFrameDelay() const
 
 void SymbianCompositor::scheduleRenderingUpdate()
 {
+    m_pageMayHaveChanged = true;
     if (m_rendering)
         return;
     Seconds delay = idleFrameDelay();
@@ -678,7 +679,12 @@ bool SymbianCompositor::render()
     m_frameStart = MonotonicTime::now();
     if (idleFrameDelay())
         ++m_slowedFrames;
+    const bool onlyAnimates = m_animationFrame && !m_pageMayHaveChanged && !m_inputPending;
     m_inputPending = false;
+    m_animationFrame = false;
+    m_pageMayHaveChanged = false;
+    if (onlyAnimates && renderAnimations())
+        return true;
     const bool timing = frameStatsEnabled();
     int64_t cpuStart = timing ? WTF::SymbianSystem::currentThreadCPUTimeMicroseconds() : 0;
     // Work in the frame outside every finer scope is the compositor's own.
@@ -1123,8 +1129,26 @@ auto SymbianCompositor::presentOnThread() -> ThreadResult
     return ThreadResult::Presented;
 }
 
+// Animations of layers alone need neither the page nor its tiles.
+bool SymbianCompositor::renderAnimations()
+{
+    if (!m_threadHasWindow || !m_context->makeContextCurrent())
+        return false;
+    auto& layer = downcast<GraphicsLayerTextureMapper>(*m_root).layer();
+    layer.prepareForPainting(*m_textureMapper);
+    if (!layer.descendantsOrSelfHaveRunningAnimations())
+        return false;
+    auto result = presentOnThread();
+    if (result == ThreadResult::NotPresented)
+        return false;
+    m_idleFrames = result == ThreadResult::Presented ? 0 : m_idleFrames + 1;
+    scheduleAnimationFrame();
+    return true;
+}
+
 void SymbianCompositor::scheduleAnimationFrame()
 {
+    m_animationFrame = true;
     // Animation frames start a display refresh apart, however long the last one took.
     constexpr Seconds refreshInterval = 1_s / 60;
     Seconds delay = idleFrameDelay();
