@@ -4,8 +4,8 @@
 //
 // Two message queues carry fixed-size messages, one each way, so that neither
 // side waits for the other. Longer text goes ahead of its message in EText
-// messages. The page is in windows of the engine process, behind a hole that
-// the browser makes in its own.
+// messages. The engine renders the page to an EGL surface, which the facade
+// shows in a window of the browser's, as the phone's own engine does.
 #ifndef BROWSERNG_ENGINE_PROTOCOL_H
 #define BROWSERNG_ENGINE_PROTOCOL_H
 
@@ -13,12 +13,13 @@
 
 namespace EngineProtocol {
 
-const TInt KVersion = 4;
+const TInt KVersion = 5;
 const TInt KQueueSlots = 64;
 const TInt KMessageTextLength = 108;
 const TInt KMessageArguments = 8;
 const TInt KStateTextLength = 4096;
 const TInt KTransferLength = 32 * 1024; // of the buffer after the state
+const TInt KMaximumPointers = 8;
 
 // Process parameter slots of the engine; slot 0 is the command line.
 enum TParameterSlot {
@@ -43,7 +44,8 @@ enum TCommand {
     EGoBack,
     EGoForward,
     EFocus, // focused
-    EVisible, // visible, window group to be behind
+    EVisible, // visible
+    EPointer, // TPointerEvent::TType, pointer, position (PackPoint), pressure, event modifiers, gesture
     ESnapshot, // handle of an EColor16MAP bitmap to paint into
     EKey, // Windows key code, character, modifiers
     EScrollBy, // dx, dy
@@ -69,7 +71,10 @@ enum TCommand {
 enum TEvent {
     EReady = 0x100, // version
     EDisplayed, // the page of the last EUrl
-    EPageTouched,
+    ESurface, // text: the TSurface of the page
+    EBitmap, // where there is no surface: handle of an EColor16MAP bitmap, painted rectangle
+    EVideoVisible, // whether the page's surface has holes for a video
+    EVideoSurface, // text: the TSurface of the video, or nothing
     ETitle, // text
     EUrl, // whether a new history entry; text
     EProgress, // loading, 0..100
@@ -129,6 +134,33 @@ struct TState {
     TInt32 iCanGoForward;
     TInt32 iEditCommands; // a bit per WebKitSymbian::EditCommand
     TUint16 iText[KStateTextLength];
+};
+
+// The latest drag of a pointer: at most one EPointer message a pointer is on
+// its way, and the engine takes the position from here.
+struct TDrag {
+    volatile TInt32 iPending;
+    volatile TInt32 iPosition;
+    volatile TInt32 iGesture; // changes as the pointer goes down
+};
+
+inline TInt32 PackPoint(TInt aX, TInt aY) { return (aX << 16) | (aY & 0xFFFF); }
+inline TInt PackedX(TInt32 aPoint) { return aPoint >> 16; }
+inline TInt PackedY(TInt32 aPoint) { return TInt16(aPoint); }
+
+// The chunk both sides share: the state, the transfer buffer, a TDrag for
+// each pointer.
+const TInt KDragsOffset = sizeof(TState) + KTransferLength;
+const TInt KSharedLength = KDragsOffset + KMaximumPointers * sizeof(TDrag);
+
+// The words of a TSurfaceConfiguration.
+struct TSurface {
+    TInt32 iSize;
+    TUint32 iId[4];
+    TInt32 iOrientation;
+    TInt32 iExtent[4]; // in the window
+    TInt32 iViewport[4]; // of the surface
+    TInt32 iFlip;
 };
 
 } // namespace EngineProtocol

@@ -6,6 +6,8 @@
 #include "EngineChannel.h"
 #include "EngineDownloads.h"
 
+#include <w32std.h>
+
 class MEngineView
     {
 public:
@@ -30,6 +32,11 @@ public:
     CEngineChannel& Channel() { return *iChannel; }
     CEngineDownloads& Downloads() { return iDownloads; }
     const EngineProtocol::TState& State() const { return *iState; }
+    // KMaximumPointers of them, or NULL.
+    EngineProtocol::TDrag* Drags() const;
+    // The group of the pages' windows, behind the browser's own.
+    RWindowGroup& PageGroup() { return iPageGroup; }
+    void PlacePageGroup();
     // Waits, not for long, until the engine has carried out what was sent.
     void Sync();
     // Copies the state, retrying while the engine writes it.
@@ -45,6 +52,7 @@ private:
 
     CEngineClient();
     ~CEngineClient();
+    void ConstructL();
     void StartL();
     void Shutdown();
     void EngineDied();
@@ -61,6 +69,7 @@ private:
     RProcess iProcess;
     CWatcher* iWatcher;
     RArray<TView> iViews;
+    RWindowGroup iPageGroup;
     TInt iLastView;
     TInt iSyncSequence;
     TInt iUsers;

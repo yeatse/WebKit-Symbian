@@ -1,10 +1,11 @@
-// A WebView in a window of the engine's, with its client calls sent over the
-// channel.
+// A WebView whose pictures the browser shows, with its client calls sent over
+// the channel.
 #pragma once
 
 #include "../EngineChannel.h"
 #include "DamageRegion.h"
 #include "EngineWindows.h"
+#include "PageSurface.h"
 #if SYMBIAN_BROWSER_MEDIA
 #include "MediaPlayers.h"
 #endif
@@ -22,7 +23,7 @@ class CEngineView final : public CBase
 #if SYMBIAN_BROWSER_MEDIA
     , private MNativeVideoWindow
 #endif
-    , private MEngineWindowOwner {
+    , private MPageSurfaceObserver {
 public:
     SYMBIAN_BROWSER_NATIVE_DELETE
     static CEngineView* NewL(CEngineProcess& aProcess, TInt aIdentifier, const TRect& aRect, TInt aTouchPoints);
@@ -40,14 +41,16 @@ private:
     void ConstructL(TInt aTouchPoints);
 
     void SetRect(const TRect& aRect);
-    void SetVisible(TBool aVisible, TInt aBrowserGroup);
+    void SetVisible(TBool aVisible);
+    void ScheduleFrame();
+    void DrawFrame();
+    void HandlePointer(const TInt32* aArguments);
     void HandleKey(TInt aKeyCode, TInt aCharacter, TInt aModifiers);
     void Snapshot(TInt aBitmap);
     void PaintSoftware(CFbsBitmap& aBitmap, const TDamageRegion& aRegion);
 
-    // MEngineWindowOwner
-    void HandlePointer(const TPointerEvent&) final;
-    void Redraw(CWindowGc&, const TRect&) final;
+    // MPageSurfaceObserver
+    void PageSurfaceChanged(const EngineProtocol::TSurface&) final;
 
 #if SYMBIAN_BROWSER_MEDIA
     // MNativeVideoWindow
@@ -55,6 +58,9 @@ private:
     TInt PrepareNativeVideoWindow() final;
     RWsSession& VideoSession() final;
     CWsScreenDevice& VideoDevice() final;
+    void VideoWindowChanged() final;
+    static TInt CheckVideoSurface(TAny* aView);
+    void SendVideoSurface(const EngineProtocol::TSurface& aSurface);
 #endif
     void StateChanged(EngineProtocol::TEvent aEvent);
 
@@ -91,7 +97,9 @@ private:
     CEngineProcess& iProcess;
     TInt iIdentifier;
     TRect iRect; // on the screen
-    RWindow iWindow;
+    class CFrame;
+    CFrame* iFrame { nullptr };
+    CPageSurface* iSurface { nullptr };
     WebKitSymbian::WebView* iWebView { nullptr };
     SymbianBrowser::TouchTracker iTouchTracker;
     uint64_t iDownload { 0 };
@@ -103,9 +111,10 @@ private:
     TBool iCommitted { EFalse }; // and not yet shown
     TUint iHistoryAdditions { 0 };
 #if SYMBIAN_BROWSER_MEDIA
-    class CVideoBackground;
-    CVideoBackground* iVideoBackground { nullptr };
-    RWindow iVideoWindow;
+    RWindow iVideoWindow; // hidden; the player attaches its surface to it
+    TBool iVideoWindowReady { EFalse };
+    CPeriodic* iVideoTimer { nullptr };
+    EngineProtocol::TSurface iVideoSurface; // as last sent
 #endif
     TBool iVisible { EFalse };
     TBool iClosing { EFalse };

@@ -10,7 +10,7 @@ USERINCLUDE .
 MW_LAYER_SYSTEMINCLUDE
 APP_LAYER_SYSTEMINCLUDE
 SOURCEPATH .
-SOURCE Exports.cpp EngineBrCtl.cpp EngineClient.cpp EngineDownloads.cpp EngineChannel.cpp Trace.cpp
+SOURCE Exports.cpp EngineBrCtl.cpp EngineClient.cpp EngineDownloads.cpp EngineChannel.cpp PageWindow.cpp Trace.cpp
 DEFFILE ./browserengine.def
 nostrictdef
 LIBRARY euser.lib cone.lib ws32.lib gdi.lib bitgdi.lib fbscli.lib egul.lib apparc.lib

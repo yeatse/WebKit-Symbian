@@ -61,7 +61,8 @@ if(BROWSER_ENGINE_PROCESS)
     browserng/engine/EngineDownloads.cpp
     browserng/engine/EngineProcess.cpp
     browserng/engine/EngineView.cpp
-    browserng/engine/EngineWindows.cpp)
+    browserng/engine/EngineWindows.cpp
+    browserng/engine/PageSurface.cpp)
 elseif(browser_screenplay)
   list(APPEND shell_sources ScreenPlaySurface.cpp ScreenPlayUpdateSession.cpp)
 endif()

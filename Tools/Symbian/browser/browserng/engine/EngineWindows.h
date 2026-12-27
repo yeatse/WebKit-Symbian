@@ -1,22 +1,17 @@
-// The engine process's own window group. The browser cuts a hole into its
-// window where the page is; the views' windows are behind it, so that the
-// engine shows its EGL surfaces and gets pointer events by itself.
+// The engine process's session with the window server: its surfaces, and
+// windows that are never seen, for the video player utility to attach its
+// surface to. The browser shows both.
 #pragma once
 
 #include "NativeHeapDelete.h"
+#include "ScreenPlayWindowServer.h"
 
 #include <e32base.h>
 #include <w32std.h>
 
-class MEngineWindowOwner {
-public:
-    virtual void HandlePointer(const TPointerEvent& aEvent) = 0;
-    // Between BeginRedraw() and EndRedraw() of the window, which are its own.
-    virtual void Redraw(CWindowGc& aGc, const TRect& aRect) = 0;
-
-protected:
-    ~MEngineWindowOwner() = default;
-};
+namespace EngineProtocol {
+struct TSurface;
+}
 
 class CEngineWindows final : public CBase {
 public:
@@ -26,21 +21,20 @@ public:
 
     RWsSession& Session() { return iWs; }
     CWsScreenDevice& Device() { return *iDevice; }
-    TInt Construct(RWindow& aWindow, MEngineWindowOwner& aOwner);
-    // Moves the group to just behind another one of the same priority.
-    void PlaceBehind(TInt aWindowGroup);
+    TInt ConstructHidden(RWindow& aWindow, const TSize& aSize);
+    // Of TSurfaceId.
+    TInt RegisterSurface(const TUint32* aIdentifier);
+    void UnregisterSurface(const TUint32* aIdentifier);
+    // False if the window has none.
+    TBool GetBackgroundSurface(const RWindow& aWindow, EngineProtocol::TSurface& aSurface) const;
 
 private:
-    class CEvents;
     CEngineWindows() = default;
     void ConstructL();
-    void HandleEvent();
-    void HandleRedraw();
 
     RWsSession iWs;
     RWindowGroup iGroup;
     CWsScreenDevice* iDevice { nullptr };
-    CWindowGc* iGc { nullptr };
-    CEvents* iEvents { nullptr };
-    CEvents* iRedraws { nullptr };
+    RScreenPlayWindowServer iSurfaces;
+    TInt iSurfacesError { KErrNotReady };
 };

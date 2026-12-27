@@ -129,6 +129,7 @@ void CEngineBrCtl::ConstructL(CCoeControl* aParent, const TRect& aRect)
     SetContainerWindowL(*aParent);
     SetMopParent(aParent);
     SetRect(aRect);
+    iPage = CPageWindow::NewL(*this, iClient->PageGroup(), PageRect());
     iView = iClient->AddViewL(*this);
     CreateView();
     ActivateL();
@@ -145,6 +146,7 @@ CEngineBrCtl::~CEngineBrCtl()
             Channel().Send(EDestroyView, iView);
             iClient->RemoveView(iView);
             }
+        delete iPage;
         iClient->Close();
         }
     delete iEditorState;
@@ -177,13 +179,14 @@ TRect CEngineBrCtl::PageRect() const
     return TRect(PositionRelativeToScreen(), Size());
     }
 
-// The engine's window follows the control.
+// The page's window follows the control.
 void CEngineBrCtl::SendRect()
     {
     const TRect rect = PageRect();
     if (!iView || rect == iSentRect)
         return;
     iSentRect = rect;
+    iPage->SetRect(rect);
     Channel().Send(ESetRect, iView, rect.iTl.iX, rect.iTl.iY, rect.iBr.iX, rect.iBr.iY);
     }
 
@@ -191,6 +194,7 @@ void CEngineBrCtl::EngineRestarted()
     {
     iEditable = EFalse;
     iEditorStale = ETrue;
+    iPage->Clear();
     CreateView();
     HandleProgress(EFalse, 100);
     if (iUrl->Length())
@@ -203,6 +207,7 @@ void CEngineBrCtl::EngineRestarted()
 void CEngineBrCtl::EngineFailed()
     {
     iFailed = ETrue;
+    iPage->Clear();
     HandleProgress(EFalse, 100);
     ReportLoadEvent(TBrCtlDefs::EEventLoadError);
     if (iObservers.iDialogs)
@@ -686,8 +691,17 @@ void CEngineBrCtl::HandleEngineEventL(const TMessage& aMessage, const CEngineTex
     case EDisplayed:
         ReportContentDisplayed();
         break;
-    case EPageTouched:
-        TakeFocus();
+    case ESurface:
+        iPage->SetSurface(aTexts.At(0));
+        break;
+    case EBitmap:
+        iPage->SetBitmap(args[0], TRect(args[1], args[2], args[3], args[4]));
+        break;
+    case EVideoVisible:
+        iPage->SetVideoVisible(args[0]);
+        break;
+    case EVideoSurface:
+        iPage->SetVideoSurface(aTexts.At(0));
         break;
     case EngineProtocol::ETitle:
         SetText(iTitle, aTexts.At(0));
@@ -973,13 +987,57 @@ void CEngineBrCtl::SetActive(TBool aActive)
 
 void CEngineBrCtl::SetVisible()
     {
-    Channel().Send(EVisible, iView, iShown && !iInactive && IsVisible(), iCoeEnv->RootWin().Identifier());
+    const TBool visible = iShown && !iInactive && IsVisible();
+    if (visible)
+        iClient->PlacePageGroup();
+    iPage->MakeVisible(visible);
+    Channel().Send(EVisible, iView, visible);
+    }
+
+void CEngineBrCtl::HandlePagePointer(const TPointerEvent& aEvent)
+    {
+    const TAdvancedPointerEvent* advanced = aEvent.AdvancedPointerEvent();
+    const TInt pointer = advanced ? advanced->PointerNumber() : 0;
+    if (pointer < 0 || pointer >= KMaximumPointers)
+        return;
+    const TInt32 position = PackPoint(aEvent.iPosition.iX, aEvent.iPosition.iY);
+    TDrag* drag = iClient->Drags();
+    drag = drag ? drag + pointer : NULL;
+    switch (aEvent.iType)
+        {
+    case TPointerEvent::EButton1Down:
+        ++iGestures[pointer];
+        if (drag)
+            {
+            drag->iPosition = position;
+            drag->iGesture = iGestures[pointer];
+            drag->iPending = EFalse;
+            }
+        TakeFocus();
+        break;
+    case TPointerEvent::EDrag:
+        if (drag)
+            {
+            drag->iPosition = position;
+            if (drag->iPending)
+                return;
+            drag->iPending = ETrue;
+            }
+        break;
+    case TPointerEvent::EButton1Up:
+    case TPointerEvent::EOutOfRange:
+        break;
+    default:
+        return;
+        }
+    Channel().Send(EPointer, iView, aEvent.iType, pointer, position, advanced ? advanced->Pressure() : -1,
+        aEvent.iModifiers, iGestures[pointer]);
     }
 
 void CEngineBrCtl::MakeVisible(TBool aVisible)
     {
     CCoeControl::MakeVisible(aVisible);
-    if (iClient && iView)
+    if (iPage && iView)
         SetVisible();
     }
 

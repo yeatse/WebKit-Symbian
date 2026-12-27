@@ -18,6 +18,8 @@ public:
     virtual TInt PrepareNativeVideoWindow() = 0;
     virtual RWsSession& VideoSession() = 0;
     virtual CWsScreenDevice& VideoDevice() = 0;
+    // The player may have moved its surface or taken it off the window.
+    virtual void VideoWindowChanged() { }
 protected:
     ~MNativeVideoWindow() = default;
 };

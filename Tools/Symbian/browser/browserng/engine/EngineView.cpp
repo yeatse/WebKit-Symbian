@@ -7,6 +7,7 @@
 
 #include <fbs.h>
 #include <hal.h>
+#include <string.h>
 
 using namespace EngineProtocol;
 using namespace WebKitSymbian;
@@ -25,26 +26,31 @@ Text ToText(const TDesC& aDes)
 
 } // namespace
 
-#if SYMBIAN_BROWSER_MEDIA
-// Behind the page's window: the page's surface lets the video through there.
-class CEngineView::CVideoBackground final : public MEngineWindowOwner {
+// Draws once nothing else wants to run, at CONE's priority for redraws.
+class CEngineView::CFrame final : public CActive {
 public:
-    explicit CVideoBackground(RWindow& aWindow)
-        : iWindow(aWindow)
+    SYMBIAN_BROWSER_NATIVE_DELETE
+    explicit CFrame(CEngineView& aView)
+        : CActive(50)
+        , iView(aView)
     {
+        CActiveScheduler::Add(this);
+    }
+    ~CFrame() { Cancel(); }
+    void Start()
+    {
+        if (IsActive())
+            return;
+        TRequestStatus* status = &iStatus;
+        SetActive();
+        User::RequestComplete(status, KErrNone);
     }
 
 private:
-    void HandlePointer(const TPointerEvent&) final { }
-    void Redraw(CWindowGc&, const TRect& aRect) final
-    {
-        // What a window draws would cover its background surface.
-        iWindow.BeginRedraw(aRect);
-        iWindow.EndRedraw();
-    }
-    RWindow& iWindow;
+    void RunL() { iView.DrawFrame(); }
+    void DoCancel() { }
+    CEngineView& iView;
 };
-#endif
 
 CEngineView* CEngineView::NewL(CEngineProcess& aProcess, TInt aIdentifier, const TRect& aRect, TInt aTouchPoints)
 {
@@ -64,20 +70,19 @@ CEngineView::CEngineView(CEngineProcess& aProcess, TInt aIdentifier, const TRect
 
 void CEngineView::ConstructL(TInt aTouchPoints)
 {
-    User::LeaveIfError(iProcess.Windows().Construct(iWindow, *this));
-    iWindow.SetRequiredDisplayMode(EColor16MA);
-    iWindow.SetBackgroundColor(KRgbWhite);
-    iWindow.PointerFilter(EPointerFilterDrag, 0);
-    iWindow.SetPointerGrab(ETrue);
-    if (aTouchPoints > 1)
-        iWindow.EnableAdvancedPointers();
+    iFrame = new (ELeave) CFrame(*this);
+#if SYMBIAN_BROWSER_MEDIA
+    iVideoTimer = CPeriodic::NewL(CActive::EPriorityStandard);
+#endif
     if (HAL::Get(HALData::EPointer3DMaxPressure, iMaximumPressure) != KErrNone)
         iMaximumPressure = 0;
-    iWindow.SetExtent(iRect.iTl, iRect.Size());
-    iWindow.SetVisible(EFalse);
-    iWindow.Activate();
-    // EGL reads the window's size from the window server.
-    iProcess.Windows().Session().Finish();
+#if SYMBIAN_BROWSER_COMPOSITING
+    if (BrowserSetting("gpu-tiles")) {
+        TRAPD(error, iSurface = CPageSurface::NewL(iProcess.Windows(), *this, iRect.Size()));
+        if (error != KErrNone)
+            BrowserLog("view %d: no window for EGL (%d)", iIdentifier, error);
+    }
+#endif
     iWebView = WebView::create(*this, iRect.Width(), iRect.Height());
     iTouchTracker = SymbianBrowser::TouchTracker(iWebView->setTouchCapabilities(Max(1, aTouchPoints)));
     iDirty.Reset(TRect(iRect.Size()));
@@ -94,11 +99,13 @@ CEngineView::~CEngineView()
     if (iWebView)
         iWebView->setNativeWindow(nullptr);
     delete iWebView;
+    delete iSurface;
+    delete iFrame;
     delete iBitmap;
-    iWindow.Close();
 #if SYMBIAN_BROWSER_MEDIA
-    iVideoWindow.Close();
-    delete iVideoBackground;
+    delete iVideoTimer;
+    if (iVideoWindowReady)
+        iVideoWindow.Close();
 #endif
 }
 
@@ -165,7 +172,10 @@ void CEngineView::HandleMessageL(const TMessage& aMessage, const CEngineTexts& a
         iWebView->setFocused(args[0]);
         break;
     case EVisible:
-        SetVisible(args[0], args[1]);
+        SetVisible(args[0]);
+        break;
+    case EPointer:
+        HandlePointer(args);
         break;
     case ESnapshot:
         Snapshot(args[0]);
@@ -227,17 +237,19 @@ void CEngineView::HandleMessageL(const TMessage& aMessage, const CEngineTexts& a
     }
 }
 
-void CEngineView::HandlePointer(const TPointerEvent& aEvent)
+void CEngineView::HandlePointer(const TInt32* aArguments)
 {
+    const TInt type = aArguments[0];
+    const TInt pointer = aArguments[1];
+    TInt32 position = aArguments[2];
+    if (type == TPointerEvent::EDrag)
+        iProcess.TakeDrag(pointer, aArguments[5], position);
     if (iClosing || iProcess.IsWaiting())
         return;
-    const TAdvancedPointerEvent* advanced = aEvent.AdvancedPointerEvent();
-    const TInt pointer = advanced ? advanced->PointerNumber() : 0;
-    const TPoint point = aEvent.iPosition;
+    const TPoint point(PackedX(position), PackedY(position));
     TouchState state;
-    switch (aEvent.iType) {
+    switch (type) {
     case TPointerEvent::EButton1Down:
-        iProcess.Channel().Send(EPageTouched, iIdentifier);
         state = TouchState::Pressed;
         break;
     case TPointerEvent::EDrag:
@@ -259,14 +271,14 @@ void CEngineView::HandlePointer(const TPointerEvent& aEvent)
         return;
     }
     float pressure = 0.5f;
-    if (advanced && iMaximumPressure > 0)
-        pressure = static_cast<float>(Min(Max(advanced->Pressure(), 0), iMaximumPressure)) / iMaximumPressure;
+    if (aArguments[3] >= 0 && iMaximumPressure > 0)
+        pressure = static_cast<float>(Min<TInt>(aArguments[3], iMaximumPressure)) / iMaximumPressure;
     unsigned modifiers = 0;
-    if (aEvent.iModifiers & EModifierShift)
+    if (static_cast<TUint>(aArguments[4]) & EModifierShift)
         modifiers |= ShiftKey;
-    if (aEvent.iModifiers & EModifierCtrl)
+    if (static_cast<TUint>(aArguments[4]) & EModifierCtrl)
         modifiers |= ControlKey;
-    if (aEvent.iModifiers & EModifierAlt)
+    if (static_cast<TUint>(aArguments[4]) & EModifierAlt)
         modifiers |= AltKey;
     const TPoint screen = iRect.iTl + point;
     SymbianBrowser::TouchFrame frame;
@@ -326,57 +338,68 @@ void CEngineView::WriteState(TState& aState) const
     aState.iTextCount = iWebView->copyEditableText(aState.iTextStart, KStateTextLength, aState.iText);
 }
 
-// The window
+// Pictures
 
 void CEngineView::SetRect(const TRect& aRect)
 {
-    if (aRect == iRect)
-        return;
     const TSize size = aRect.Size();
     const TBool resized = size != iRect.Size();
     iRect = aRect;
-    iWindow.SetExtent(iRect.iTl, size);
-#if SYMBIAN_BROWSER_MEDIA
-    if (iVideoBackground)
-        iVideoWindow.SetExtent(iRect.iTl, size);
-#endif
-    iProcess.Windows().Session().Finish();
     if (!resized)
         return;
+#if SYMBIAN_BROWSER_MEDIA
+    if (iVideoWindowReady)
+        iVideoWindow.SetExtent(TPoint(), size);
+#endif
+    if (iSurface)
+        iSurface->SetSize(size);
     iDirty.Reset(TRect(size));
     iWebView->setSize(size.iWidth, size.iHeight);
-    iWindow.Invalidate();
+    ScheduleFrame();
 }
 
-void CEngineView::SetVisible(TBool aVisible, TInt aBrowserGroup)
+void CEngineView::SetVisible(TBool aVisible)
 {
-    if (aVisible)
-        iProcess.Windows().PlaceBehind(aBrowserGroup);
     if (iVisible == aVisible)
         return;
     iVisible = aVisible;
     if (aVisible) {
-#if SYMBIAN_BROWSER_COMPOSITING
-        if (BrowserSetting("gpu-tiles"))
-            iWebView->setNativeWindow(&iWindow);
-#endif
+        if (iSurface)
+            iWebView->setNativeWindow(iSurface->NativeWindow());
         iDirty.Reset(TRect(iRect.Size()));
         iWebView->setVisible(true);
-        iWindow.SetVisible(ETrue);
-        iWindow.Invalidate();
+        ScheduleFrame();
     } else {
-        iWindow.SetVisible(EFalse);
         // A hidden page needs no EGL surface or tiles.
         iWebView->setNativeWindow(nullptr);
         iWebView->setVisible(false);
     }
-    iProcess.Windows().Session().Flush();
 }
 
-void CEngineView::Redraw(CWindowGc& aGc, const TRect& aRect)
+void CEngineView::PageSurfaceChanged(const TSurface& aSurface)
 {
-    iWindow.BeginRedraw(aRect);
-    if (iWebView && !iClosing && iVisible) {
+    TSurface surface = aSurface;
+    // An empty extent is the whole window, which can have another size by then.
+    if (surface.iExtent[0] == surface.iExtent[2] || surface.iExtent[1] == surface.iExtent[3]) {
+        surface.iExtent[0] = surface.iExtent[1] = 0;
+        surface.iExtent[2] = iRect.Width();
+        surface.iExtent[3] = iRect.Height();
+    }
+    iProcess.Channel().SendText(iIdentifier, TPtrC(reinterpret_cast<const TText*>(&surface), sizeof(surface) / sizeof(TText)));
+    iProcess.Channel().Send(ESurface, iIdentifier);
+}
+
+void CEngineView::ScheduleFrame()
+{
+    if (iFrame && !iClosing)
+        iFrame->Start();
+}
+
+void CEngineView::DrawFrame()
+{
+    if (!iWebView || iClosing)
+        return;
+    if (iVisible) {
         // The layout can start compositing.
         if (!iWebView->usesAcceleratedCompositing())
             iWebView->updateLayout();
@@ -393,20 +416,17 @@ void CEngineView::Redraw(CWindowGc& aGc, const TRect& aRect)
                 }
                 iDirty.Reset(TRect(iRect.Size()));
             }
-            if (iBitmap) {
+            if (iBitmap && iDirty.Count()) {
                 const TDamageRegion dirty = iDirty;
                 iDirty.Clear();
                 PaintSoftware(*iBitmap, dirty);
-                aGc.Activate(iWindow);
-                aGc.SetDrawMode(CGraphicsContext::EDrawModeWriteAlpha);
-                aGc.BitBlt(aRect.iTl, iBitmap, aRect);
-                aGc.Deactivate();
+                const TRect painted = dirty.Bounds();
+                iProcess.Channel().Send(EBitmap, iIdentifier, iBitmap->Handle(), painted.iTl.iX, painted.iTl.iY, painted.iBr.iX, painted.iBr.iY);
             }
         } else
             iDirty.Clear();
     }
-    iWindow.EndRedraw();
-    if (iCommitted && !iClosing) {
+    if (iCommitted) {
         iCommitted = EFalse;
         iProcess.Channel().Send(EDisplayed, iIdentifier);
     }
@@ -446,28 +466,47 @@ WebKitSymbian::MediaPlayer* CEngineView::createMediaPlayer(MediaPlayerClient& aC
 
 RWindow& CEngineView::VideoWindow()
 {
-    if (iVideoBackground)
-        return iVideoWindow;
-    iVideoBackground = new CVideoBackground(iVideoWindow);
-    if (!iVideoBackground || iProcess.Windows().Construct(iVideoWindow, *iVideoBackground) != KErrNone) {
-        delete iVideoBackground;
-        iVideoBackground = nullptr;
-        return iWindow;
-    }
-    iVideoWindow.SetBackgroundColor(KRgbBlack);
-    iVideoWindow.SetExtent(iRect.iTl, iRect.Size());
-    iVideoWindow.SetOrdinalPosition(-1);
-    iVideoWindow.SetVisible(EFalse);
-    iVideoWindow.Activate();
+    if (!iVideoWindowReady)
+        iVideoWindowReady = iProcess.Windows().ConstructHidden(iVideoWindow, iRect.Size()) == KErrNone;
     return iVideoWindow;
 }
 
 TInt CEngineView::PrepareNativeVideoWindow()
 {
-    if (!iVideoBackground)
+    if (!iVideoWindowReady)
         return KErrNoMemory;
-    iVideoWindow.SetVisible(ETrue);
-    return iWebView->usesAcceleratedCompositing() ? KErrNone : KErrNotSupported;
+    if (!iWebView->usesAcceleratedCompositing())
+        return KErrNotSupported;
+    // The player attaches its surface once it has a picture, and tells nobody.
+    const TInt interval = 50000;
+    if (!iVideoTimer->IsActive())
+        iVideoTimer->Start(interval, interval, TCallBack(CheckVideoSurface, this));
+    return KErrNone;
+}
+
+TInt CEngineView::CheckVideoSurface(TAny* aView)
+{
+    static_cast<CEngineView*>(aView)->VideoWindowChanged();
+    return ETrue;
+}
+
+void CEngineView::VideoWindowChanged()
+{
+    if (iClosing || !iVideoWindowReady)
+        return;
+    TSurface surface;
+    if (!iProcess.Windows().GetBackgroundSurface(iVideoWindow, surface))
+        Mem::FillZ(&surface, sizeof(surface));
+    if (memcmp(&surface, &iVideoSurface, sizeof(surface)))
+        SendVideoSurface(surface);
+}
+
+void CEngineView::SendVideoSurface(const TSurface& aSurface)
+{
+    iVideoSurface = aSurface;
+    if (aSurface.iSize)
+        iProcess.Channel().SendText(iIdentifier, TPtrC(reinterpret_cast<const TText*>(&aSurface), sizeof(aSurface) / sizeof(TText)));
+    iProcess.Channel().Send(EVideoSurface, iIdentifier);
 }
 
 RWsSession& CEngineView::VideoSession()
@@ -484,9 +523,11 @@ void CEngineView::setVideoUnderlayVisible(bool aVisible)
 {
     if (iClosing)
         return;
-    iWindow.SetSurfaceTransparency(aVisible);
-    if (iVideoBackground && !aVisible)
-        iVideoWindow.SetVisible(EFalse);
+    iProcess.Channel().Send(EVideoVisible, iIdentifier, aVisible);
+    if (!aVisible) {
+        iVideoTimer->Cancel();
+        Mem::FillZ(&iVideoSurface, sizeof(iVideoSurface));
+    }
 }
 #endif
 
@@ -499,8 +540,7 @@ void CEngineView::didInvalidate(const WebKitSymbian::Rect& aRect)
     if (iClosing || rect.IsEmpty())
         return;
     iDirty.Add(rect);
-    iWindow.Invalidate(rect);
-    iProcess.Windows().Session().Flush();
+    ScheduleFrame();
 }
 
 void CEngineView::StateChanged(TEvent aEvent)

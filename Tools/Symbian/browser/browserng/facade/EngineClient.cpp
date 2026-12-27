@@ -1,6 +1,7 @@
 #include "EngineClient.h"
 #include "Trace.h"
 
+#include <coemain.h>
 #include <hal.h>
 
 using namespace EngineProtocol;
@@ -41,7 +42,7 @@ CEngineClient* CEngineClient::OpenL()
         {
         CEngineClient* client = new (ELeave) CEngineClient;
         CleanupStack::PushL(client);
-        client->StartL();
+        client->ConstructL();
         CleanupStack::Pop(client);
         gClient = client;
         }
@@ -68,6 +69,47 @@ CEngineClient::~CEngineClient()
     Shutdown();
     delete iWatcher;
     iViews.Close();
+    iPageGroup.Close();
+    }
+
+void CEngineClient::ConstructL()
+    {
+    iPageGroup = RWindowGroup(CCoeEnv::Static()->WsSession());
+    User::LeaveIfError(iPageGroup.Construct(reinterpret_cast<TUint32>(&iPageGroup), EFalse));
+    iPageGroup.AutoForeground(EFalse);
+    iPageGroup.EnableReceiptOfFocus(EFalse);
+    StartL();
+    }
+
+// The browser makes a hole in its own window where the page is.
+void CEngineClient::PlacePageGroup()
+    {
+    RWsSession& ws = CCoeEnv::Static()->WsSession();
+    const TInt browser = CCoeEnv::Static()->RootWin().Identifier();
+    const TInt priority = ws.GetWindowGroupOrdinalPriority(browser);
+    CArrayFixFlat<TInt>* groups = new CArrayFixFlat<TInt>(16);
+    if (!groups)
+        return;
+    if (ws.WindowGroupList(priority, groups) == KErrNone)
+        {
+        TInt own = KErrNotFound;
+        TInt other = KErrNotFound;
+        for (TInt i = 0; i < groups->Count(); ++i)
+            {
+            if (groups->At(i) == iPageGroup.Identifier())
+                own = i;
+            else if (groups->At(i) == browser)
+                other = i;
+            }
+        if (other >= 0 && own != other + 1)
+            iPageGroup.SetOrdinalPosition(own >= 0 && own < other ? other : other + 1, priority);
+        }
+    delete groups;
+    }
+
+TDrag* CEngineClient::Drags() const
+    {
+    return iState ? reinterpret_cast<TDrag*>(iStateChunk.Base() + KDragsOffset) : NULL;
     }
 
 void CEngineClient::Shutdown()
@@ -91,7 +133,7 @@ void CEngineClient::StartL()
     // Without a name, but global: only such objects pass to another process.
     User::LeaveIfError(iChannel->Outgoing().CreateGlobal(KNullDesC, KQueueSlots, sizeof(TMessage)));
     User::LeaveIfError(iChannel->Incoming().CreateGlobal(KNullDesC, KQueueSlots, sizeof(TMessage)));
-    User::LeaveIfError(iStateChunk.CreateGlobal(KNullDesC, sizeof(TState) + KTransferLength, sizeof(TState) + KTransferLength));
+    User::LeaveIfError(iStateChunk.CreateGlobal(KNullDesC, KSharedLength, KSharedLength));
     iState = reinterpret_cast<TState*>(iStateChunk.Base());
     User::LeaveIfError(iSync.CreateGlobal(KNullDesC, 0));
 

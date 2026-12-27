@@ -219,11 +219,23 @@ void CEngineProcess::UpdateState(const CEngineView& aView)
     __atomic_add_fetch(&iState->iSequence, 1, __ATOMIC_SEQ_CST);
 }
 
+void CEngineProcess::TakeDrag(TInt aPointer, TInt aGesture, TInt32& aPosition)
+{
+    if (aPointer < 0 || aPointer >= KMaximumPointers)
+        return;
+    TDrag& drag = reinterpret_cast<TDrag*>(iStateChunk.Base() + KDragsOffset)[aPointer];
+    // First, so that a later drag sends a message again. The members are
+    // volatile, which is enough on one core.
+    drag.iPending = EFalse;
+    if (drag.iGesture == aGesture)
+        aPosition = drag.iPosition;
+}
+
 TBool CEngineProcess::CanHandleMessage(const TMessage& aMessage) const
 {
     // WebCore must not be entered again while it waits for a dialog, except
     // for the view that a new window waits for.
-    return !iDialog || aMessage.iType == EDialogReply || aMessage.iType == ECreateView || aMessage.iType == ESync || aMessage.iType == EExit;
+    return !iDialog || aMessage.iType == EDialogReply || aMessage.iType == ECreateView || aMessage.iType == EPointer || aMessage.iType == ESync || aMessage.iType == EExit;
 }
 
 void CEngineProcess::HandleMessageL(const TMessage& aMessage, const CEngineTexts& aTexts)
@@ -284,7 +296,9 @@ void CEngineProcess::HandleMessageL(const TMessage& aMessage, const CEngineTexts
         break;
     }
     view->HandleMessageL(aMessage, aTexts);
-    UpdateState(*view);
+    // A touch reports what it changes.
+    if (aMessage.iType != EPointer)
+        UpdateState(*view);
 }
 
 void CEngineProcess::LoadL(CEngineView& aView, const TDesC& aUrl)

@@ -446,6 +446,7 @@ private:
         if (iClip.IsEmpty()) {
             if (iWindowAdded) iUtility->RemoveDisplayWindow(iWindow);
             iWindowAdded = EFalse;
+            iNativeVideoWindow.VideoWindowChanged();
             return KErrNone;
         }
         if (!iWindowAdded) {
@@ -462,6 +463,7 @@ private:
                 iUtility->SetWindowClipRectL(iWindow, iClip);
             }
         });
+        iNativeVideoWindow.VideoWindowChanged();
         return error;
     }
 

@@ -4,6 +4,7 @@
 #define BROWSERNG_ENGINE_BRCTL_H
 
 #include "EngineClient.h"
+#include "PageWindow.h"
 
 #include <brctlinterface.h>
 #include <fepbase.h>
@@ -23,7 +24,7 @@ public:
     virtual void SetTitle(const TDesC& aTitle) = 0;
     };
 
-class CEngineBrCtl : public CBrCtlInterface, public MEngineView, public MCoeFepAwareTextEditor, public MCoeFepAwareTextEditor_Extension1
+class CEngineBrCtl : public CBrCtlInterface, public MEngineView, public MPageWindowObserver, public MCoeFepAwareTextEditor, public MCoeFepAwareTextEditor_Extension1
     {
 public:
     struct TObservers
@@ -102,8 +103,8 @@ public:
 
 private:
 
-    // The page's window. The phone's browser changes the shape of the window
-    // the control itself draws to, which must therefore be the parent's.
+    // The phone's browser changes the shape of the window the control itself
+    // draws to, which must therefore be the parent's. The page is in iPage.
 
     CEngineBrCtl(TUint aCapabilities, TUint aCommandBase, const TObservers& aObservers);
     void ConstructL(CCoeControl* aParent, const TRect& aRect);
@@ -127,6 +128,9 @@ private:
     void HandleEngineEventL(const EngineProtocol::TMessage& aMessage, const CEngineTexts& aTexts);
     void EngineRestarted();
     void EngineFailed();
+
+    // MPageWindowObserver
+    void HandlePagePointer(const TPointerEvent& aEvent);
 
     // CCoeControl
     TInt CountComponentControls() const;
@@ -176,6 +180,8 @@ private:
     RPointerArray<MBrCtlCommandObserver> iCommandObservers;
 
     CEngineClient* iClient;
+    CPageWindow* iPage;
+    TInt iGestures[EngineProtocol::KMaximumPointers];
     TInt iView;
     TRect iSentRect;
     TBool iFailed;

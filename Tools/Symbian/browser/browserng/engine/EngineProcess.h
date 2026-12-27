@@ -41,6 +41,8 @@ public:
     const TDesC& ConnectionName() const { return iNetwork->Name(); }
     const CEngineView* FocusedView() const { return iFocused; }
     void UpdateState(const CEngineView& aView);
+    // Replaces the position of a drag by the latest one of the same gesture.
+    void TakeDrag(TInt aPointer, TInt aGesture, TInt32& aPosition);
 
     TInt NextDialog() const { return iLastDialog + 1; }
     // Shows a dialog in the browser and runs a nested loop until it closes.
