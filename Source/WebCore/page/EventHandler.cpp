@@ -5542,6 +5542,11 @@ Expected<bool, RemoteFrameGeometryTransformer> EventHandler::handleTouchEvent(co
                 continue;
 
             RefPtr element = result.targetElement();
+#if OS(SYMBIAN)
+            // The initial document of a new window has no elements yet.
+            if (!element)
+                continue;
+#endif
             ASSERT(element);
 
             if (element && InspectorInstrumentation::handleTouchEvent(frame, *element))

@@ -66,6 +66,9 @@ public:
     WebViewClient& client() const { return m_client; }
     SymbianDownloadManager& downloads() const { return m_downloads; }
     WebCore::Page& page() const { return *m_page; }
+    // An empty page in a new window of the client, related to its opener, or
+    // null.
+    RefPtr<WebCore::Page> createWindow(WebCore::LocalFrame& opener, bool noOpener);
     WebCore::IntSize size() const { return m_size; }
     bool desktopUserAgent() const { return m_desktopUserAgent; }
 

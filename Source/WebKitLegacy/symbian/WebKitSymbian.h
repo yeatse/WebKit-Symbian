@@ -69,6 +69,8 @@ enum Modifier : unsigned {
     AltKey = 1 << 2,
 };
 
+class WebView;
+
 class WebViewClient {
 public:
     // The area needs painting; call WebView::paint() for it soon.
@@ -117,6 +119,16 @@ public:
     virtual DownloadFile* createDownloadFile() { return nullptr; }
     virtual void didChangeDownloadProgress(uint64_t /* identifier */, uint64_t /* receivedBytes */, int64_t /* totalBytes */) { }
     virtual void didFinishDownload(uint64_t /* identifier */, Text /* path */, DownloadFailure, int /* errorCode */, int /* cleanupError */, Text /* description */) { }
+    // Whether createWindow() is implemented. Otherwise links to a new window
+    // open in the same view.
+    virtual bool opensWindows() { return false; }
+    // A page opens a window: show a new, empty view and return it, or null to
+    // refuse. The engine loads the page and keeps the opener relation.
+    virtual WebView* createWindow(bool /* userGesture */) { return nullptr; }
+    // The view's window comes to the front.
+    virtual void showWindow() { }
+    // The page closed itself. Delete the view later, not during this call.
+    virtual void closeWindow() { }
     // A <select> was tapped: show the items and return the chosen index, or
     // -1 if the choice was cancelled.
     virtual int runSelectPopup(const Text* /* items */, int /* count */, int /* selectedIndex */) { return -1; }

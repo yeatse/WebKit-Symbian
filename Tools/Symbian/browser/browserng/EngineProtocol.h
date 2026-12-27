@@ -78,7 +78,7 @@ enum TEvent {
     EDownloadStarted, // identifier
     EDownloadProgress, // identifier, received KB, total KB or -1
     EDownloadFinished, // identifier, failure, native error; path, description
-    EOpenWindow, // user gesture; text: URL
+    EShowWindow,
     ECloseWindow,
     EFindResult // matches
 };
@@ -90,7 +90,8 @@ enum TDialog {
     ESelect, // selected index; one text per item
     EAuthentication, // attempt; origin
     EChooseFile,
-    EDownloadDestination // source, suggested name
+    EDownloadDestination, // source, suggested name
+    ENewWindow // user gesture; the result is the new view
 };
 
 struct TMessage {

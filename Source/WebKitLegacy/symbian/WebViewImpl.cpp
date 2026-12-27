@@ -100,7 +100,10 @@
 #include <WebCore/PointerCaptureController.h>
 #include <WebCore/PointerEvent.h>
 #include <WebCore/HitTestResult.h>
+#include <WebCore/RenderLayer.h>
+#include <WebCore/RenderLayerCompositor.h>
 #include <WebCore/RenderObjectInlines.h>
+#include <WebCore/RenderView.h>
 #include <WebCore/StyleComputedStyle+GettersInlines.h>
 #include <WebCore/StyleTouchAction.h>
 #include <WebCore/PlatformWheelEvent.h>
@@ -502,6 +505,24 @@ WebViewImpl::~WebViewImpl()
 // window surface. It ends when the layers have been gone for a while.
 static constexpr Seconds compositorIdleTimeout = 2_s;
 
+#if USE(GRAPHICS_LAYER_TEXTURE_MAPPER)
+// The settings only schedule a style update, which does not reach the
+// compositor when no style changed.
+static void applyCompositingSettings(Page& page)
+{
+    if (RefPtr view = page.localMainFrame()->view())
+        view->updateLayoutAndStyleIfNeededRecursive();
+    for (RefPtr<Frame> frame = &page.mainFrame(); frame; frame = frame->tree().traverseNext()) {
+        RefPtr localFrame = dynamicDowncast<LocalFrame>(*frame);
+        CheckedPtr renderView = localFrame ? localFrame->contentRenderer() : nullptr;
+        if (!renderView || !renderView->layer())
+            continue;
+        renderView->layer()->setDescendantsNeedCompositingRequirementsTraversal();
+        renderView->compositor().updateCompositingLayers(CompositingUpdateType::AfterStyleChange);
+    }
+}
+#endif
+
 bool WebViewImpl::setNativeWindow(void* window)
 {
     disableCompositing();
@@ -520,6 +541,7 @@ bool WebViewImpl::setNativeWindow(void* window)
         // scroll instead of being painted again into the document's tiles.
         m_page->settings().setAcceleratedCompositingForFixedPositionEnabled(s_tiledCompositingEnabled);
         m_page->settings().setAcceleratedCompositingEnabled(true);
+        applyCompositingSettings(*m_page);
 #if ENABLE(VIDEO)
         MediaPlayerPrivateSymbian::setCompositingActive(true);
 #endif
@@ -578,10 +600,9 @@ void WebViewImpl::disableCompositing()
     m_page->settings().setAcceleratedCompositingEnabled(false);
     // Disabling the setting tears down RenderLayer backings on the next
     // style/layout pass. Keep their parent/context alive for that pass.
-    if (auto* view = m_page->localMainFrame()->view()) {
-        view->updateLayoutAndStyleIfNeededRecursive();
+    applyCompositingSettings(*m_page);
+    if (auto* view = m_page->localMainFrame()->view())
         view->flushCompositingStateIncludingSubframes();
-    }
     m_compositor = nullptr;
     m_rootLayer = nullptr;
     m_overlayLayer = nullptr;
@@ -1151,6 +1172,28 @@ unsigned WebViewImpl::setTouchCapabilities(unsigned capacity)
     m_touchCapacity = 0;
 #endif
     return m_touchCapacity;
+}
+
+RefPtr<Page> WebViewImpl::createWindow(LocalFrame& opener, bool noOpener)
+{
+    // The client's nested loop can close the opener.
+    Ref protectedOpener(opener);
+    auto* view = static_cast<WebViewImpl*>(m_client.createWindow(UserGestureIndicator::processingUserGesture()));
+    RefPtr openerPage = opener.page();
+    if (!view || !openerPage)
+        return nullptr;
+
+    Ref page = view->page();
+    if (!noOpener) {
+        page->storageNamespaceProvider().cloneSessionStorageNamespaceForPage(*openerPage, page);
+        page->mainFrame().updateOpener(opener, Frame::NotifyUIProcess::No);
+    }
+    auto sandboxFlags = opener.effectiveSandboxFlags();
+    if (!sandboxFlags.contains(SandboxFlag::PropagatesToAuxiliaryBrowsingContexts))
+        sandboxFlags = { };
+    page->mainFrame().updateSandboxFlags(sandboxFlags, Frame::NotifyUIProcess::No);
+    view->m_client.showWindow();
+    return page;
 }
 
 void WebViewImpl::cancelDOMTouches()

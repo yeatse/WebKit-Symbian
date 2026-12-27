@@ -379,6 +379,9 @@ void CEngineView::Redraw(CWindowGc& aGc, const TRect& aRect)
 {
     iWindow.BeginRedraw(aRect);
     if (iWebView && !iClosing && iVisible) {
+        // The layout can start compositing.
+        if (!iWebView->usesAcceleratedCompositing())
+            iWebView->updateLayout();
         if (iWebView->usesAcceleratedCompositing())
             iWebView->renderCompositedFrame();
         // A frame that failed ends compositing.
@@ -393,7 +396,6 @@ void CEngineView::Redraw(CWindowGc& aGc, const TRect& aRect)
                 iDirty.Reset(TRect(iRect.Size()));
             }
             if (iBitmap) {
-                iWebView->updateLayout();
                 const TDamageRegion dirty = iDirty;
                 iDirty.Clear();
                 PaintSoftware(*iBitmap, dirty);
@@ -607,6 +609,25 @@ bool CEngineView::chooseFile(TextResult& aResult)
         return false;
     aResult.setText(ToText(reply.Text(0)));
     return true;
+}
+
+WebView* CEngineView::createWindow(bool aUserGesture)
+{
+    CDialogReply reply;
+    const TInt identifier = iProcess.RunDialog(iIdentifier, ENewWindow, nullptr, 0, aUserGesture, 0, reply);
+    CEngineView* view = identifier > 0 ? iProcess.View(identifier) : nullptr;
+    return view ? view->iWebView : nullptr;
+}
+
+void CEngineView::showWindow()
+{
+    iProcess.Channel().Send(EShowWindow, iIdentifier);
+}
+
+void CEngineView::closeWindow()
+{
+    if (!iClosing)
+        iProcess.Channel().Send(ECloseWindow, iIdentifier);
 }
 
 int CEngineView::runSelectPopup(const Text* aItems, int aCount, int aSelected)

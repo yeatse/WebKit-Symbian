@@ -83,7 +83,7 @@ private:
     void dispatchDidReachLayoutMilestone(OptionSet<WebCore::LayoutMilestone>) final { }
     void dispatchDidReachVisuallyNonEmptyState() final { }
 
-    WebCore::LocalFrame* dispatchCreatePage(const WebCore::NavigationAction&, WebCore::NewFrameOpenerPolicy, const String&) final { return nullptr; }
+    WebCore::LocalFrame* dispatchCreatePage(const WebCore::NavigationAction&, WebCore::NewFrameOpenerPolicy, const String&) final;
     void dispatchShow() final { }
 
     void dispatchDecidePolicyForResponse(const WebCore::ResourceResponse&, const WebCore::ResourceRequest&, const String&, WebCore::FramePolicyFunction&&) final;

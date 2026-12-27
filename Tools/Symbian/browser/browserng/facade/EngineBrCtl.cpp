@@ -735,15 +735,9 @@ void CEngineBrCtl::HandleEngineEventL(const TMessage& aMessage, const CEngineTex
     case EDownloadFinished:
         HandleDownloadFinishedL(args[0], args[1], args[2]);
         break;
-    case EOpenWindow:
+    case EngineProtocol::EShowWindow:
         if (iObservers.iWindow)
-            {
-            TPtrC url = aTexts.At(0);
-            TPtrC name;
-            CBrCtlInterface* window = iObservers.iWindow->OpenWindowL(url, &name, args[0], NULL);
-            if (window && url.Length())
-                window->LoadUrlL(url);
-            }
+            iObservers.iWindow->HandleWindowCommandL(KNullDesC, ::EShowWindow);
         break;
     case EngineProtocol::ECloseWindow:
         if (iObservers.iWindow)
@@ -884,6 +878,20 @@ TBool CEngineBrCtl::RunDialogL(TInt aDialog, TInt aKind, TInt aArgument, const C
                 reply->AppendL(name ? *name : KNullDesC());
                 reply->AppendL(password ? *password : KNullDesC());
                 CleanupStack::PopAndDestroy(2);
+                }
+            break;
+        case ENewWindow:
+            if (iObservers.iWindow)
+                {
+                // The browser returns an existing window of the same name.
+                _LIT(KNameFormat, "engine%d");
+                TBuf<32> name;
+                name.Format(KNameFormat, User::NTickCount());
+                TPtrC url;
+                TPtrC target(name);
+                CBrCtlInterface* window = iObservers.iWindow->OpenWindowL(url, &target, aArgument, NULL);
+                if (window && window != this)
+                    result = static_cast<CEngineBrCtl*>(window)->iView;
                 }
             break;
         case EChooseFile:

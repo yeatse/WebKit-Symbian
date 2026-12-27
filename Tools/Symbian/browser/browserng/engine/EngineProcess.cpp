@@ -192,8 +192,9 @@ void CEngineProcess::UpdateState(const CEngineView& aView)
 
 TBool CEngineProcess::CanHandleMessage(const TMessage& aMessage) const
 {
-    // WebCore must not be entered again while it waits for a dialog.
-    return !iDialog || aMessage.iType == EDialogReply || aMessage.iType == ESync || aMessage.iType == EExit;
+    // WebCore must not be entered again while it waits for a dialog, except
+    // for the view that a new window waits for.
+    return !iDialog || aMessage.iType == EDialogReply || aMessage.iType == ECreateView || aMessage.iType == ESync || aMessage.iType == EExit;
 }
 
 void CEngineProcess::HandleMessageL(const TMessage& aMessage, const CEngineTexts& aTexts)

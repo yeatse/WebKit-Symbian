@@ -35,6 +35,7 @@ public:
     CEngineWindows& Windows() { return *iWindows; }
     // For a dialog; WebCore must not be entered again until it closes.
     TBool IsWaiting() const { return iDialog != nullptr; }
+    CEngineView* View(TInt aIdentifier) const;
     const CEngineView* FocusedView() const { return iFocused; }
     void UpdateState(const CEngineView& aView);
 
@@ -58,7 +59,6 @@ private:
 
     CEngineProcess() = default;
     void ConstructL();
-    CEngineView* View(TInt aIdentifier) const;
     void LoadL(CEngineView& aView, const TDesC& aUrl);
     void FinishDialog(TInt aDialog, TInt aResult, const CEngineTexts* aTexts);
 

@@ -77,6 +77,10 @@ private:
     WebKitSymbian::DownloadFile* createDownloadFile() final;
     void didChangeDownloadProgress(uint64_t, uint64_t, int64_t) final;
     void didFinishDownload(uint64_t, WebKitSymbian::Text, WebKitSymbian::DownloadFailure, int, int, WebKitSymbian::Text) final;
+    bool opensWindows() final { return true; }
+    WebKitSymbian::WebView* createWindow(bool) final;
+    void showWindow() final;
+    void closeWindow() final;
     int runSelectPopup(const WebKitSymbian::Text*, int, int) final;
 #if SYMBIAN_BROWSER_MEDIA
     void setVideoUnderlayVisible(bool) final;

@@ -39,6 +39,7 @@
 #include <WebCore/PopupMenu.h>
 #include <WebCore/PopupMenuClient.h>
 #include <WebCore/SearchPopupMenu.h>
+#include <WebCore/WindowFeatures.h>
 
 namespace WebKitSymbian {
 
@@ -168,6 +169,21 @@ void SymbianChromeClient::addMessageToConsole(JSC::MessageSource, JSC::MessageLe
 bool SymbianChromeClient::runBeforeUnloadConfirmPanel(String&& message, LocalFrame&)
 {
     return m_view.client().runJavaScriptConfirm(UTF16Text(message).text());
+}
+
+RefPtr<Page> SymbianChromeClient::createWindow(LocalFrame& frame, const String&, const WindowFeatures& features, const NavigationAction&)
+{
+    return m_view.createWindow(frame, features.wantsNoOpener());
+}
+
+void SymbianChromeClient::focus()
+{
+    m_view.client().showWindow();
+}
+
+void SymbianChromeClient::closeWindow()
+{
+    m_view.client().closeWindow();
 }
 
 void SymbianChromeClient::runJavaScriptAlert(LocalFrame&, const String& message)

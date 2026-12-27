@@ -43,7 +43,7 @@ private:
     WebCore::FloatRect windowRect() const final;
     WebCore::FloatRect pageRect() const final;
 
-    void focus() final { }
+    void focus() final;
     void unfocus() final { }
     bool canTakeFocus(WebCore::FocusDirection) const final { return true; }
     void takeFocus(WebCore::FocusDirection) final { }
@@ -51,8 +51,7 @@ private:
     void focusedElementChanged(WebCore::Element*, WebCore::LocalFrame*, WebCore::FocusOptions, WebCore::BroadcastFocusedElement) final;
     void focusedFrameChanged(WebCore::Frame*) final { }
 
-    // Pages open in the same view.
-    RefPtr<WebCore::Page> createWindow(WebCore::LocalFrame&, const String&, const WebCore::WindowFeatures&, const WebCore::NavigationAction&) final { return nullptr; }
+    RefPtr<WebCore::Page> createWindow(WebCore::LocalFrame&, const String&, const WebCore::WindowFeatures&, const WebCore::NavigationAction&) final;
     void show() final { }
 
     bool canRunModal() const final { return false; }
@@ -66,7 +65,7 @@ private:
     bool canRunBeforeUnloadConfirmPanel() final { return true; }
     bool runBeforeUnloadConfirmPanel(String&& message, WebCore::LocalFrame&) final;
 
-    void closeWindow() final { }
+    void closeWindow() final;
 
     void runJavaScriptAlert(WebCore::LocalFrame&, const String&) final;
     bool runJavaScriptConfirm(WebCore::LocalFrame&, const String&) final;

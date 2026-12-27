@@ -237,10 +237,20 @@ void SymbianFrameLoaderClient::dispatchDecidePolicyForResponse(const ResourceRes
         function(canShowMIMEType(response.mimeType()) ? PolicyAction::Use : PolicyAction::Ignore);
 }
 
+LocalFrame* SymbianFrameLoaderClient::dispatchCreatePage(const NavigationAction&, NewFrameOpenerPolicy policy, const String&)
+{
+    RefPtr page = m_frame ? m_view.createWindow(*m_frame, policy == NewFrameOpenerPolicy::Suppress) : nullptr;
+    return page ? page->localMainFrame() : nullptr;
+}
+
 void SymbianFrameLoaderClient::dispatchDecidePolicyForNewWindowAction(const NavigationAction& action, const ResourceRequest& request, FormState*, const String&, std::optional<HitTestResult>&&, FramePolicyFunction&& function)
 {
     if (!action.downloadAttribute().isNull()) {
         function(PolicyAction::Download);
+        return;
+    }
+    if (m_view.client().opensWindows()) {
+        function(PolicyAction::Use);
         return;
     }
     RefPtr mainFrame = m_frame ? &m_frame->rootFrame() : nullptr;
