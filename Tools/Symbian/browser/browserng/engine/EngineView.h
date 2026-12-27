@@ -85,6 +85,7 @@ private:
     int runSelectPopup(const WebKitSymbian::Text*, int, int) final;
 #if SYMBIAN_BROWSER_MEDIA
     void setVideoUnderlayVisible(bool) final;
+    WebKitSymbian::MediaPlayer* createMediaPlayer(WebKitSymbian::MediaPlayerClient&, bool aHasVideo) final;
 #endif
 
     CEngineProcess& iProcess;

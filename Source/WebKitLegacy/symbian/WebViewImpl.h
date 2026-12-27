@@ -30,6 +30,7 @@
 #include <WebCore/IntPoint.h>
 #include <WebCore/IntRect.h>
 #include <WebCore/IntSize.h>
+#include <WebCore/PageIdentifier.h>
 #include <WebCore/Timer.h>
 #include <WebCore/ViewportArguments.h>
 #include <memory>
@@ -66,6 +67,7 @@ public:
     WebViewClient& client() const { return m_client; }
     SymbianDownloadManager& downloads() const { return m_downloads; }
     WebCore::Page& page() const { return *m_page; }
+    WebCore::PageIdentifier pageIdentifier() const;
     // An empty page in a new window of the client, related to its opener, or
     // null.
     RefPtr<WebCore::Page> createWindow(WebCore::LocalFrame& opener, bool noOpener);
@@ -124,6 +126,7 @@ private:
     bool canGoForward() const final;
     unsigned historyAdditions() const final;
     bool goToHistoryURL(const char*) final;
+    void setVisible(bool) final;
     void setFocused(bool) final;
     void setMediaPlaybackRequiresUserGesture(bool) final;
     void handlePointer(PointerEvent, int x, int y) final;

@@ -179,7 +179,7 @@ void CWebContainer::ConstructL(const TRect& aRect)
     iCoeEnv->WsSession().Finish();
 #if SYMBIAN_BROWSER_MEDIA
     CreateVideoWindow();
-    WebView::setMediaPlayerFactory(CreateMediaPlayer, static_cast<MNativeVideoWindow*>(this));
+    WebView::setMediaEnabled(true);
 #endif
 #if SYMBIAN_BROWSER_COMPOSITING && SYMBIAN_BROWSER_TRY_EGL
     // Every page is composited with EGL and scrolls cached GPU tiles; with
@@ -205,7 +205,7 @@ CWebContainer::~CWebContainer()
     if (iAuthenticationUI)
         iAuthenticationUI->Release();
 #if SYMBIAN_BROWSER_MEDIA
-    WebView::setMediaPlayerFactory(nullptr, nullptr);
+    WebView::setMediaEnabled(false);
     // After the players, which display in it.
     if (iVideoUnderlay) {
         WebView::setCompositedVideoEnabled(false);
@@ -477,6 +477,11 @@ void CWebContainer::CreateVideoWindow()
     }
     iVideoUnderlay = underlay;
     WebView::setCompositedVideoEnabled(true);
+}
+
+WebKitSymbian::MediaPlayer* CWebContainer::createMediaPlayer(MediaPlayerClient& aClient, bool aHasVideo)
+{
+    return CreateMediaPlayer(*this, aClient, aHasVideo);
 }
 
 RWindow& CWebContainer::VideoWindow()

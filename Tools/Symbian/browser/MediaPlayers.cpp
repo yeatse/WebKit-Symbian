@@ -481,10 +481,10 @@ private:
 
 } // namespace
 
-MediaPlayer* CreateMediaPlayer(void* aWindow, MediaPlayerClient& aClient, bool aHasVideo)
+MediaPlayer* CreateMediaPlayer(MNativeVideoWindow& aWindow, MediaPlayerClient& aClient, bool aHasVideo)
 {
     if (aHasVideo)
-        return new CVideoPlayer(aClient, *static_cast<MNativeVideoWindow*>(aWindow));
+        return new CVideoPlayer(aClient, aWindow);
     return new CAudioPlayer(aClient);
 }
 

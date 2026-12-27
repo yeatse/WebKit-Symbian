@@ -56,6 +56,7 @@ public:
     bool canGoBack() const final { return false; }
     bool canGoForward() const final { return false; }
 
+    void setVisible(bool visible) final { RDebug::Printf("stub: visible %d", visible); }
     void setFocused(bool focused) final { RDebug::Printf("stub: focused %d", focused); }
 
     void handlePointer(PointerEvent event, int x, int y) final

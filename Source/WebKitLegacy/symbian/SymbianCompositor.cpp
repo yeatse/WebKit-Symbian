@@ -737,7 +737,7 @@ bool SymbianCompositor::render()
     if (TextureMapper::skiaCompositionEnabled()) {
         auto& scene = root.layer().syncSkiaLayer(*m_textureMapper);
 #if ENABLE(VIDEO)
-        MediaPlayerPrivateSymbian::willComposite();
+        MediaPlayerPrivateSymbian::willComposite(m_view.pageIdentifier());
 #endif
         bool emptyDamage = false;
         bool composed = m_ownedContext ? composeSkiaFrame(scene, hasRunningAnimations, emptyDamage)
@@ -747,7 +747,7 @@ bool SymbianCompositor::render()
             return false;
         }
 #if ENABLE(VIDEO)
-        m_view.setVideoUnderlayVisible(MediaPlayerPrivateSymbian::didComposite(IntRect(IntPoint(), m_view.size())));
+        m_view.setVideoUnderlayVisible(MediaPlayerPrivateSymbian::didComposite(m_view.pageIdentifier(), IntRect(IntPoint(), m_view.size())));
 #endif
         if (emptyDamage && !m_needsPresentation) {
             if (!morePending)
@@ -768,13 +768,13 @@ bool SymbianCompositor::render()
         glClearColor(1, 1, 1, 1);
         glClear(GL_COLOR_BUFFER_BIT);
 #if ENABLE(VIDEO)
-        MediaPlayerPrivateSymbian::willComposite();
+        MediaPlayerPrivateSymbian::willComposite(m_view.pageIdentifier());
 #endif
         m_textureMapper->beginPaintingToWindow(m_view.size());
         root.layer().paint(*m_textureMapper);
         m_textureMapper->endPainting();
 #if ENABLE(VIDEO)
-        m_view.setVideoUnderlayVisible(MediaPlayerPrivateSymbian::didComposite(IntRect(IntPoint(), m_view.size())));
+        m_view.setVideoUnderlayVisible(MediaPlayerPrivateSymbian::didComposite(m_view.pageIdentifier(), IntRect(IntPoint(), m_view.size())));
 #endif
         hasRunningAnimations = root.layer().descendantsOrSelfHaveRunningAnimations();
     }

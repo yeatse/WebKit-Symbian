@@ -97,7 +97,6 @@ CEngineView::~CEngineView()
     delete iBitmap;
     iWindow.Close();
 #if SYMBIAN_BROWSER_MEDIA
-    WebView::setMediaPlayerFactory(nullptr, nullptr);
     iVideoWindow.Close();
     delete iVideoBackground;
 #endif
@@ -357,20 +356,19 @@ void CEngineView::SetVisible(TBool aVisible, TInt aBrowserGroup)
         return;
     iVisible = aVisible;
     if (aVisible) {
-#if SYMBIAN_BROWSER_MEDIA
-        WebView::setMediaPlayerFactory(CreateMediaPlayer, static_cast<MNativeVideoWindow*>(this));
-#endif
 #if SYMBIAN_BROWSER_COMPOSITING
         if (BrowserSetting("gpu-tiles"))
             iWebView->setNativeWindow(&iWindow);
 #endif
         iDirty.Reset(TRect(iRect.Size()));
+        iWebView->setVisible(true);
         iWindow.SetVisible(ETrue);
         iWindow.Invalidate();
     } else {
         iWindow.SetVisible(EFalse);
         // A hidden page needs no EGL surface or tiles.
         iWebView->setNativeWindow(nullptr);
+        iWebView->setVisible(false);
     }
     iProcess.Windows().Session().Flush();
 }
@@ -441,6 +439,11 @@ void CEngineView::Snapshot(TInt aBitmap)
 }
 
 #if SYMBIAN_BROWSER_MEDIA
+WebKitSymbian::MediaPlayer* CEngineView::createMediaPlayer(MediaPlayerClient& aClient, bool aHasVideo)
+{
+    return CreateMediaPlayer(*this, aClient, aHasVideo);
+}
+
 RWindow& CEngineView::VideoWindow()
 {
     if (iVideoBackground)

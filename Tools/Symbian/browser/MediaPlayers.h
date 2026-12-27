@@ -22,8 +22,7 @@ protected:
     ~MNativeVideoWindow() = default;
 };
 
-// A WebView::MediaPlayerFactory; context is its MNativeVideoWindow embedding.
-WebKitSymbian::MediaPlayer* CreateMediaPlayer(void* aWindow, WebKitSymbian::MediaPlayerClient& aClient, bool aHasVideo);
+WebKitSymbian::MediaPlayer* CreateMediaPlayer(MNativeVideoWindow& aWindow, WebKitSymbian::MediaPlayerClient& aClient, bool aHasVideo);
 
 // The browser's media volume, which the volume keys set: every player plays
 // at the page's volume scaled by it, and Web Audio at it, from 0 (silent) to

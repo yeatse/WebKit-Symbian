@@ -146,7 +146,8 @@ void CEngineProcess::ConstructL()
     WebView::setSharedGLContextEnabled(BrowserSetting("shared-gl-context"));
 #endif
 #if SYMBIAN_BROWSER_MEDIA
-    WebView::setCompositedVideoEnabled(ETrue);
+    WebView::setMediaEnabled(true);
+    WebView::setCompositedVideoEnabled(true);
 #endif
     iRunLoop = CRunLoopDriver::NewL();
     iNetwork = CNetworkConnection::NewL(*this);

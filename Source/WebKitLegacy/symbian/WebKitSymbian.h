@@ -69,6 +69,8 @@ enum Modifier : unsigned {
     AltKey = 1 << 2,
 };
 
+class MediaPlayer;
+class MediaPlayerClient;
 class WebView;
 
 // The engine's end of a download that the embedding stores. It outlives the
@@ -149,6 +151,9 @@ public:
     virtual DownloadFile* createDownloadFile() { return nullptr; }
     virtual void didChangeDownloadProgress(uint64_t /* identifier */, uint64_t /* receivedBytes */, int64_t /* totalBytes */) { }
     virtual void didFinishDownload(uint64_t /* identifier */, Text /* path */, DownloadFailure, int /* errorCode */, int /* cleanupError */, Text /* description */) { }
+    // A player for an <audio> or <video> of this view, which the engine deletes
+    // before the view is gone.
+    virtual MediaPlayer* createMediaPlayer(MediaPlayerClient&, bool /* video */) { return nullptr; }
     // Whether createWindow() is implemented. Otherwise links to a new window
     // open in the same view.
     virtual bool opensWindows() { return false; }
@@ -214,8 +219,8 @@ public:
     // Microseconds until the next timer is due, or -1 if none is scheduled.
     static int64_t microsecondsUntilNextTimer();
 
-    using MediaPlayerFactory = MediaPlayer* (*)(void* context, MediaPlayerClient&, bool video);
-    static void setMediaPlayerFactory(MediaPlayerFactory, void* context);
+    // Whether the clients implement createMediaPlayer().
+    static void setMediaEnabled(bool);
     // Log per-stage timings of composited frames about once a second.
     static void setFrameStatsEnabled(bool);
     // Composite every page with EGL once a native window is set (default),
@@ -288,6 +293,8 @@ public:
     virtual unsigned historyAdditions() const { return 0; }
     virtual bool goToHistoryURL(const char* /* url */) { return false; }
 
+    // A hidden page stops animating, and its videos leave the screen.
+    virtual void setVisible(bool) = 0;
     virtual void setFocused(bool) = 0;
     // Audible media and AudioContext start only from a user gesture by
     // default (HTML "allowed to play"). Test harnesses may lift this.

@@ -64,6 +64,10 @@
 #include <wtf/glib/GSpanExtras.h>
 #endif
 
+#if OS(SYMBIAN) && ENABLE(VIDEO)
+#include "SymbianMediaControlIcons.h"
+#endif
+
 namespace WebCore {
 using namespace CSS::Literals;
 using namespace WebCore::Adwaita;
@@ -223,6 +227,18 @@ Vector<String, 2> RenderThemeAdwaita::mediaControlsStyleSheets(const HTMLMediaEl
     return { m_mediaControlsStyleSheet };
 }
 
+#if OS(SYMBIAN)
+static std::span<const uint8_t> mediaControlIcon(const String& name, const String& type)
+{
+    auto file = makeString(name, '.', type);
+    for (auto& icon : mediaControlIcons) {
+        if (file == icon.name)
+            return icon.data;
+    }
+    return { };
+}
+#endif
+
 RefPtr<FragmentedSharedBuffer> RenderThemeAdwaita::mediaControlsImageDataForIconNameAndType(const String& iconName, const String& iconType)
 {
 #if USE(GLIB)
@@ -237,6 +253,9 @@ RefPtr<FragmentedSharedBuffer> RenderThemeAdwaita::mediaControlsImageDataForIcon
     if (!data)
         return nullptr;
     return SharedBuffer::create(WTF::move(*data));
+#elif OS(SYMBIAN)
+    auto data = mediaControlIcon(iconName, iconType);
+    return data.empty() ? nullptr : RefPtr<FragmentedSharedBuffer> { SharedBuffer::create(data) };
 #else
     return nullptr;
 #endif
@@ -256,6 +275,8 @@ String RenderThemeAdwaita::mediaControlsBase64StringForIconNameAndType(const Str
     if (!data)
         return { };
     return base64EncodeToString(data->span());
+#elif OS(SYMBIAN)
+    return base64EncodeToString(mediaControlIcon(iconName, iconType));
 #else
     return { };
 #endif

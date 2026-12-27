@@ -28,6 +28,7 @@
 #include <WebCore/IntRect.h>
 #include <WebCore/DestinationColorSpace.h>
 #include <WebCore/MediaPlayerPrivate.h>
+#include <WebCore/PageIdentifier.h>
 #include <wtf/FileSystem.h>
 #include <wtf/WeakPtr.h>
 
@@ -51,12 +52,15 @@ public:
     WebCore::DestinationColorSpace colorSpace() final { return WebCore::DestinationColorSpace::SRGB(); }
     // Once per process; media files go in directory.
     static void registerMediaEngine(const String& directory);
-    static void setFactory(WebView::MediaPlayerFactory, void* context);
+    static void setEnabled(bool);
+    // The players of a page come from its client, and end with its view.
+    static void didCreateView(WebCore::PageIdentifier, WebViewClient&);
+    static void willDestroyView(WebCore::PageIdentifier);
 
     // Around each paint of the view, to tell which videos went out of sight.
-    static void willPaint();
-    static void didPaint(const WebCore::IntRect&);
-    static bool requiresNativeVideoWindow();
+    static void willPaint(WebCore::PageIdentifier);
+    static void didPaint(WebCore::PageIdentifier, const WebCore::IntRect&);
+    static bool requiresNativeVideoWindow(WebCore::PageIdentifier);
 
     // With EGL compositing, a video is a composited layer that leaves a
     // transparent hole in the frame, over the native video window that the
@@ -64,12 +68,12 @@ public:
     // provides that window; active while the page is composited with EGL.
     static void setCompositedVideoEnabled(bool);
     static bool compositedVideoEnabled();
-    static void setCompositingActive(bool);
+    static void setCompositingActive(WebCore::PageIdentifier, bool);
     // Around drawing each composited frame. didComposite moves the native
     // video to the holes drawn, hides the videos that drew none, and returns
     // whether any hole is on screen.
-    static void willComposite();
-    static bool didComposite(const WebCore::IntRect& viewBounds);
+    static void willComposite(WebCore::PageIdentifier);
+    static bool didComposite(WebCore::PageIdentifier, const WebCore::IntRect& viewBounds);
     void didPaintHole(const WebCore::IntRect&);
     bool showsHole() const;
     void holeChanged();
@@ -145,8 +149,10 @@ private:
     void updateVolume();
     void setVideoRect(const WebCore::IntRect&, const WebCore::IntRect& = { });
     bool handleNativeError(int);
+    bool startPlaying();
 
     ThreadSafeWeakPtr<WebCore::MediaPlayer> m_player;
+    std::optional<WebCore::PageIdentifier> m_page;
     std::unique_ptr<MediaPlayerClient> m_backendClient;
     std::unique_ptr<MediaPlayer> m_backend;
     URL m_url;
@@ -165,6 +171,8 @@ private:
     // opened before the download was complete, so it can end early.
     unsigned long long m_bytesAtOpen { 0 };
     bool m_openedPartly { false };
+    // MMF shows no frame before it first plays.
+    bool m_hasPicture { false };
     bool m_opening { false };
     // The backend ended early, at m_stallBytes, and opens again when more has
     // arrived; it then goes on from m_resumePosition.

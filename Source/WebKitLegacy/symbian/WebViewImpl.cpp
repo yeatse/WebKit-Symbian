@@ -391,13 +391,12 @@ void WebView::setCompilerThreadsShareUIPriority(bool share)
     WTF::SymbianSystem::setCompilerThreadsShareUIPriority(share);
 }
 
-void WebView::setMediaPlayerFactory(MediaPlayerFactory factory, void* context)
+void WebView::setMediaEnabled(bool enabled)
 {
 #if ENABLE(VIDEO)
-    MediaPlayerPrivateSymbian::setFactory(factory, context);
+    MediaPlayerPrivateSymbian::setEnabled(enabled);
 #else
-    UNUSED_PARAM(factory);
-    UNUSED_PARAM(context);
+    UNUSED_PARAM(enabled);
 #endif
 }
 
@@ -453,6 +452,9 @@ WebViewImpl::WebViewImpl(WebViewClient& client, int width, int height)
 
     m_page = Page::create(WTF::move(configuration));
     storageProvider->setPage(*m_page);
+#if ENABLE(VIDEO)
+    MediaPlayerPrivateSymbian::didCreateView(pageIdentifier(), client);
+#endif
 
     Settings& settings = m_page->settings();
     settings.setScriptEnabled(true);
@@ -497,6 +499,9 @@ WebViewImpl::~WebViewImpl()
     cancelTouches();
     disableCompositing();
     m_page->localMainFrame()->loader().detachFromParent();
+#if ENABLE(VIDEO)
+    MediaPlayerPrivateSymbian::willDestroyView(pageIdentifier());
+#endif
 }
 
 // The embedding presents ordinary pages itself (ScreenPlay or bitmap). EGL
@@ -543,7 +548,7 @@ bool WebViewImpl::setNativeWindow(void* window)
         m_page->settings().setAcceleratedCompositingEnabled(true);
         applyCompositingSettings(*m_page);
 #if ENABLE(VIDEO)
-        MediaPlayerPrivateSymbian::setCompositingActive(true);
+        MediaPlayerPrivateSymbian::setCompositingActive(pageIdentifier(), true);
 #endif
         invalidate(IntRect(IntPoint(), m_size));
         return true;
@@ -589,7 +594,7 @@ void WebViewImpl::disableCompositing()
     m_compositorIdleTimer.stop();
     m_compositorIdle = false;
 #if ENABLE(VIDEO)
-    MediaPlayerPrivateSymbian::setCompositingActive(false);
+    MediaPlayerPrivateSymbian::setCompositingActive(pageIdentifier(), false);
 #endif
     setVideoUnderlayVisible(false);
     if (!m_page->settings().acceleratedCompositingEnabled() && !m_compositor)
@@ -619,7 +624,7 @@ void WebViewImpl::renderCompositedFrame()
     // Without a video window of the embedding's own under the page, MMF
     // takes the page window's background surface, which EGL uses: paint the
     // page in software, with holes for the video.
-    if (!MediaPlayerPrivateSymbian::compositedVideoEnabled() && MediaPlayerPrivateSymbian::requiresNativeVideoWindow()) {
+    if (!MediaPlayerPrivateSymbian::compositedVideoEnabled() && MediaPlayerPrivateSymbian::requiresNativeVideoWindow(pageIdentifier())) {
         WTFLogAlways("Symbian compositor: native video window requires software painting");
         disableCompositing();
         return;
@@ -661,7 +666,7 @@ void WebViewImpl::renderCompositedFrame()
 bool WebViewImpl::requiresNativeVideoWindow() const
 {
 #if ENABLE(VIDEO)
-    return MediaPlayerPrivateSymbian::requiresNativeVideoWindow();
+    return MediaPlayerPrivateSymbian::requiresNativeVideoWindow(pageIdentifier());
 #else
     return false;
 #endif
@@ -914,7 +919,7 @@ void WebViewImpl::paint(uint8_t* pixels, int stride, const Rect& area)
     if (rect.isEmpty())
         return;
 #if ENABLE(VIDEO)
-    MediaPlayerPrivateSymbian::willPaint();
+    MediaPlayerPrivateSymbian::willPaint(pageIdentifier());
 #endif
     auto imageInfo = SkImageInfo::Make(m_size.width(), m_size.height(), kBGRA_8888_SkColorType, kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
     auto properties = FontRenderOptions::singleton().createSurfaceProps();
@@ -936,7 +941,7 @@ void WebViewImpl::paint(uint8_t* pixels, int stride, const Rect& area)
             context.fillRect(rect, Color::white);
     }
 #if ENABLE(VIDEO)
-    MediaPlayerPrivateSymbian::didPaint(rect);
+    MediaPlayerPrivateSymbian::didPaint(pageIdentifier(), rect);
 #endif
 }
 
@@ -1101,6 +1106,16 @@ void WebViewImpl::setMediaPlaybackRequiresUserGesture(bool required)
 {
     // Media sessions read the restriction when an element or context is made.
     m_page->settings().setRequiresUserGestureForAudioPlayback(required);
+}
+
+PageIdentifier WebViewImpl::pageIdentifier() const
+{
+    return *m_page->identifier();
+}
+
+void WebViewImpl::setVisible(bool visible)
+{
+    m_page->setIsVisible(visible);
 }
 
 void WebViewImpl::setFocused(bool focused)

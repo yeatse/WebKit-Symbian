@@ -157,6 +157,7 @@ private:
     CWsScreenDevice& VideoDevice() override { return *iCoeEnv->ScreenDevice(); }
     void CreateVideoWindow();
     void setVideoUnderlayVisible(bool) override;
+    WebKitSymbian::MediaPlayer* createMediaPlayer(WebKitSymbian::MediaPlayerClient&, bool aHasVideo) final;
 #endif
 #if SYMBIAN_BROWSER_SCREENPLAY
     void ScreenPlaySurfaceReady() override;

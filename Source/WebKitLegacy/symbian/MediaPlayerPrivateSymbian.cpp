@@ -24,8 +24,11 @@
 
 #include "MediaPlayerPrivateSymbian.h"
 
+#include <WebCore/CachedResourceLoader.h>
+#include <WebCore/DocumentPage.h>
 #include <WebCore/GraphicsContext.h>
 #include <WebCore/MediaPlayer.h>
+#include <WebCore/Page.h>
 #include <WebCore/PlatformMediaResourceLoader.h>
 #include <WebCore/PlatformTimeRanges.h>
 #include <WebCore/ResourceRequest.h>
@@ -34,6 +37,7 @@
 #include <wtf/symbian/MainThreadProfile.h>
 #include <wtf/StdLibExtras.h>
 #include <limits>
+#include <wtf/HashMap.h>
 #include <wtf/HashSet.h>
 #include <wtf/NeverDestroyed.h>
 #include <wtf/RunLoop.h>
@@ -47,7 +51,18 @@ namespace WebKitSymbian {
 using namespace WebCore;
 
 static bool s_compositedVideoEnabled;
-static bool s_compositingActive;
+static bool s_mediaEnabled;
+
+struct ViewState {
+    WebViewClient* client { nullptr };
+    bool compositing { false };
+};
+
+static HashMap<PageIdentifier, ViewState>& views()
+{
+    static NeverDestroyed<HashMap<PageIdentifier, ViewState>> views;
+    return views;
+}
 
 #if USE(GRAPHICS_LAYER_TEXTURE_MAPPER)
 // The contents of a video's composited layer: transparent pixels written
@@ -111,15 +126,17 @@ private:
 };
 
 // Hole layers of players that are gone, deleted once a flush has passed.
-static Vector<std::unique_ptr<VideoHoleLayer>>& retiredHoleLayers()
+struct RetiredHoleLayer {
+    std::optional<PageIdentifier> page;
+    std::unique_ptr<VideoHoleLayer> layer;
+};
+
+static Vector<RetiredHoleLayer>& retiredHoleLayers()
 {
-    static NeverDestroyed<Vector<std::unique_ptr<VideoHoleLayer>>> layers;
+    static NeverDestroyed<Vector<RetiredHoleLayer>> layers;
     return layers;
 }
 #endif
-
-static WebView::MediaPlayerFactory s_factory;
-static void* s_factoryContext;
 
 static String& mediaDirectory()
 {
@@ -179,13 +196,13 @@ private:
 
     void getSupportedTypes(HashSet<String>& types) const final
     {
-        if (s_factory)
+        if (s_mediaEnabled)
             types = mimeTypes();
     }
 
     WebCore::MediaPlayer::SupportsType supportsTypeAndCodecs(const MediaEngineSupportParameters& parameters) const final
     {
-        if (!s_factory || parameters.platformType != PlatformMediaDecodingType::FileOrHLS || !mimeTypes().contains(parameters.type.containerType().convertToASCIILowercase()))
+        if (!s_mediaEnabled || parameters.platformType != PlatformMediaDecodingType::FileOrHLS || !mimeTypes().contains(parameters.type.containerType().convertToASCIILowercase()))
             return WebCore::MediaPlayer::SupportsType::IsNotSupported;
         auto codecs = parameters.type.codecs();
         if (codecs.isEmpty())
@@ -212,10 +229,32 @@ void MediaPlayerPrivateSymbian::registerMediaEngine(const String& directory)
     });
 }
 
-void MediaPlayerPrivateSymbian::setFactory(WebView::MediaPlayerFactory factory, void* context)
+void MediaPlayerPrivateSymbian::setEnabled(bool enabled)
 {
-    s_factory = factory;
-    s_factoryContext = context;
+    s_mediaEnabled = enabled;
+}
+
+void MediaPlayerPrivateSymbian::didCreateView(PageIdentifier page, WebViewClient& client)
+{
+    views().set(page, ViewState { &client });
+}
+
+void MediaPlayerPrivateSymbian::willDestroyView(PageIdentifier page)
+{
+    views().remove(page);
+    // Their windows go with the view.
+    for (auto* player : players()) {
+        if (player->m_page == page)
+            player->cancelLoad();
+    }
+}
+
+static std::optional<PageIdentifier> pageOf(const WebCore::MediaPlayer& player)
+{
+    auto* loader = player.cachedResourceLoader();
+    RefPtr document = loader ? loader->document() : nullptr;
+    RefPtr page = document ? document->page() : nullptr;
+    return page ? page->identifier() : std::nullopt;
 }
 
 namespace {
@@ -305,6 +344,7 @@ static constexpr double secondsToResume = 5;
 
 MediaPlayerPrivateSymbian::MediaPlayerPrivateSymbian(WebCore::MediaPlayer& player)
     : m_player(player)
+    , m_page(pageOf(player))
 {
     players().add(this);
 }
@@ -316,7 +356,7 @@ MediaPlayerPrivateSymbian::~MediaPlayerPrivateSymbian()
 #if USE(GRAPHICS_LAYER_TEXTURE_MAPPER)
     if (m_holeLayer) {
         m_holeLayer->retire();
-        retiredHoleLayers().append(WTF::move(m_holeLayer));
+        retiredHoleLayers().append({ m_page, WTF::move(m_holeLayer) });
     }
 #endif
 }
@@ -353,7 +393,8 @@ bool MediaPlayerPrivateSymbian::createBackend()
         return false;
     bool hasVideo = player->isVideoPlayer() && !player->contentMIMEType().startsWithIgnoringASCIICase("audio/"_s);
     m_backendClient = makeUnique<NativeClient>(*this);
-    m_backend.reset(s_factory ? s_factory(s_factoryContext, *m_backendClient, hasVideo) : nullptr);
+    auto view = m_page ? views().find(*m_page) : views().end();
+    m_backend.reset(s_mediaEnabled && view != views().end() ? view->value.client->createMediaPlayer(*m_backendClient, hasVideo) : nullptr);
     if (!m_backend) {
         setNetworkState(WebCore::MediaPlayer::NetworkState::FormatError);
         return false;
@@ -552,6 +593,7 @@ void MediaPlayerPrivateSymbian::cancelLoad()
     m_boxHeaderLength = 0;
     m_loadDeferred = false;
     m_opened = false;
+    m_hasPicture = false;
     m_hasAudio = false;
     m_seekPromise.reset();
     m_buffered = { };
@@ -655,7 +697,7 @@ void MediaPlayerPrivateSymbian::mediaPlayerOpened(int error, double duration, in
         // readyStateChanged may synchronously enter play() when the element
         // requested playback before metadata arrived. Do not start MMF twice.
         if (!player.m_paused && !player.m_playing) {
-            if (!player.handleNativeError(player.m_backend->play()))
+            if (!player.startPlaying())
                 return;
             player.m_playing = true;
         }
@@ -701,11 +743,24 @@ void MediaPlayerPrivateSymbian::mediaPlayerEnded(int error)
     });
 }
 
+bool MediaPlayerPrivateSymbian::startPlaying()
+{
+    if (!handleNativeError(m_backend->play()))
+        return false;
+    if (!m_hasPicture) {
+        m_hasPicture = true;
+        holeChanged();
+        if (RefPtr player = m_player.get())
+            player->repaint();
+    }
+    return true;
+}
+
 void MediaPlayerPrivateSymbian::play()
 {
     m_paused = false;
     if (m_opened && !m_stalled && !m_opening && !m_playing) {
-        if (!handleNativeError(m_backend->play()))
+        if (!startPlaying())
             return;
         m_playing = true;
     }
@@ -769,7 +824,7 @@ Ref<MediaTimePromise> MediaPlayerPrivateSymbian::seekToTarget(const SeekTarget& 
         return promise;
     m_lastPosition = position;
     if (!m_paused && !m_playing) {
-        if (!handleNativeError(m_backend->play()))
+        if (!startPlaying())
             return promise;
         m_playing = true;
     }
@@ -852,8 +907,14 @@ void MediaPlayerPrivateSymbian::setReadyState(WebCore::MediaPlayer::ReadyState s
 
 void MediaPlayerPrivateSymbian::paint(GraphicsContext& context, const FloatRect& rect)
 {
-    if (context.paintingDisabled() || !hasVideo() || !m_pageVisible)
+    if (context.paintingDisabled() || !hasVideo() || !m_hasPicture || !m_pageVisible)
         return;
+
+    if (supportsAcceleratedRendering()) {
+        // A picture of the page for something else than the screen.
+        context.fillRect(rect, Color::black);
+        return;
+    }
 
     // A hole for the video, which plays under the page.
     context.save();
@@ -911,16 +972,18 @@ void MediaPlayerPrivateSymbian::setVideoRect(const IntRect& rect, const IntRect&
         handleNativeError(error);
 }
 
-void MediaPlayerPrivateSymbian::willPaint()
-{
-    for (auto* player : players())
-        player->m_paintedVideo = false;
-}
-
-bool MediaPlayerPrivateSymbian::requiresNativeVideoWindow()
+void MediaPlayerPrivateSymbian::willPaint(PageIdentifier page)
 {
     for (auto* player : players()) {
-        if (player->showsHole())
+        if (player->m_page == page)
+            player->m_paintedVideo = false;
+    }
+}
+
+bool MediaPlayerPrivateSymbian::requiresNativeVideoWindow(PageIdentifier page)
+{
+    for (auto* player : players()) {
+        if (player->m_page == page && player->showsHole())
             return true;
     }
     return false;
@@ -928,7 +991,7 @@ bool MediaPlayerPrivateSymbian::requiresNativeVideoWindow()
 
 bool MediaPlayerPrivateSymbian::showsHole() const
 {
-    return m_backend && m_opened && m_pageVisible && hasVideo();
+    return m_backend && m_opened && m_hasPicture && m_pageVisible && hasVideo();
 }
 
 void MediaPlayerPrivateSymbian::setCompositedVideoEnabled(bool enabled)
@@ -941,16 +1004,18 @@ bool MediaPlayerPrivateSymbian::compositedVideoEnabled()
     return s_compositedVideoEnabled;
 }
 
-void MediaPlayerPrivateSymbian::setCompositingActive(bool active)
+void MediaPlayerPrivateSymbian::setCompositingActive(PageIdentifier page, bool active)
 {
-    if (s_compositingActive == active)
+    auto view = views().find(page);
+    if (view == views().end() || view->value.compositing == active)
         return;
-    bool wasAccelerated = s_compositedVideoEnabled && s_compositingActive;
-    s_compositingActive = active;
-    if (wasAccelerated == (s_compositedVideoEnabled && s_compositingActive))
+    view->value.compositing = active;
+    if (!s_compositedVideoEnabled)
         return;
     // Videos change between a composited layer and painting a hole.
     for (auto* player : players()) {
+        if (player->m_page != page)
+            continue;
         player->setVideoRect({ });
         if (RefPtr webCorePlayer = player->m_player.get())
             webCorePlayer->renderingModeChanged();
@@ -960,7 +1025,10 @@ void MediaPlayerPrivateSymbian::setCompositingActive(bool active)
 bool MediaPlayerPrivateSymbian::supportsAcceleratedRendering() const
 {
 #if USE(GRAPHICS_LAYER_TEXTURE_MAPPER)
-    return s_compositedVideoEnabled && s_compositingActive;
+    if (!s_compositedVideoEnabled || !m_page)
+        return false;
+    auto view = views().find(*m_page);
+    return view != views().end() && view->value.compositing;
 #else
     return false;
 #endif
@@ -979,13 +1047,18 @@ PlatformLayer* MediaPlayerPrivateSymbian::platformLayer() const
 #endif
 }
 
-void MediaPlayerPrivateSymbian::willComposite()
+void MediaPlayerPrivateSymbian::willComposite(PageIdentifier page)
 {
 #if USE(GRAPHICS_LAYER_TEXTURE_MAPPER)
-    // Layers were flushed for this frame: none points at a retired one.
-    retiredHoleLayers().clear();
-    for (auto* player : players())
-        player->m_compositedHole = std::nullopt;
+    // The layers of this page were flushed for this frame: none points at a
+    // retired one.
+    retiredHoleLayers().removeAllMatching([page](auto& layer) { return !layer.page || layer.page == page || !views().contains(*layer.page); });
+    for (auto* player : players()) {
+        if (player->m_page == page)
+            player->m_compositedHole = std::nullopt;
+    }
+#else
+    UNUSED_PARAM(page);
 #endif
 }
 
@@ -1000,12 +1073,12 @@ void MediaPlayerPrivateSymbian::didPaintHole(const IntRect& rect)
 #endif
 }
 
-bool MediaPlayerPrivateSymbian::didComposite(const IntRect& viewBounds)
+bool MediaPlayerPrivateSymbian::didComposite(PageIdentifier page, const IntRect& viewBounds)
 {
     bool anyHole = false;
 #if USE(GRAPHICS_LAYER_TEXTURE_MAPPER)
     for (auto* player : players()) {
-        if (!player->supportsAcceleratedRendering())
+        if (player->m_page != page || !player->supportsAcceleratedRendering())
             continue;
         IntRect clip = player->m_compositedHole ? intersection(*player->m_compositedHole, viewBounds) : IntRect();
         if (clip.isEmpty()) {
@@ -1018,17 +1091,18 @@ bool MediaPlayerPrivateSymbian::didComposite(const IntRect& viewBounds)
         player->setVideoRect(*player->m_compositedHole, clip);
     }
 #else
+    UNUSED_PARAM(page);
     UNUSED_PARAM(viewBounds);
 #endif
     return anyHole;
 }
 
-void MediaPlayerPrivateSymbian::didPaint(const IntRect& area)
+void MediaPlayerPrivateSymbian::didPaint(PageIdentifier page, const IntRect& area)
 {
     // A video in the repainted area that didn't paint is no longer there:
     // scrolled away, hidden or removed.
     for (auto* player : players()) {
-        if (player->supportsAcceleratedRendering())
+        if (player->m_page != page || player->supportsAcceleratedRendering())
             continue;
         if (!player->m_paintedVideo && player->m_videoRect.intersects(area))
             player->setVideoRect({ });

@@ -123,6 +123,20 @@ list(APPEND WebCore_LIBRARIES
     ${MBEDCRYPTO_LIBRARY}
 )
 
+# There is no resource bundle to read the icons of the media controls from.
+file(GLOB _symbianMediaControlIcons CONFIGURE_DEPENDS
+    "${WEBCORE_DIR}/Modules/modern-media-controls/images/adwaita/*.svg"
+    "${WEBCORE_DIR}/Modules/modern-media-controls/images/adwaita/*.png")
+set(_symbianMediaControlIconsHeader "${WebCore_DERIVED_SOURCES_DIR}/SymbianMediaControlIcons.h")
+add_custom_command(
+    OUTPUT "${_symbianMediaControlIconsHeader}"
+    COMMAND ${PYTHON_EXECUTABLE} "${WEBCORE_DIR}/platform/symbian/make-media-control-icons.py"
+        "${_symbianMediaControlIconsHeader}" ${_symbianMediaControlIcons}
+    DEPENDS "${WEBCORE_DIR}/platform/symbian/make-media-control-icons.py" ${_symbianMediaControlIcons}
+    VERBATIM
+)
+list(APPEND WebCore_SOURCES "${_symbianMediaControlIconsHeader}")
+
 # Isolate native descriptors/leaves from WebCore's no-exceptions translation units.
 list(APPEND WebCore_SOURCES platform/symbian/NetworkStateNotifierSymbianNative.cpp)
 set_source_files_properties(platform/symbian/NetworkStateNotifierSymbianNative.cpp PROPERTIES
