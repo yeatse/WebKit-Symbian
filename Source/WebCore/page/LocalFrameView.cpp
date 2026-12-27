@@ -3747,13 +3747,23 @@ void LocalFrameView::setViewportConstrainedObjectsNeedLayout(ViewportChange chan
     if (!hasViewportConstrainedObjects())
         return;
 
+    // Moves a clean box in place: a layout of the view also lays out its other out-of-flow boxes.
+    const bool canMove = !needsLayout() && layoutContext().layoutPhase() == LocalFrameViewLayoutContext::LayoutPhase::OutsideLayout;
+    auto move = [&](RenderElement& renderer) {
+        CheckedPtr box = dynamicDowncast<RenderBox>(renderer);
+        if (!canMove || !box || box->needsLayout() || Style::AnchorPositionEvaluator::isAnchorPositioned(box->style()))
+            return false;
+        return box->tryLayoutDoingOutOfFlowMovementOnly();
+    };
+
     for (CheckedRef renderer : *m_viewportConstrainedObjects) {
         // A moved viewport of the same size only moves fixed boxes. A full layout of
         // the box would also repaint it, though a composited one only needs recompositing.
-        if (change == ViewportChange::OriginOnly && renderer->isOutOfFlowPositioned())
-            renderer->setNeedsOutOfFlowMovementLayout(nullptr);
-        else
+        // A sticky box moves with its layer, whose position follows each scroll.
+        if (change != ViewportChange::OriginOnly)
             renderer->setNeedsLayout();
+        else if (renderer->isOutOfFlowPositioned() && !move(renderer))
+            renderer->setNeedsOutOfFlowMovementLayout(nullptr);
         if (renderer->hasLayer()) {
             auto* layer = downcast<RenderBoxModelObject>(renderer).layer();
             layer->setNeedsCompositingGeometryUpdate();
@@ -3905,6 +3915,8 @@ void LocalFrameView::updateLayerPositionsAfterScrolling()
         return;
 
     if (!layoutContext().isLayoutNested() && hasViewportConstrainedObjects()) {
+        // The positions of the layers depend on the viewport's.
+        updateLayoutViewport();
         if (CheckedPtr renderView = this->renderView()) {
             updateWidgetPositions();
             layoutContext().flushUpdateLayerPositions();

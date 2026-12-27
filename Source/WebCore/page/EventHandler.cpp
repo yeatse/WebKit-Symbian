@@ -368,7 +368,12 @@ static bool shouldGesturesTriggerActive()
     // If the platform we're on supports GestureTapDown and GestureTapCancel then we'll
     // rely on them to set the active state. Unfortunately there's no generic way to
     // know in advance what event types are supported.
+#if OS(SYMBIAN)
+    // A tap's mouse events set it. Doing it for each touch lays the page out before every scroll.
+    return true;
+#else
     return false;
+#endif
 }
 #endif
 

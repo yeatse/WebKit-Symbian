@@ -2132,7 +2132,21 @@ void KeyframeEffect::addPendingAcceleratedAction(AcceleratedAction action)
 
 void KeyframeEffect::animationDidTick()
 {
-    auto canSkipInvalidation = [this]() {
+    // The timeline of a scroller that did not move gives the same styles again.
+    auto isAtSameScrollProgress = [this] {
+        RefPtr animation = this->animation();
+        RefPtr timeline = animation ? animation->timeline() : nullptr;
+        if (!timeline || !timeline->isProgressBased()) {
+            m_scrollProgressAtLastTick = { };
+            return false;
+        }
+        auto progress = std::make_tuple(getBasicTiming().phase, animation->currentTime(), animation->pending());
+        return std::exchange(m_scrollProgressAtLastTick, progress) == progress;
+    };
+
+    auto canSkipInvalidation = [&]() {
+        if (isAtSameScrollProgress())
+            return true;
         if (!isCompletelyAccelerated() || !isRunningAccelerated())
             return false;
         if (getBasicTiming().phase != m_phaseAtLastApplication)

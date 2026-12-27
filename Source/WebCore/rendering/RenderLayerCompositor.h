@@ -634,6 +634,9 @@ private:
 
     RenderView& m_renderView;
     Timer m_updateCompositingLayersTimer;
+    static constexpr Seconds overlapUpdateInterval { 250_ms };
+    MonotonicTime m_lastOverlapUpdate;
+    bool m_needsOverlapUpdate { false };
     Timer m_updateRenderingTimer;
 
     ChromeClient::CompositingTriggerFlags m_compositingTriggers { static_cast<ChromeClient::CompositingTriggerFlags>(ChromeClient::AllTriggers) };

@@ -1603,7 +1603,13 @@ void RenderLayer::updateLayerPositionsAfterDocumentScroll()
     LOG(Scrolling, "RenderLayer::updateLayerPositionsAfterDocumentScroll");
 
     willUpdateLayerPositions();
-    recursiveUpdateLayerPositionsAfterScroll();
+    // Only fixed and sticky layers, and what they contain, move in the document.
+    if (auto* objects = renderer().view().frameView().viewportConstrainedObjects()) {
+        for (auto& object : *objects) {
+            if (CheckedPtr layer = object.layer())
+                layer->recursiveUpdateLayerPositionsAfterScroll();
+        }
+    }
 }
 
 void RenderLayer::recursiveUpdateLayerPositionsAfterScroll(OptionSet<UpdateLayerPositionsAfterScrollFlag> flags)

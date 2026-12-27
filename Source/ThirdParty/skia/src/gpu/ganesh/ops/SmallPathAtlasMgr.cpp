@@ -60,8 +60,13 @@ bool SmallPathAtlasMgr::initAtlas(GrProxyProvider* proxyProvider, const GrCaps* 
         return true;
     }
 
+#if defined(__SYMBIAN32__)
+    static constexpr size_t kMaxAtlasTextureBytes = 512 * 512;
+    static constexpr size_t kPlotWidth = 256;
+#else
     static constexpr size_t kMaxAtlasTextureBytes = 2048 * 2048;
     static constexpr size_t kPlotWidth = 512;
+#endif
     static constexpr size_t kPlotHeight = 256;
 
     GrColorType atlasColorType = GrColorType::kAlpha_8;

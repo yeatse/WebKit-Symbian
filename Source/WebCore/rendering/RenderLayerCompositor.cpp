@@ -1086,8 +1086,19 @@ bool RenderLayerCompositor::updateCompositingLayers(CompositingUpdateType update
             }
         }
 
-        // Scrolling can affect overlap. FIXME: avoid for page scrolling.
-        updateRoot->setDescendantsNeedCompositingRequirementsTraversal();
+        // Scrolling can affect overlap. A page that scrolls finds out now and then, and when it stops.
+        auto now = MonotonicTime::now();
+        if (isPageScroll && now - m_lastOverlapUpdate < overlapUpdateInterval) {
+            m_needsOverlapUpdate = true;
+            m_updateCompositingLayersTimer.startOneShot(overlapUpdateInterval);
+        } else {
+            updateRoot->setDescendantsNeedCompositingRequirementsTraversal();
+            m_lastOverlapUpdate = now;
+            m_needsOverlapUpdate = false;
+        }
+    } else if (m_needsOverlapUpdate) {
+        rootRenderLayer().setDescendantsNeedCompositingRequirementsTraversal();
+        m_needsOverlapUpdate = false;
     }
 
     if (updateType == CompositingUpdateType::AfterLayout) {

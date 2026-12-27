@@ -323,6 +323,7 @@ private:
     CompositeOperation m_compositeOperation { CompositeOperation::Replace };
     AcceleratedProperties m_acceleratedPropertiesState { AcceleratedProperties::None };
     AnimationEffectPhase m_phaseAtLastApplication { AnimationEffectPhase::Idle };
+    std::optional<std::tuple<AnimationEffectPhase, std::optional<WebAnimationTime>, bool>> m_scrollProgressAtLastTick;
     RunningAccelerated m_runningAccelerated { RunningAccelerated::NotStarted };
     bool m_needsForcedLayout : 1 { false };
     bool m_triggersStackingContext : 1 { false };

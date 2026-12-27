@@ -96,9 +96,15 @@ namespace {
 static constexpr SkScalar kIdealMinMIP = 12;
 static constexpr SkScalar kMaxMIP = 162;
 
+#if defined(__SYMBIAN32__)
+// Masks at their own size only: distance fields need derivatives and cost more to make.
+static constexpr SkScalar kMaxDim = kMaxMIP;
+static constexpr SkScalar kMaxSize = kMaxMIP - 2;
+#else
 static constexpr SkScalar kMaxDim = 73;
-static constexpr SkScalar kMinSize = SK_ScalarHalf;
 static constexpr SkScalar kMaxSize = 2*kMaxMIP;
+#endif
+static constexpr SkScalar kMinSize = SK_ScalarHalf;
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -714,9 +720,15 @@ private:
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 PathRenderer::CanDrawPath SmallPathRenderer::onCanDrawPath(const CanDrawPathArgs& args) const {
+#if defined(__SYMBIAN32__)
+    if (!args.fViewMatrix->isScaleTranslate()) {
+        return CanDrawPath::kNo;
+    }
+#else
     if (!args.fCaps->shaderCaps()->fShaderDerivativeSupport) {
         return CanDrawPath::kNo;
     }
+#endif
     // If the shape has no key then we won't get any reuse.
     if (!args.fShape->hasUnstyledKey()) {
         return CanDrawPath::kNo;
