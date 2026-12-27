@@ -128,6 +128,7 @@
 #include <wtf/FileSystem.h>
 #include <wtf/HashSet.h>
 #include <wtf/HexNumber.h>
+#include <wtf/Language.h>
 #include <wtf/MainThread.h>
 #include <wtf/MemoryPressureHandler.h>
 #include <wtf/RunLoop.h>
@@ -819,17 +820,22 @@ void WebViewImpl::loadErrorPage(const ResourceError& error)
 {
     WTFLogAlways("load failed: %s: %s (%d)", error.failingURL().string().utf8().data(),
         error.localizedDescription().utf8().data(), error.errorCode());
-    StringBuilder html;
-    html.append(String::fromUTF8("<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
-        "<meta name=viewport content='width=device-width'><title>网页无法打开</title></head>"
-        "<body style='font-family:sans-serif;margin:16px'>"
-        "<h3>无法打开此网页</h3>"
-        "<p>请检查网络连接，确认网址正确，或稍后重试。</p><p>"));
-    html.append(error.localizedDescription().isEmpty() ? String::fromUTF8("未知错误") : error.localizedDescription());
-    html.append("</p><p style='word-wrap:break-word;color:#666'>"_s);
-    html.append(error.failingURL().string());
-    html.append("</p></body></html>"_s);
-    CString utf8 = html.toString().utf8();
+    bool chinese = defaultLanguage().startsWith("zh"_s);
+    auto text = [&](ASCIILiteral english, const char* translation) {
+        return chinese ? String::fromUTF8(translation) : String { english };
+    };
+    auto escape = [](const String& string) {
+        return makeStringByReplacingAll(makeStringByReplacingAll(string, '&', "&amp;"_s), '<', "&lt;"_s);
+    };
+    String reason = error.localizedDescription();
+    String html = makeString("<!DOCTYPE html><html><head><meta charset='utf-8'><meta name=viewport content='width=device-width'><title>"_s,
+        text("Page not available"_s, "网页无法打开"),
+        "</title></head><body style='font-family:sans-serif;margin:16px'><h3>"_s,
+        text("This page can't be opened"_s, "无法打开此网页"), "</h3><p>"_s,
+        text("Check the network connection and the address, or try again later."_s, "请检查网络连接，确认网址正确，或稍后重试。"), "</p><p>"_s,
+        reason.isEmpty() ? text("Unknown error"_s, "未知错误") : escape(reason),
+        "</p><p style='word-wrap:break-word;color:#666'>"_s, escape(error.failingURL().string()), "</p></body></html>"_s);
+    CString utf8 = html.utf8();
     URL failingURL = error.failingURL();
     ResourceResponse response(URL { failingURL }, "text/html"_s, utf8.length(), "UTF-8"_s);
     SubstituteData substituteData(SharedBuffer::create(utf8.span()), URL { failingURL }, WTF::move(response), SubstituteData::SessionHistoryVisibility::Hidden);

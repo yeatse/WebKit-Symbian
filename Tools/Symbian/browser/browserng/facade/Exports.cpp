@@ -10,7 +10,7 @@ const TInt KExportCount = 86;
 const TInt KBrowserUid = 0x10008D39;
 _LIT(KRomLibrary, "z:\\sys\\bin\\browserengine.dll");
 // Its presence keeps the phone's own engine.
-_LIT(KStockMarker, "c:\\data\\webkit\\stock-engine");
+_LIT(KStockMarker, "c:\\data\\browserengine\\stock-engine");
 
 enum TMode { EUndecided, EEngine, ERom };
 static TMode gMode;

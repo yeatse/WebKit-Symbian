@@ -229,6 +229,7 @@ void Thread::initializeInThread()
 #if OS(SYMBIAN)
     if (!m_platformThread)
         m_platformThread = SymbianSystem::openCurrentThread();
+    SymbianSystem::endProcessIfCurrentThreadDies();
     RELEASE_ASSERT(m_platformThread);
 #endif
     if (m_stack.isEmpty())

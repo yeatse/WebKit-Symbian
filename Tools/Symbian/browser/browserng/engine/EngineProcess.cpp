@@ -7,6 +7,7 @@
 #include "EngineWindows.h"
 #include "RunLoopDriver.h"
 
+#include <f32file.h>
 #include <fbs.h>
 #include <hal.h>
 #include <hal_data.h>
@@ -19,7 +20,9 @@ using namespace WebKitSymbian;
 
 namespace {
 
-const char KDataDirectory[] = "C:/Data/WebKit";
+// What a person may read or edit: the settings and the log.
+const char KSettingsDirectory[] = "C:/Data/BrowserEngine";
+const char KResourceDirectory[] = "C:/resource/brwebkit";
 
 TBool IsNetworkUrl(const TDesC& aUrl)
 {
@@ -38,9 +41,22 @@ TInt TouchPoints()
     return HAL::Get(HALData::EPointerNumberOfPointers, points) == KErrNone ? points : 1;
 }
 
+// The data directory is private: cookies, site data and caches.
+void CreateDirectoriesL(char* aDataPath, TInt aSize)
+{
+    RFs fs;
+    User::LeaveIfError(fs.Connect());
+    fs.MkDirAll(_L("C:\\Data\\BrowserEngine\\"));
+    TInt error = fs.CreatePrivatePath(EDriveC);
+    fs.Close();
+    if (error != KErrNone && error != KErrAlreadyExists)
+        User::Leave(error);
+    snprintf(aDataPath, aSize, "C:/private/%08X", static_cast<unsigned>(RProcess().SecureId().iId));
+}
+
 void ApplySettings()
 {
-    BrowserSettingsLoad(KDataDirectory);
+    BrowserSettingsLoad(KSettingsDirectory);
     const char* tier = BrowserSettingText("js-tier");
     if (!strcmp(tier, "llint"))
         setenv("JSC_useJIT", "false", 1);
@@ -131,10 +147,15 @@ void CEngineProcess::ConstructL()
     User::LeaveIfError(RFbsSession::Connect());
     iWindows = CEngineWindows::NewL();
 
+    char dataDirectory[32];
+    CreateDirectoriesL(dataDirectory, sizeof(dataDirectory));
+    setenv("TMPDIR", dataDirectory, 1);
+    setenv("ICU_DATA", KResourceDirectory, 1);
+    setenv("FONTCONFIG_FILE", "C:/resource/brwebkit/fonts.conf", 1);
     ApplySettings();
     setClipboardClient(&NativeClipboard());
-    WebView::initializeProcess(KDataDirectory);
-    BrowserLogOpen(KDataDirectory);
+    WebView::initializeProcess(dataDirectory);
+    BrowserLogOpen(KSettingsDirectory);
     BrowserLog("engine process starting");
     BrowserSettingsDescribe([](const char* aLine) { BrowserLog("%s", aLine); });
     WebView::setTimersDeferredDuringInput(BrowserSetting("timer-deferral"));

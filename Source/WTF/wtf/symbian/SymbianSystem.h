@@ -39,6 +39,10 @@ namespace SymbianSystem {
 int openCurrentThread();
 void closeThread(int handle);
 
+// EKA2 otherwise removes only the thread that panics, and the rest waits for
+// it forever. The pthread library clears this for the threads it starts.
+void endProcessIfCurrentThreadDies();
+
 // Runs the calling thread below the process's normal priority, so the UI
 // thread is never starved by work in the background.
 void lowerCurrentThreadPriority();
@@ -109,6 +113,9 @@ size_t commandLine(char*, size_t capacity);
 
 // SDK hardware entropy; failure clears the complete output.
 bool randomBytes(unsigned char*, size_t);
+
+// The language of the phone as a BCP 47 tag.
+const char* languageTag();
 
 } // namespace SymbianSystem
 } // namespace WTF

@@ -31,8 +31,9 @@ namespace {
 
 constexpr TInt KBodyBufferSize = 16 * 1024;
 constexpr TInt KStreamBufferSize = 8 * 1024;
-// Smaller than a page load wants, larger than the seven of the stock engine.
-constexpr TInt KMaxTransportHandlers = 8;
+// A TLS 1.3 connection holds 4 of the 32 key slots that mbedtls.dll has for the process.
+// WebSocket connections need some of them too.
+constexpr TInt KMaxTransportHandlers = 6;
 constexpr TInt KReceiveBufferSize = 32 * 1024;
 constexpr TInt KSecureDialogModesFeature = 0x153;
 constexpr TInt KTimeoutCheckInterval = 5 * 1000 * 1000;

@@ -446,7 +446,8 @@ FileHandle createDumpFile(StringView filename, StringView extension, StringView 
 
 String createTemporaryDirectory()
 {
-    const String root = "C:/Data/WebKit/tmp"_s;
+    const char* directory = getenv("TMPDIR");
+    const String root = makeString(String::fromUTF8(directory ? directory : "C:/Data/WebKit"), "/tmp"_s);
     if (!makeAllDirectories(root))
         return { };
     for (unsigned attempt = 0; attempt < 16; ++attempt) {

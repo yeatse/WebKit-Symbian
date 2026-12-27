@@ -13,6 +13,7 @@ list(APPEND WTF_SOURCES
     symbian/FileSystemSymbian.cpp
     symbian/FileSystemSymbianNative.cpp
     symbian/MainThreadProfile.cpp
+    symbian/LanguageSymbian.cpp
     symbian/LibcxxSupport.cpp
     symbian/MemoryPressureHandlerSymbian.cpp
     symbian/MemoryPressureMonitorSymbianNative.cpp
@@ -22,7 +23,6 @@ list(APPEND WTF_SOURCES
 
     text/unix/TextBreakIteratorInternalICUUnix.cpp
 
-    unix/LanguageUnix.cpp
     unix/LoggingUnix.cpp
     unix/UniStdExtrasUnix.cpp
 )

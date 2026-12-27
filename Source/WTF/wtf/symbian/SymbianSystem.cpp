@@ -46,6 +46,13 @@ int openCurrentThread()
     return thread.Handle();
 }
 
+void endProcessIfCurrentThreadDies()
+{
+    // The main thread already ends the process however it exits.
+    if (User::Critical() == User::ENotCritical)
+        User::SetCritical(User::EProcessCritical);
+}
+
 void lowerCurrentThreadPriority()
 {
     RThread().SetPriority(EPriorityLess);
@@ -402,6 +409,32 @@ bool randomBytes(unsigned char* buffer, size_t length)
         offset += count;
     }
     return true;
+}
+
+// Indexed by TLanguage.
+static const char* const languageTags[] = {
+    nullptr, "en-GB", "fr-FR", "de-DE", "es-ES", "it-IT", "sv-SE", "da-DK",
+    "nb-NO", "fi-FI", "en-US", "fr-CH", "de-CH", "pt-PT", "tr-TR", "is-IS",
+    "ru-RU", "hu-HU", "nl-NL", "nl-BE", "en-AU", "fr-BE", "de-AT", "en-NZ",
+    "fr", "cs-CZ", "sk-SK", "pl-PL", "sl-SI", "zh-TW", "zh-HK", "zh-CN",
+    "ja-JP", "th-TH", "af-ZA", "sq-AL", "am-ET", "ar", "hy-AM", "tl-PH",
+    "be-BY", "bn", "bg-BG", "my-MM", "ca-ES", "hr-HR", "en-CA", "en",
+    "en-ZA", "et-EE", "fa-IR", "fr-CA", "gd-GB", "ka-GE", "el-GR", "el-CY",
+    "gu-IN", "he-IL", "hi-IN", "id-ID", "ga-IE", "it-CH", "kn-IN", "kk-KZ",
+    "km-KH", "ko-KR", "lo-LA", "lv-LV", "lt-LT", "mk-MK", "ms-MY", "ml-IN",
+    "mr-IN", "ro-MD", "mn-MN", "nn-NO", "pt-BR", "pa", "ro-RO", "sr-RS",
+    "si-LK", "so-SO", "es", "es-419", "sw", "sv-FI", nullptr, "ta",
+    "te-IN", "bo", "ti", "tr-CY", "tk-TM", "uk-UA", "ur", nullptr,
+    "vi-VN", "cy-GB", "zu-ZA", nullptr, nullptr, "st", "eu-ES", "gl-ES",
+};
+
+const char* languageTag()
+{
+    // Dialects are in the bits above.
+    unsigned language = User::Language() & 0x3ff;
+    if (language < sizeof(languageTags) / sizeof(languageTags[0]) && languageTags[language])
+        return languageTags[language];
+    return "en";
 }
 
 } // namespace SymbianSystem
