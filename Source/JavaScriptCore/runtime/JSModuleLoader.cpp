@@ -29,6 +29,7 @@
 #include "ProgramExecutable.h"
 
 #include "BuiltinNames.h"
+#include "CodeCache.h"
 #include "Completion.h"
 #include "GlobalObjectMethodTable.h"
 #include "JSCInlines.h"
@@ -1063,10 +1064,18 @@ JSPromise* JSModuleLoader::makeModule(JSGlobalObject* globalObject, const Identi
         return promise;
     }
 
+    auto parseMode = SourceParseMode::ModuleAnalyzeMode;
+#if OS(SYMBIAN)
+    auto codeGenerationMode = globalObject->defaultCodeGenerationMode();
+    bool needsCode = Options::useCodeCache() && !vm.codeCache()->hasModuleProgram(vm, sourceCode, codeGenerationMode);
+    if (needsCode)
+        parseMode = SourceParseMode::ModuleEvaluateMode;
+#endif
+
     ParserError error;
     std::unique_ptr<ModuleProgramNode> moduleProgramNode = parseRootNode<ModuleProgramNode>(
         vm, sourceCode, ImplementationVisibility::Public, JSParserBuiltinMode::NotBuiltin,
-        StrictModeLexicallyScopedFeature, JSParserScriptMode::Module, SourceParseMode::ModuleAnalyzeMode, error);
+        StrictModeLexicallyScopedFeature, JSParserScriptMode::Module, parseMode, error);
     if (error.isValid()) {
         auto* errorInstance = uncheckedDowncast<ErrorInstance>(error.toErrorObject(globalObject, sourceCode));
         attachErrorInfo(globalObject, errorInstance, nullptr, moduleKey, ScriptFetchParameters::JavaScript, ModuleFailure::Kind::Evaluation);
@@ -1087,6 +1096,10 @@ JSPromise* JSModuleLoader::makeModule(JSGlobalObject* globalObject, const Identi
         RELEASE_AND_RETURN(scope, promise);
     }
 
+#if OS(SYMBIAN)
+    if (needsCode)
+        vm.codeCache()->addModuleProgram(vm, sourceCode, codeGenerationMode, *moduleProgramNode);
+#endif
     promise->fulfill(vm, result.value());
     RELEASE_AND_RETURN(scope, promise);
 }

@@ -67,9 +67,10 @@ bool ScopeNode::analyzeModule(ModuleAnalyzer& analyzer)
 
 bool SourceElements::analyzeModule(ModuleAnalyzer& analyzer)
 {
-    // In the module analyzer phase, only module declarations are included in the top-level SourceElements.
+    // The tree has all the statements if the module's code is generated from it too.
     for (StatementNode* statement = m_head; statement; statement = statement->next()) {
-        ASSERT(statement->isModuleDeclarationNode());
+        if (!statement->isModuleDeclarationNode())
+            continue;
         if (!static_cast<ModuleDeclarationNode*>(statement)->analyzeModule(analyzer))
             return false;
     }

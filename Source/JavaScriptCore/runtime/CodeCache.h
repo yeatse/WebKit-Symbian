@@ -56,6 +56,8 @@ class VM;
 
 using TDZEnvironment = UncheckedKeyHashSet<RefPtr<UniquedStringImpl>, IdentifierRepHash>;
 
+class ModuleProgramNode;
+
 namespace CodeCacheInternal {
 static constexpr bool verbose = false;
 } // namespace CodeCacheInternal
@@ -93,6 +95,8 @@ public:
 
     iterator begin() { return m_map.begin(); }
     iterator end() { return m_map.end(); }
+
+    bool contains(const SourceCodeKey& key) const { return m_map.contains(key); }
 
     template<typename UnlinkedCodeBlockType>
     UnlinkedCodeBlockType* findCacheAndUpdateAge(VM& vm, const SourceCodeKey& key)
@@ -230,6 +234,11 @@ public:
     UnlinkedEvalCodeBlock* getUnlinkedEvalCodeBlock(VM&, IndirectEvalExecutable*, const SourceCode&, OptionSet<CodeGenerationMode>, ParserError&, EvalContextType);
     UnlinkedModuleProgramCodeBlock* getUnlinkedModuleProgramCodeBlock(VM&, ModuleProgramExecutable*, const SourceCode&, OptionSet<CodeGenerationMode>, ParserError&);
     UnlinkedFunctionExecutable* getUnlinkedGlobalFunctionExecutable(VM&, const Identifier&, const SourceCode&, LexicallyScopedFeatures, OptionSet<CodeGenerationMode>, std::optional<int> functionConstructorParametersEndPosition, ParserError&);
+
+    // Whether a module's code is ready to be linked. If not, a tree of the whole
+    // module can give it, so that analyzing and linking it takes one parse.
+    bool hasModuleProgram(VM&, const SourceCode&, OptionSet<CodeGenerationMode>);
+    void addModuleProgram(VM&, const SourceCode&, OptionSet<CodeGenerationMode>, ModuleProgramNode&);
 
     void updateCache(const UnlinkedFunctionExecutable*, const SourceCode&, CodeSpecializationKind, const UnlinkedFunctionCodeBlock*);
 

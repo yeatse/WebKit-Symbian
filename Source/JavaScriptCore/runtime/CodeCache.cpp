@@ -78,17 +78,8 @@ static void generateUnlinkedCodeBlockForFunctions(VM& vm, UnlinkedCodeBlock* unl
 }
 
 template <class UnlinkedCodeBlockType, class ExecutableType = ScriptExecutable>
-UnlinkedCodeBlockType* generateUnlinkedCodeBlockImpl(VM& vm, const SourceCode& source, LexicallyScopedFeatures lexicallyScopedFeatures, JSParserScriptMode scriptMode, OptionSet<CodeGenerationMode> codeGenerationMode, ParserError& error, EvalContextType evalContextType, DerivedContextType derivedContextType, bool isArrowFunctionContext, const TDZEnvironment* variablesUnderTDZ = nullptr, const PrivateNameEnvironment* privateNameEnvironment = nullptr, ExecutableType* executable = nullptr)
+UnlinkedCodeBlockType* generateUnlinkedCodeBlockFromTree(VM& vm, typename CacheTypes<UnlinkedCodeBlockType>::RootNode* rootNode, const SourceCode& source, JSParserScriptMode scriptMode, OptionSet<CodeGenerationMode> codeGenerationMode, ParserError& error, EvalContextType evalContextType, DerivedContextType derivedContextType, bool isArrowFunctionContext, const TDZEnvironment* variablesUnderTDZ = nullptr, const PrivateNameEnvironment* privateNameEnvironment = nullptr, ExecutableType* executable = nullptr)
 {
-    typedef typename CacheTypes<UnlinkedCodeBlockType>::RootNode RootNode;
-    bool isInsideOrdinaryFunction = executable && executable->isInsideOrdinaryFunction();
-
-    std::unique_ptr<RootNode> rootNode = parse<RootNode>(
-        vm, source, Identifier(), ImplementationVisibility::Public, JSParserBuiltinMode::NotBuiltin, lexicallyScopedFeatures, scriptMode, CacheTypes<UnlinkedCodeBlockType>::parseMode, FunctionMode::None, SuperBinding::NotNeeded, error, ConstructorKind::None, derivedContextType, evalContextType, privateNameEnvironment, nullptr, isInsideOrdinaryFunction);
-
-    if (!rootNode)
-        return nullptr;
-
     unsigned lineCount = rootNode->lastLine() - rootNode->firstLine();
     unsigned startColumn = rootNode->startColumn() + 1;
     bool endColumnIsOnStartLine = !lineCount;
@@ -115,12 +106,27 @@ UnlinkedCodeBlockType* generateUnlinkedCodeBlockImpl(VM& vm, const SourceCode& s
     RefPtr<TDZEnvironmentLink> parentVariablesUnderTDZ;
     if (variablesUnderTDZ)
         parentVariablesUnderTDZ = TDZEnvironmentLink::create(vm.m_compactVariableMap->get(*variablesUnderTDZ), nullptr);
-    error = BytecodeGenerator::generate(vm, rootNode.get(), source, unlinkedCodeBlock, codeGenerationMode, parentVariablesUnderTDZ, nullptr, privateNameEnvironment);
+    error = BytecodeGenerator::generate(vm, rootNode, source, unlinkedCodeBlock, codeGenerationMode, parentVariablesUnderTDZ, nullptr, privateNameEnvironment);
 
     if (error.isValid())
         return nullptr;
 
     return unlinkedCodeBlock;
+}
+
+template <class UnlinkedCodeBlockType, class ExecutableType = ScriptExecutable>
+UnlinkedCodeBlockType* generateUnlinkedCodeBlockImpl(VM& vm, const SourceCode& source, LexicallyScopedFeatures lexicallyScopedFeatures, JSParserScriptMode scriptMode, OptionSet<CodeGenerationMode> codeGenerationMode, ParserError& error, EvalContextType evalContextType, DerivedContextType derivedContextType, bool isArrowFunctionContext, const TDZEnvironment* variablesUnderTDZ = nullptr, const PrivateNameEnvironment* privateNameEnvironment = nullptr, ExecutableType* executable = nullptr)
+{
+    typedef typename CacheTypes<UnlinkedCodeBlockType>::RootNode RootNode;
+    bool isInsideOrdinaryFunction = executable && executable->isInsideOrdinaryFunction();
+
+    std::unique_ptr<RootNode> rootNode = parse<RootNode>(
+        vm, source, Identifier(), ImplementationVisibility::Public, JSParserBuiltinMode::NotBuiltin, lexicallyScopedFeatures, scriptMode, CacheTypes<UnlinkedCodeBlockType>::parseMode, FunctionMode::None, SuperBinding::NotNeeded, error, ConstructorKind::None, derivedContextType, evalContextType, privateNameEnvironment, nullptr, isInsideOrdinaryFunction);
+
+    if (!rootNode)
+        return nullptr;
+
+    return generateUnlinkedCodeBlockFromTree<UnlinkedCodeBlockType, ExecutableType>(vm, rootNode.get(), source, scriptMode, codeGenerationMode, error, evalContextType, derivedContextType, isArrowFunctionContext, variablesUnderTDZ, privateNameEnvironment, executable);
 }
 
 template <class UnlinkedCodeBlockType, class ExecutableType>
@@ -207,6 +213,37 @@ UnlinkedEvalCodeBlock* CodeCache::getUnlinkedEvalCodeBlock(VM& vm, IndirectEvalE
 UnlinkedModuleProgramCodeBlock* CodeCache::getUnlinkedModuleProgramCodeBlock(VM& vm, ModuleProgramExecutable* executable, const SourceCode& source, OptionSet<CodeGenerationMode> codeGenerationMode, ParserError& error)
 {
     return getUnlinkedGlobalCodeBlock<UnlinkedModuleProgramCodeBlock>(vm, executable, source, JSParserScriptMode::Module, codeGenerationMode, error, EvalContextType::None);
+}
+
+static SourceCodeKey keyForModuleProgram(const SourceCode& source, OptionSet<CodeGenerationMode> codeGenerationMode)
+{
+    return SourceCodeKey(
+        source, String(), SourceCodeType::ModuleType, StrictModeLexicallyScopedFeature, JSParserScriptMode::Module,
+        DerivedContextType::None, EvalContextType::None, false, codeGenerationMode,
+        std::nullopt);
+}
+
+bool CodeCache::hasModuleProgram(VM& vm, const SourceCode& source, OptionSet<CodeGenerationMode> codeGenerationMode)
+{
+    auto key = keyForModuleProgram(source, codeGenerationMode);
+    if (m_sourceCode.contains(key))
+        return true;
+    auto* codeBlock = m_sourceCode.findCacheAndUpdateAge<UnlinkedModuleProgramCodeBlock>(vm, key);
+    if (!codeBlock)
+        return false;
+    m_sourceCode.addCache(key, SourceCodeValue(vm, codeBlock, m_sourceCode.age()));
+    return true;
+}
+
+void CodeCache::addModuleProgram(VM& vm, const SourceCode& source, OptionSet<CodeGenerationMode> codeGenerationMode, ModuleProgramNode& moduleProgramNode)
+{
+    ParserError error;
+    auto* codeBlock = generateUnlinkedCodeBlockFromTree<UnlinkedModuleProgramCodeBlock>(vm, &moduleProgramNode, source, JSParserScriptMode::Module, codeGenerationMode, error, EvalContextType::None, DerivedContextType::None, false);
+    if (!codeBlock)
+        return;
+    auto key = keyForModuleProgram(source, codeGenerationMode);
+    m_sourceCode.addCache(key, SourceCodeValue(vm, codeBlock, m_sourceCode.age()));
+    key.source().provider().didUseCodeBlock(vm, key, codeBlock, false);
 }
 
 UnlinkedFunctionExecutable* CodeCache::getUnlinkedGlobalFunctionExecutable(VM& vm, const Identifier& name, const SourceCode& source, LexicallyScopedFeatures lexicallyScopedFeatures, OptionSet<CodeGenerationMode> codeGenerationMode, std::optional<int> functionConstructorParametersEndPosition, ParserError& error)
