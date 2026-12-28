@@ -26,11 +26,26 @@
 #pragma once
 
 #include <JavaScriptCore/UnlinkedGlobalCodeBlock.h>
+#include <JavaScriptCore/VariableEnvironment.h>
 
 namespace JSC {
 
 class Decoder;
 class CachedModuleCodeBlock;
+
+// What a module's record takes from the parser. It is cached with the code, so
+// that a module whose code is cached is not parsed.
+struct ModuleAnalysis {
+    WTF_DEPRECATED_MAKE_STRUCT_FAST_ALLOCATED(ModuleAnalysis);
+
+    VariableEnvironment declaredVariables;
+    VariableEnvironment lexicalVariables;
+    unsigned features { 0 };
+    bool hasTLA { false };
+    // Entries one after the other: a tag, enumerators and names.
+    Vector<uint8_t> tags;
+    Vector<Identifier> names;
+};
 
 class UnlinkedModuleProgramCodeBlock final : public UnlinkedGlobalCodeBlock {
 public:
@@ -84,6 +99,9 @@ public:
 
     bool isAsync() const { return codeFeatures() & AwaitFeature; }
 
+    const ModuleAnalysis* analysis() const { return m_analysis.get(); }
+    void setAnalysis(std::unique_ptr<ModuleAnalysis>&& analysis) { m_analysis = WTF::move(analysis); }
+
 private:
     friend CachedModuleCodeBlock;
 
@@ -95,6 +113,7 @@ private:
     UnlinkedModuleProgramCodeBlock(Decoder&, const CachedModuleCodeBlock&);
 
     int m_moduleEnvironmentSymbolTableConstantRegisterOffset { 0 };
+    std::unique_ptr<ModuleAnalysis> m_analysis;
 
 public:
     inline static Structure* createStructure(VM&, JSGlobalObject*, JSValue);

@@ -57,6 +57,7 @@ class VM;
 using TDZEnvironment = UncheckedKeyHashSet<RefPtr<UniquedStringImpl>, IdentifierRepHash>;
 
 class ModuleProgramNode;
+struct ModuleAnalysis;
 
 namespace CodeCacheInternal {
 static constexpr bool verbose = false;
@@ -235,10 +236,10 @@ public:
     UnlinkedModuleProgramCodeBlock* getUnlinkedModuleProgramCodeBlock(VM&, ModuleProgramExecutable*, const SourceCode&, OptionSet<CodeGenerationMode>, ParserError&);
     UnlinkedFunctionExecutable* getUnlinkedGlobalFunctionExecutable(VM&, const Identifier&, const SourceCode&, LexicallyScopedFeatures, OptionSet<CodeGenerationMode>, std::optional<int> functionConstructorParametersEndPosition, ParserError&);
 
-    // Whether a module's code is ready to be linked. If not, a tree of the whole
+    // A module's code if it is ready to be linked. If not, a tree of the whole
     // module can give it, so that analyzing and linking it takes one parse.
-    bool hasModuleProgram(VM&, const SourceCode&, OptionSet<CodeGenerationMode>);
-    void addModuleProgram(VM&, const SourceCode&, OptionSet<CodeGenerationMode>, ModuleProgramNode&);
+    UnlinkedModuleProgramCodeBlock* findModuleProgram(VM&, const SourceCode&, OptionSet<CodeGenerationMode>);
+    void addModuleProgram(VM&, const SourceCode&, OptionSet<CodeGenerationMode>, ModuleProgramNode&, std::unique_ptr<ModuleAnalysis>&&);
 
     void updateCache(const UnlinkedFunctionExecutable*, const SourceCode&, CodeSpecializationKind, const UnlinkedFunctionCodeBlock*);
 

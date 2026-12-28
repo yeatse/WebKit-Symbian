@@ -54,6 +54,67 @@ JSModuleRecord* JSModuleRecord::create(JSGlobalObject* globalObject, VM& vm, Str
     return instance;
 }
 
+namespace {
+
+enum class AnalysisTag : uint8_t { Request, Import, Export, StarExport };
+constexpr uint8_t noAttributes = 0xff;
+
+}
+
+std::unique_ptr<ModuleAnalysis> JSModuleRecord::analysis() const
+{
+    auto result = makeUnique<ModuleAnalysis>();
+    result->declaredVariables = m_declaredVariables;
+    result->lexicalVariables = m_lexicalVariables;
+    result->features = m_features;
+    result->hasTLA = hasTLA();
+    auto add = [&](std::initializer_list<uint8_t> tags, std::initializer_list<Identifier> names) {
+        result->tags.append(std::span { tags.begin(), tags.size() });
+        for (auto& name : names)
+            result->names.append(name);
+    };
+    for (auto& request : requestedModules())
+        add({ std::to_underlying(AnalysisTag::Request), std::to_underlying(request.m_phase), request.m_attributes ? static_cast<uint8_t>(request.m_attributes->type()) : noAttributes }, { request.m_specifier });
+    for (auto& [localName, entry] : importEntries())
+        add({ std::to_underlying(AnalysisTag::Import), static_cast<uint8_t>(entry.type), std::to_underlying(entry.phase) }, { entry.moduleRequest, entry.importName, entry.localName });
+    for (auto& [exportName, entry] : exportEntries())
+        add({ std::to_underlying(AnalysisTag::Export), static_cast<uint8_t>(entry.type) }, { entry.exportName, entry.moduleName, entry.importName, entry.localName });
+    for (auto& moduleName : starExportEntries())
+        add({ std::to_underlying(AnalysisTag::StarExport) }, { Identifier::fromUid(vm(), moduleName.get()) });
+    return result;
+}
+
+JSModuleRecord* JSModuleRecord::create(JSGlobalObject* globalObject, VM& vm, Structure* structure, const Identifier& moduleKey, const SourceCode& sourceCode, const ModuleAnalysis& analysis)
+{
+    auto* record = create(globalObject, vm, structure, moduleKey, sourceCode, analysis.declaredVariables, analysis.lexicalVariables, analysis.features);
+    record->setHasTLA(analysis.hasTLA);
+    size_t tag = 0;
+    size_t name = 0;
+    while (tag < analysis.tags.size()) {
+        switch (static_cast<AnalysisTag>(analysis.tags[tag++])) {
+        case AnalysisTag::Request: {
+            auto phase = static_cast<ModulePhase>(analysis.tags[tag++]);
+            uint8_t type = analysis.tags[tag++];
+            record->appendRequestedModule(analysis.names[name++], type == noAttributes ? nullptr : RefPtr<ScriptFetchParameters> { ScriptFetchParameters::create(static_cast<ScriptFetchParameters::Type>(type)) }, phase);
+            break;
+        }
+        case AnalysisTag::Import:
+            record->addImportEntry(ImportEntry { static_cast<ImportEntryType>(analysis.tags[tag]), static_cast<ModulePhase>(analysis.tags[tag + 1]), analysis.names[name], analysis.names[name + 1], analysis.names[name + 2] });
+            tag += 2;
+            name += 3;
+            break;
+        case AnalysisTag::Export:
+            record->addExportEntry(ExportEntry { static_cast<ExportEntry::Type>(analysis.tags[tag++]), analysis.names[name], analysis.names[name + 1], analysis.names[name + 2], analysis.names[name + 3] });
+            name += 4;
+            break;
+        case AnalysisTag::StarExport:
+            record->addStarExportEntry(analysis.names[name++]);
+            break;
+        }
+    }
+    return record;
+}
+
 JSModuleRecord::JSModuleRecord(VM& vm, Structure* structure, const Identifier& moduleKey, const SourceCode& sourceCode, const VariableEnvironment& declaredVariables, const VariableEnvironment& lexicalVariables, CodeFeatures features)
     : Base(vm, structure, moduleKey)
     , m_sourceCode(sourceCode)

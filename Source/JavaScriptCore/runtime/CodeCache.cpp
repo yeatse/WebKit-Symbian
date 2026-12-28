@@ -223,24 +223,22 @@ static SourceCodeKey keyForModuleProgram(const SourceCode& source, OptionSet<Cod
         std::nullopt);
 }
 
-bool CodeCache::hasModuleProgram(VM& vm, const SourceCode& source, OptionSet<CodeGenerationMode> codeGenerationMode)
+UnlinkedModuleProgramCodeBlock* CodeCache::findModuleProgram(VM& vm, const SourceCode& source, OptionSet<CodeGenerationMode> codeGenerationMode)
 {
     auto key = keyForModuleProgram(source, codeGenerationMode);
-    if (m_sourceCode.contains(key))
-        return true;
     auto* codeBlock = m_sourceCode.findCacheAndUpdateAge<UnlinkedModuleProgramCodeBlock>(vm, key);
-    if (!codeBlock)
-        return false;
-    m_sourceCode.addCache(key, SourceCodeValue(vm, codeBlock, m_sourceCode.age()));
-    return true;
+    if (codeBlock && !m_sourceCode.contains(key))
+        m_sourceCode.addCache(key, SourceCodeValue(vm, codeBlock, m_sourceCode.age()));
+    return codeBlock;
 }
 
-void CodeCache::addModuleProgram(VM& vm, const SourceCode& source, OptionSet<CodeGenerationMode> codeGenerationMode, ModuleProgramNode& moduleProgramNode)
+void CodeCache::addModuleProgram(VM& vm, const SourceCode& source, OptionSet<CodeGenerationMode> codeGenerationMode, ModuleProgramNode& moduleProgramNode, std::unique_ptr<ModuleAnalysis>&& analysis)
 {
     ParserError error;
     auto* codeBlock = generateUnlinkedCodeBlockFromTree<UnlinkedModuleProgramCodeBlock>(vm, &moduleProgramNode, source, JSParserScriptMode::Module, codeGenerationMode, error, EvalContextType::None, DerivedContextType::None, false);
     if (!codeBlock)
         return;
+    codeBlock->setAnalysis(WTF::move(analysis));
     auto key = keyForModuleProgram(source, codeGenerationMode);
     m_sourceCode.addCache(key, SourceCodeValue(vm, codeBlock, m_sourceCode.age()));
     key.source().provider().didUseCodeBlock(vm, key, codeBlock, false);

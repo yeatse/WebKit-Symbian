@@ -32,6 +32,8 @@
 
 namespace JSC {
 
+struct ModuleAnalysis;
+
 class ModuleProgramExecutable;
 
 // Based on the Source Text Module Record
@@ -56,6 +58,9 @@ public:
 
     inline static Structure* createStructure(VM&, JSGlobalObject*, JSValue);
     static JSModuleRecord* create(JSGlobalObject*, VM&, Structure*, const Identifier&, const SourceCode&, const VariableEnvironment&, const VariableEnvironment&, CodeFeatures);
+    static JSModuleRecord* create(JSGlobalObject*, VM&, Structure*, const Identifier&, const SourceCode&, const ModuleAnalysis&);
+
+    std::unique_ptr<ModuleAnalysis> analysis() const;
 
     JS_EXPORT_PRIVATE JSValue evaluate(JSGlobalObject*, JSValue sentValue, JSValue resumeMode);
 

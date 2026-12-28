@@ -49,6 +49,7 @@
 #include "Symbol.h"
 #include "SyntheticModuleRecord.h"
 #include "TopExceptionScope.h"
+#include "UnlinkedModuleProgramCodeBlock.h"
 #include "VMTrapsInlines.h"
 #include <wtf/text/MakeString.h>
 
@@ -1067,7 +1068,14 @@ JSPromise* JSModuleLoader::makeModule(JSGlobalObject* globalObject, const Identi
     auto parseMode = SourceParseMode::ModuleAnalyzeMode;
 #if OS(SYMBIAN)
     auto codeGenerationMode = globalObject->defaultCodeGenerationMode();
-    bool needsCode = Options::useCodeCache() && !vm.codeCache()->hasModuleProgram(vm, sourceCode, codeGenerationMode);
+    auto* cachedCode = Options::useCodeCache() ? vm.codeCache()->findModuleProgram(vm, sourceCode, codeGenerationMode) : nullptr;
+    if (cachedCode && cachedCode->analysis()) {
+        auto* record = JSModuleRecord::create(globalObject, vm, globalObject->moduleRecordStructure(), moduleKey, sourceCode, *cachedCode->analysis());
+        RETURN_IF_EXCEPTION(scope, nullptr);
+        promise->fulfill(vm, record);
+        RELEASE_AND_RETURN(scope, promise);
+    }
+    bool needsCode = Options::useCodeCache() && !cachedCode;
     if (needsCode)
         parseMode = SourceParseMode::ModuleEvaluateMode;
 #endif
@@ -1098,7 +1106,7 @@ JSPromise* JSModuleLoader::makeModule(JSGlobalObject* globalObject, const Identi
 
 #if OS(SYMBIAN)
     if (needsCode)
-        vm.codeCache()->addModuleProgram(vm, sourceCode, codeGenerationMode, *moduleProgramNode);
+        vm.codeCache()->addModuleProgram(vm, sourceCode, codeGenerationMode, *moduleProgramNode, result.value()->analysis());
 #endif
     promise->fulfill(vm, result.value());
     RELEASE_AND_RETURN(scope, promise);

@@ -2140,6 +2140,39 @@ private:
     CachedVariableEnvironment m_lexicalDeclarations;
 };
 
+class CachedModuleAnalysis : public CachedObject<ModuleAnalysis> {
+public:
+    void encode(Encoder& encoder, const ModuleAnalysis& analysis)
+    {
+        m_declaredVariables.encode(encoder, analysis.declaredVariables);
+        m_lexicalVariables.encode(encoder, analysis.lexicalVariables);
+        m_features = analysis.features;
+        m_hasTLA = analysis.hasTLA;
+        m_tags.encode(encoder, analysis.tags);
+        m_names.encode(encoder, analysis.names);
+    }
+
+    ModuleAnalysis* decode(Decoder& decoder) const
+    {
+        auto analysis = makeUnique<ModuleAnalysis>();
+        m_declaredVariables.decode(decoder, analysis->declaredVariables);
+        m_lexicalVariables.decode(decoder, analysis->lexicalVariables);
+        analysis->features = m_features;
+        analysis->hasTLA = m_hasTLA;
+        m_tags.decode(decoder, analysis->tags);
+        m_names.decode(decoder, analysis->names);
+        return analysis.release();
+    }
+
+private:
+    CachedVariableEnvironment m_declaredVariables;
+    CachedVariableEnvironment m_lexicalVariables;
+    unsigned m_features;
+    bool m_hasTLA;
+    CachedVector<uint8_t> m_tags;
+    CachedVector<CachedIdentifier> m_names;
+};
+
 class CachedModuleCodeBlock : public CachedCodeBlock<UnlinkedModuleProgramCodeBlock> {
     using Base = CachedCodeBlock<UnlinkedModuleProgramCodeBlock>;
 
@@ -2148,6 +2181,7 @@ public:
     {
         Base::encode(encoder, codeBlock);
         m_moduleEnvironmentSymbolTableConstantRegisterOffset = codeBlock.m_moduleEnvironmentSymbolTableConstantRegisterOffset;
+        m_analysis.encode(encoder, codeBlock.m_analysis.get());
     }
 
     UnlinkedModuleProgramCodeBlock* decode(Decoder& decoder) const
@@ -2156,11 +2190,13 @@ public:
         codeBlock->finishCreation(decoder.vm());
         Base::decode(decoder, *codeBlock);
         codeBlock->m_moduleEnvironmentSymbolTableConstantRegisterOffset = m_moduleEnvironmentSymbolTableConstantRegisterOffset;
+        codeBlock->m_analysis.reset(m_analysis.decode(decoder));
         return codeBlock;
     }
 
 private:
     int m_moduleEnvironmentSymbolTableConstantRegisterOffset;
+    CachedPtr<CachedModuleAnalysis> m_analysis;
 };
 
 class CachedEvalCodeBlock : public CachedCodeBlock<UnlinkedEvalCodeBlock> {

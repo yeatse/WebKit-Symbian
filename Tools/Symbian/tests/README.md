@@ -16,6 +16,7 @@ Module guides contain the focused commands and expected behavior.
 | JavaScript performance | [ARM11 workloads and tier checks](../docs/JavaScriptPerformance.md) |
 | Graphics | [Browser graphics](browser-graphics-runner.md), [Skia raster](skia-probe/README.md), [Ganesh GLES2](ganesh-probe/README.md), [frame-rate benchmarks](benchmarks/README.md) |
 | Skia composition and damage | [Browser layer flow](skia-compositing.html), [native GPU compositor](skia-compositor-probe/README.md) |
+| Modules from the bytecode cache | [Modules](module-cache/README.md) |
 | Networking | [HTTP and TLS](network-tests.md), [cookies](cookie-samesite/README.md) |
 | Media | [Audio and video](media.md) |
 | Storage | [Browser storage](belle-storage/README.md), [IndexedDB quota](idb-quota/README.md) |
