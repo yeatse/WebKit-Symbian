@@ -72,7 +72,10 @@ def main():
             directory = work / label
             directory.mkdir()
             removed = directory / "remove.txt"
-            removed.write_text(run([sys.executable, filter_script, items, *locales]))
+            # build-icu.sh rewrites brkitr/root for the dictionaries it leaves out;
+            # they do not matter here.
+            names = run([sys.executable, filter_script, items, *locales]).splitlines()
+            removed.write_text("".join(f"{name}\n" for name in names if not name.endswith(".dict")))
             if "uts46.nrm" in removed.read_text().splitlines():
                 raise RuntimeError(f"{label}: filter still removes required UTS46 normalization data")
             package = directory / "icudt70l.dat"
