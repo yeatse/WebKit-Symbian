@@ -246,7 +246,7 @@ def main(argv=None):
               "browser_sha256": browser_hash, "emulator_sha256": emulator_hash}
     try:
         with SUPPORT.exclusive_lock(args.data / ".jsc-run.lock"), SUPPORT.exclusive_lock(args.data / ".browser-run.lock") as lock:
-            ca = args.data / "drives/c/resource/webkit/cacert.pem"
+            ca = args.data / "drives/c/resource/mbedtls/cacerts/test.pem"
             before = ca_state(ca)
             result["ca_before"] = before
             try:

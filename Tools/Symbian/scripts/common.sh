@@ -64,3 +64,15 @@ require_sdk() {
     exit 1
   fi
 }
+
+# The file with Mozilla's trusted roots, as curl's maintainers extract them.
+ca_bundle() {
+  local bundle=$WORK/downloads/cacert-2026-09-25.pem
+  if [ ! -f "$bundle" ]; then
+    mkdir -p "$(dirname "$bundle")"
+    curl -sSfL -o "$bundle.tmp" "https://curl.se/ca/$(basename "$bundle")"
+    echo "a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505  $bundle.tmp" | sha256sum -c --quiet
+    mv "$bundle.tmp" "$bundle"
+  fi
+  echo "$bundle"
+}

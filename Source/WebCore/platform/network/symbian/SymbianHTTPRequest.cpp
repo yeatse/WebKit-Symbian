@@ -43,6 +43,7 @@ struct SymbianHTTPRequest::PreparedRequest {
     Vector<std::pair<CString, CString>> headers;
     bool hasBody { false };
     int timeoutSeconds { 0 };
+    int priority { 3 };
 };
 
 SymbianHTTPRequest::SymbianHTTPRequest(const ResourceRequest& request, SymbianHTTPRequestClient& client)
@@ -71,14 +72,32 @@ void SymbianHTTPRequest::setAuthenticationChallenge(const String& challenge, uns
     m_nonceCount = nonceCount;
 }
 
-// The framework frames the message and names the host itself.
-static bool isSetByFramework(const String& name)
+// SymbianHTTPPool frames the message and names the host itself.
+static bool isSetByPool(const String& name)
 {
     return equalLettersIgnoringASCIICase(name, "host"_s)
         || equalLettersIgnoringASCIICase(name, "connection"_s)
         || equalLettersIgnoringASCIICase(name, "content-length"_s)
         || equalLettersIgnoringASCIICase(name, "transfer-encoding"_s)
         || equalLettersIgnoringASCIICase(name, "expect"_s);
+}
+
+// As in RFC 9218, where 3 is the default.
+static int urgency(ResourceLoadPriority priority)
+{
+    switch (priority) {
+    case ResourceLoadPriority::VeryHigh:
+        return 1;
+    case ResourceLoadPriority::High:
+        return 2;
+    case ResourceLoadPriority::Medium:
+        return 3;
+    case ResourceLoadPriority::Low:
+        return 4;
+    case ResourceLoadPriority::VeryLow:
+        return 5;
+    }
+    return 3;
 }
 
 auto SymbianHTTPRequest::prepareRequest() -> PreparedRequest
@@ -92,7 +111,7 @@ auto SymbianHTTPRequest::prepareRequest() -> PreparedRequest
     url.removeCredentials();
     prepared.url = url.string().latin1();
 
-    // The framework rejects a body on these methods, and PUT without one.
+    // Servers do not expect a body with these methods.
     bool forbidsBody = method == "GET"_s || method == "HEAD"_s || method == "OPTIONS"_s || method == "TRACE"_s;
     m_bodySize = forbidsBody ? 0 : m_formDataStream.totalSize();
     prepared.hasBody = m_bodySize || method == "POST"_s || method == "PUT"_s || method == "PATCH"_s;
@@ -110,12 +129,13 @@ auto SymbianHTTPRequest::prepareRequest() -> PreparedRequest
             headers.set(HTTPHeaderName::Authorization, authorization);
     }
     for (auto& header : headers) {
-        if (!isSetByFramework(header.key))
+        if (!isSetByPool(header.key))
             prepared.headers.append({ header.key.latin1(), header.value.latin1() });
     }
 
     double timeout = m_request.timeoutInterval() ? m_request.timeoutInterval() : m_request.defaultTimeoutInterval();
     prepared.timeoutSeconds = timeout > 0 ? clampTo<int>(std::ceil(timeout), 1, 24 * 60 * 60) : defaultTimeoutSeconds;
+    prepared.priority = urgency(m_request.priority());
     return prepared;
 }
 
@@ -336,6 +356,7 @@ void SymbianHTTPRequest::start(PreparedRequest&& prepared)
     request.hasBody = prepared.hasBody;
     request.bodySize = m_bodySize;
     request.timeoutSeconds = prepared.timeoutSeconds;
+    request.priority = prepared.priority;
 
     int error = 0;
     m_transaction = startTransaction(request, *this, error);

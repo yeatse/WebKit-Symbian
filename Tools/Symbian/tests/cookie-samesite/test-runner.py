@@ -46,7 +46,7 @@ for index, request in enumerate(report['requests']):
     request['cookie'] = request['cookie'].replace('ss_synthetic_', 'ss_' + token + '_')
     request['time_ns'] = time.time_ns() + index
 pathlib.Path(os.environ['FAKE_COOKIE_REPORTS'], token + '.json').write_text(json.dumps(report))
-ca = pathlib.Path(os.environ['EKA2L1_DATA']) / 'drives/c/resource/webkit/cacert.pem'
+ca = pathlib.Path(os.environ['EKA2L1_DATA']) / 'drives/c/resource/mbedtls/cacerts/test.pem'
 with (fixtures / 'launches.jsonl').open('a') as stream:
     stream.write(json.dumps({'pid': os.getpid(), 'url': sys.argv[2], 'phase': phase,
                              'test_ca_present': b'BEGIN CERTIFICATE' in ca.read_bytes()}) + '\n')
@@ -97,7 +97,7 @@ class RunnerContracts(unittest.TestCase):
         ]
         for path in (data, work, reports, fixtures):
             path.mkdir()
-        ca = data / "drives/c/resource/webkit/cacert.pem"
+        ca = data / "drives/c/resource/mbedtls/cacerts/test.pem"
         ca.parent.mkdir(parents=True)
         original = b"Original private test trust file; preserve exact bytes.\n"
         ca.write_bytes(original)

@@ -199,7 +199,7 @@ def main():
                 time.sleep(.1)
             result["preflight"] = tls_preflight(args.ca, args.origin, args.other_port, args.http_port)
             result["database_before"] = snapshot_database(args.data, output, "before")
-            ca_target = args.data / "drives/c/resource/webkit/cacert.pem"
+            ca_target = args.data / "drives/c/resource/mbedtls/cacerts/test.pem"
             result["release_ca_before_sha256"] = digest(ca_target)
             restoration = {"restored": False}
             try:

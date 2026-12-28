@@ -1,5 +1,4 @@
-/* What mbedTLS asks of its platform. ssl.dll provides tls_calloc, tls_free and
- * the mutexes. */
+/* What mbedTLS asks of its platform and tls_client.c does not provide. */
 #include "common.h"
 #include "mbedtls/platform_util.h"
 #include <string.h>

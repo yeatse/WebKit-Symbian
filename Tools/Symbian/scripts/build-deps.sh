@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Static ARMv6 builds of the libraries WebCore needs beyond the SDK's own
 # (FreeType, libpng, zlib, mbedTLS): libjpeg-turbo, HarfBuzz,
-# libxml2, libxslt, SQLite, fontconfig, WOFF2/Brotli decoders, libpsl, libwebp, nghttp2 and curl, plus the mbedTLS
-# file functions the SDK leaves out (shims/mbedtls-fs.c). Installed into
-# $DEPS_DIR/install.
+# libxml2, libxslt, SQLite, fontconfig, WOFF2/Brotli decoders, libpsl, libwebp,
+# nghttp2 and the TLS client (tls/). Installed into $DEPS_DIR/install.
 #
 #   scripts/build-deps.sh [NAME...]     default: all, in dependency order
 . "$(dirname "$0")/common.sh"
@@ -20,8 +19,6 @@ mkdir -p "$src" "$P/lib" "$P/include"
 cflags="-D__LIBM_ALIASES_H__ -Dalloca=__builtin_alloca $OPTIMIZE -mfloat-abi=softfp -mfpu=vfpv2 -Wno-error=incompatible-function-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types -Wno-error=cast-function-type-strict"
 sdk_portable=$SDK/include/portable
 sdk_lib=$SDK/lib/armv6
-# What code using the SDK's mbedTLS must be compiled with (shims/mbedtls-config.h).
-tls_flags="-include $REPO/shims/mbedtls-config.h -isystem $SDK/include/abseil -I$REPO/shims"
 export CC=$REPO/toolchain/sym-cc CXX=$REPO/toolchain/sym-c++
 export AR=$SDK/bin/llvm-ar RANLIB=$SDK/bin/llvm-ranlib
 export PKG_CONFIG_PATH=$P/lib/pkgconfig PKG_CONFIG_LIBDIR=$P/lib/pkgconfig
@@ -285,14 +282,6 @@ build_webp() {
     -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF
 }
 
-build_mbedtls_fs() {
-  # The SDK's mbedTLS lacks its file-loading functions; curl needs them.
-  local tls=$sdk_lib/mbedtls
-  mkdir -p "$DEPS_DIR/mbedtls-fs"
-  "$CC" $cflags $tls_flags -I"$tls/include" -c "$REPO/shims/mbedtls-fs.c" -o "$DEPS_DIR/mbedtls-fs/mbedtls-fs.o"
-  "$AR" rcs "$P/lib/libmbedtls_fs.a" "$DEPS_DIR/mbedtls-fs/mbedtls-fs.o"
-}
-
 build_nghttp2() {
   fetch_checked https://github.com/nghttp2/nghttp2/releases/download/v1.68.0/nghttp2-1.68.0.tar.xz \
     nghttp2-1.68.0.tar.xz nghttp2-1.68.0 \
@@ -301,69 +290,15 @@ build_nghttp2() {
     -DENABLE_DOC=OFF -DBUILD_TESTING=OFF -DENABLE_FAILMALLOC=OFF
 }
 
-build_curl() {
-  [ -f "$P/lib/libnghttp2.a" ] || build_nghttp2
-  fetch https://curl.se/download/curl-7.88.1.tar.xz curl-7.88.1
-  python3 "$REPO/scripts/patch-curl-network.py" "$src/curl-7.88.1"
-  local tls=$sdk_lib/mbedtls
-  # The CA bundle is read by shims/mbedtls-fs.c, the SDK's mbedTLS having no
-  # file functions (no MBEDTLS_FS_IO).
-  local vtls=$src/curl-7.88.1/lib/vtls/mbedtls.c
-  grep -q 'mbedtls-fs.h' "$vtls" || sed -i -e 's/^#ifdef MBEDTLS_FS_IO$/#if defined(MBEDTLS_FS_IO) || defined(__SYMBIAN32__)/' \
-    -e 's|^#include <mbedtls/sha256.h>$|&\n#ifdef __SYMBIAN32__\n#include "mbedtls-fs.h"\n#endif|' "$vtls"
-  grep -q 'mbedtls-fs.h' "$vtls"
-  # The SDK's mbedTLS verifies signatures through PSA (MBEDTLS_USE_PSA_CRYPTO),
-  # which curl 7.88 never initializes: every handshake failed with
-  # MBEDTLS_ERR_PK_BAD_INPUT_DATA (PSA_ERROR_BAD_STATE).
-  grep -q 'psa_crypto_init' "$vtls" || perl -0pi -e 's{(static int mbedtls_init\(void\)\n\{\n)}{$1#ifdef MBEDTLS_USE_PSA_CRYPTO\n  if(psa_crypto_init() != PSA_SUCCESS)\n    return 0;\n#endif\n}; s{(#include <mbedtls/sha256.h>\n)}{$1#ifdef MBEDTLS_USE_PSA_CRYPTO\n#include <psa/crypto.h>\n#endif\n}' "$vtls"
-  grep -q 'psa_crypto_init' "$vtls"
-  # Every connection uses one parsed copy of the CA bundle (shims/mbedtls-fs.c)
-  # instead of parsing its own.
-  grep -q 'mbedtls_fs_shared_ca_chain' "$vtls" || perl -0pi -e 's{(  mbedtls_x509_crt_init\(&backend->cacert\);\n)}{$1  mbedtls_x509_crt *cachain = &backend->cacert;\n}; s{mbedtls_x509_crt_parse_file\(&backend->cacert, ssl_cafile\)}{mbedtls_fs_shared_ca_chain(ssl_cafile, &cachain)}; s{(mbedtls_ssl_conf_ca_chain\(&backend->config,\n\s*)&backend->cacert,}{$1cachain,}' "$vtls"
-  [ "$(grep -c 'cachain' "$vtls")" = 3 ]
-  # file: URLs name drive letters (file:///C:/Data/page.html), as on Windows.
-  sed -i 's/^#if defined(WIN32) || defined(MSDOS) || defined(__EMX__)$/& || defined(__SYMBIAN32__)/' \
-    "$src/curl-7.88.1/lib/file.c"
-  sed -i 's/^#if !defined(MSDOS) \&\& !defined(WIN32) \&\& !defined(__CYGWIN__)$/& \&\& !defined(__SYMBIAN32__)/' \
-    "$src/curl-7.88.1/lib/urlapi.c"
-  # TLS from the SDK's mbedTLS 3.4. HTTP(S) and local files (WebKit's curl
-  # backend loads file: URLs through curl too). Open C has no socketpair(),
-  # and curl's stand-in (a TCP connection to itself over the loopback) fails
-  # there, which failed every host name lookup before the resolver thread
-  # started; without it the resolver thread is polled. No default CA bundle
-  # or path, which curl would otherwise take from the build machine
-  # (/etc/ssl/certs, missing on phones, failed every HTTPS load); WebCore
-  # sets the bundle.
-  # Open C declares sa_family_t as uint8_t, but its sockaddr family fields are
-  # unsigned short and AF_INET is 0x0800. Curl_he2ai's explicit cast must retain
-  # all 16 bits, including for numeric-IP URLs that bypass the DNS resolver.
-  cflags="$cflags $tls_flags '-DCURL_SA_FAMILY_T=unsigned short'" cmake_build curl-7.88.1 -DBUILD_CURL_EXE=OFF -DBUILD_TESTING=OFF \
-    -DCURL_DISABLE_DICT=ON -DCURL_DISABLE_FTP=ON -DCURL_DISABLE_GOPHER=ON \
-    -DCURL_DISABLE_IMAP=ON -DCURL_DISABLE_LDAPS=ON -DCURL_DISABLE_MQTT=ON \
-    -DCURL_DISABLE_POP3=ON -DCURL_DISABLE_RTSP=ON -DCURL_DISABLE_SMB=ON \
-    -DCURL_DISABLE_SMTP=ON -DCURL_DISABLE_TELNET=ON -DCURL_DISABLE_TFTP=ON \
-    -DCURL_USE_OPENSSL=OFF -DCURL_USE_MBEDTLS=ON -DCURL_USE_LIBSSH2=OFF \
-    -DUSE_LIBIDN2=OFF -DCURL_DISABLE_LDAP=ON -DENABLE_IPV6=ON \
-    -U HAVE_SOCKADDR_IN6_SIN6_ADDR -U HAVE_SOCKADDR_IN6_SIN6_SCOPE_ID \
-    -DUSE_NGHTTP2=ON -DNGHTTP2_INCLUDE_DIR="$P/include" -DNGHTTP2_LIBRARY="$P/lib/libnghttp2.a" \
-    -DENABLE_THREADED_RESOLVER=ON -DCURL_DISABLE_SOCKETPAIR=ON -DCURL_ZLIB=ON \
-    -DCURL_CA_BUNDLE=none -DCURL_CA_PATH=none -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF \
-    -DMBEDTLS_INCLUDE_DIRS="$tls/include" -DMBEDTLS_LIBRARY="$tls/lib/libmbedtls.a" \
-    -DMBEDX509_LIBRARY="$tls/lib/libmbedx509.a" -DMBEDCRYPTO_LIBRARY="$tls/lib/libmbedcrypto.a" \
-    -DZLIB_INCLUDE_DIR="$sdk_portable/zlib" -DZLIB_LIBRARY="$sdk_lib/libsymbian_portable_zlib.a"
-  # Host names resolve through Open C's getaddrinfo: the Nokia 808's native
-  # RHostResolver fails every lookup (-5120), attached to the browser's
-  # connection or not. Verify that in the actual code.
-  python3 - "$SDK/bin/llvm-nm" "$src/curl-7.88.1/build-symbian/lib/CMakeFiles/libcurl.dir/curl_addrinfo.c.o" <<'PYVERIFY'
-import subprocess, sys
-nm, resolver = sys.argv[1:]
-rows = [line.split() for line in subprocess.check_output([nm, resolver], text=True).splitlines()]
-undefined = {r[-1] for r in rows if len(r) >= 2 and r[-2] == 'U'}
-assert {'getaddrinfo', 'freeaddrinfo'} <= undefined, 'Open C resolver missing from curl_addrinfo.o'
-assert 'Curl_symbian_getaddrinfo' not in undefined, 'stale native resolver selector in curl_addrinfo.o'
-print('curl resolves host names through Open C')
-PYVERIFY
-  printf '7\n' > "$P/lib/curl-symbian-network-version"
+build_tls() {
+  local commit=65146e3 source=$src/mbedtls-symbian
+  if [ ! -d "$source" ]; then
+    git clone -q https://github.com/shinovon/mbedtls-symbian "$source.tmp"
+    git -C "$source.tmp" checkout -q "$commit"
+    mv "$source.tmp" "$source"
+  fi
+  "$REPO/tls/build-tls.sh" "$source" "$(ca_bundle)" "$DEPS_DIR/tls"
+  cp "$DEPS_DIR/tls/libtlsclient.a" "$P/lib/"
 }
 
 # One library per process, so set -e applies inside build_NAME (it does not in
@@ -373,7 +308,7 @@ if [ "${1:-}" = --one ]; then
   "build_$2"
   exit
 fi
-all=(jpeg sqlite libxml2 libxslt fontconfig harfbuzz woff2 libpsl webp mbedtls_fs nghttp2 curl)
+all=(jpeg sqlite libxml2 libxslt fontconfig harfbuzz woff2 libpsl webp nghttp2 tls)
 sdk_pkgconfig
 for name in "${@:-${all[@]}}"; do
   step "$name"

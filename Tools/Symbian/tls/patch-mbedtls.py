@@ -200,3 +200,24 @@ change("include/mbedtls/stdint.h", ("#if !defined(__SYMBIAN32__)\n", "#if !defin
 symbian = tree / "library/symbian.c"
 text = symbian.read_text()
 symbian.write_text(text[:text.index("#ifdef __SYMBIAN32__")])
+
+# The platform's clock everywhere.
+change("library/ssl_tls13_client.c", ("->start = time(NULL);", "->start = mbedtls_time(NULL);"))
+
+# TLS 1.3 asks the callback for roots too.
+change("library/ssl_tls13_generic.c",
+    ("""    ret = mbedtls_x509_crt_verify_with_profile(
+        ssl->session_negotiate->peer_cert,
+""", """    if (ssl->conf->f_ca_cb != NULL) {
+        ret = mbedtls_x509_crt_verify_with_ca_cb(
+            ssl->session_negotiate->peer_cert,
+            ssl->conf->f_ca_cb, ssl->conf->p_ca_cb,
+            ssl->conf->cert_profile,
+            ssl->hostname,
+            &verify_result,
+            ssl->conf->f_vrfy, ssl->conf->p_vrfy);
+    } else
+    ret = mbedtls_x509_crt_verify_with_profile(
+        ssl->session_negotiate->peer_cert,
+"""),
+    ("if (ca_chain == NULL && authmode", "if (ca_chain == NULL && ssl->conf->f_ca_cb == NULL && authmode"))

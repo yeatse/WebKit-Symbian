@@ -50,7 +50,7 @@ def main():
         data=fixture.read_bytes()
         if len(data) != expected["bytes"] or hashlib.sha256(data).hexdigest() != expected["sha256"]:
             parser.error("Fixture does not match manifest: " + name)
-    target = args.data / "drives/c/resource/webkit/cacert.pem"
+    target = args.data / "drives/c/resource/mbedtls/cacerts/test.pem"
     if not target.resolve().is_relative_to(args.data): parser.error("Guest CA resolves outside emulator data")
     if args.output:
         output=args.output.resolve(); output.mkdir(parents=True,exist_ok=False)

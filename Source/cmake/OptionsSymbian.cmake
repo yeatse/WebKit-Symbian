@@ -1,6 +1,6 @@
 # Symbian^3 (S60 5.2, ARM11, EKA2) with the symbian-platform SDK: WebCore on
 # Skia rasterization with FreeType/HarfBuzz text, GLES2 composition, ANGLE
-# WebGL, native MMF media, curl/mbedTLS networking and the ARM11 Baseline/DFG
+# WebGL, native MMF media, its own HTTP client and the ARM11 Baseline/DFG
 # JIT. Everything is static; images are linked by the SDK's E32 flow.
 find_package(Threads REQUIRED)
 
@@ -94,8 +94,11 @@ SET_AND_EXPOSE_TO_BUILD(WTF_DEFAULT_EVENT_LOOP 0)
 SET_AND_EXPOSE_TO_BUILD(USE_CAIRO OFF)
 SET_AND_EXPOSE_TO_BUILD(USE_THEME_ADWAITA ON)
 SET_AND_EXPOSE_TO_BUILD(ENABLE_WEB_CRYPTO ON)
-# The system HTTP framework and secure sockets carry the network traffic.
+# WebCore/platform/network/symbian has the HTTP client, Tools/Symbian/tls its TLS.
 SET_AND_EXPOSE_TO_BUILD(USE_SYMBIAN_HTTP ON)
+find_library(SYMBIAN_TLS_CLIENT_LIBRARY NAMES tlsclient REQUIRED)
+find_library(SYMBIAN_NGHTTP2_LIBRARY NAMES nghttp2 REQUIRED)
+find_path(SYMBIAN_NGHTTP2_INCLUDE_DIR nghttp2/nghttp2.h REQUIRED)
 SET_AND_EXPOSE_TO_BUILD(USE_FREETYPE OFF)
 SET_AND_EXPOSE_TO_BUILD(USE_HARFBUZZ ON)
 SET_AND_EXPOSE_TO_BUILD(USE_MBEDTLS ON)
@@ -146,7 +149,7 @@ endif ()
 find_package(WebP REQUIRED COMPONENTS demux)
 find_package(ZLIB REQUIRED)
 
-# TLS and digests: the SDK's mbedTLS (static libraries).
+# Digests and WebCrypto: the SDK's mbedTLS (static libraries).
 set(MBEDTLS_INCLUDE_DIR "${SYMBIAN_SDK_PREFIX}/lib/armv6/mbedtls/include")
 set(MBEDTLS_LIBRARY "${SYMBIAN_SDK_PREFIX}/lib/armv6/mbedtls/lib/libmbedtls.a")
 set(MBEDX509_LIBRARY "${SYMBIAN_SDK_PREFIX}/lib/armv6/mbedtls/lib/libmbedx509.a")

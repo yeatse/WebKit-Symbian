@@ -373,7 +373,7 @@ def main(argv=None):
         parser.error("Browser image, installed emulator data, and fixture server report directory must exist")
     if "tls" in suites and (not args.ca or not args.ca.is_file()):
         parser.error("TLS requires --ca pointing to the running fixture server's public test CA")
-    target = args.data / "drives/c/resource/webkit/cacert.pem"
+    target = args.data / "drives/c/resource/mbedtls/cacerts/test.pem"
     if not target.resolve().is_relative_to(args.data):
         parser.error("Emulator CA path resolves outside this emulator's data directory")
     output = args.output

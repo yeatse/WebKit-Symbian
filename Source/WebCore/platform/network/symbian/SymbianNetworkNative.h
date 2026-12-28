@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-// The boundary between WebCore and the phone's HTTP framework and sockets.
+// The boundary between WebCore and the engine's HTTP client on the phone's sockets.
 // Neither Symbian's nor WTF's headers may appear here.
 #pragma once
 
@@ -17,6 +17,7 @@ enum : int {
     ErrorNone = 0,
     ErrorNotFound = -1,
     ErrorCancelled = -3,
+    ErrorNoMemory = -4,
     ErrorNotSupported = -5,
     ErrorArgument = -6,
     ErrorNotReady = -18,
@@ -29,6 +30,7 @@ enum : int {
     ErrorHostNotFound = -5120,
     ErrorTooManyRedirects = -7300,
     ErrorInvalidCertificate = -7404,
+    ErrorSecureConnectionFailed = -7400,
 };
 
 struct Header {
@@ -48,6 +50,7 @@ struct Request {
     bool hasBody;
     int64_t bodySize;
     int timeoutSeconds;
+    int priority; // 0, the most urgent, to 7, as in RFC 9218
 };
 
 enum class DataResult { Consumed, Hold, Abort };

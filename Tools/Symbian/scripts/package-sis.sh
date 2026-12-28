@@ -8,9 +8,6 @@ mkdir -p "$out"
 version=${SIS_VERSION:-0.3.0}
 icu=$ICU_DIR/install/share/icu/icudt70l.dat
 browser=$BROWSER_BUILD/e32
-# Mozilla's trusted roots, as curl's maintainers extract them.
-cacert=$WORK/downloads/cacert-2026-09-25.pem
-cacert_sha256=a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505
 
 sign=()
 if [ -n "${SIS_CERTIFICATE:-}" ] || [ -n "${SIS_KEY:-}" ]; then
@@ -24,13 +21,6 @@ case "$ICU_DATA" in
   static) ;;
   *) echo "ICU_DATA must be file or static" >&2; exit 1 ;;
 esac
-
-if [ ! -f "$cacert" ]; then
-  mkdir -p "$(dirname "$cacert")"
-  curl -sSfL -o "$cacert.tmp" "https://curl.se/ca/$(basename "$cacert")"
-  echo "$cacert_sha256  $cacert.tmp" | sha256sum -c --quiet
-  mv "$cacert.tmp" "$cacert"
-fi
 
 # Frame-rate benchmark pages (tests/benchmarks), opened from
 # file:///C:/Data/WebKit/bench/index.html.
@@ -53,6 +43,5 @@ python3 "$REPO/scripts/make-sis.py" \
   --file "$REPO/browser/test.html=c:\\data\\webkit\\test.html" \
   --file "$REPO/browser/home.html=c:\\data\\webkit\\home.html" \
   "${bench[@]}" \
-  --file "$cacert=c:\\resource\\webkit\\cacert.pem" \
   --file "$REPO/resources/fonts.conf=c:\\resource\\fontconfig\\fonts.conf"
 ls -l "$out/symbian-webkit.sis"

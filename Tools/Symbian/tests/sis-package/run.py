@@ -26,7 +26,6 @@ def check(work, icu_data):
         r"c:\resource\apps\browser_loc.rsc": ("build/browser/e32/browser_loc.rsc", b"Browser caption\n"),
         r"c:\resource\apps\browser_ui.rsc": ("build/browser/e32/browser_ui.rsc", b"Browser commands\n"),
         r"c:\resource\icu\icudt70l.dat": ("icu/install/share/icu/icudt70l.dat", b"ICU data fixture\n"),
-        r"c:\resource\webkit\cacert.pem": ("downloads/cacert-2026-09-25.pem", b"CA fixture\n"),
     }
     expected = {}
     for target, (relative, data) in generated.items():

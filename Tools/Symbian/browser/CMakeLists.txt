@@ -146,7 +146,7 @@ target_include_directories(browser SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/i
 # extensions make __wchar_t a keyword, which Open C's sys/_types.h declares.
 target_compile_options(browser PRIVATE -fms-extensions -Wno-microsoft-extra-qualification)
 target_compile_definitions(browser PRIVATE __wchar_t=__symbian_wchar_t)
-foreach (dll avkon cone eikcore eikcoctl eikctl eikdlg apparc apgrfx bafl efsrv fbscli bitgdi gdi ws32 etext form esock insock http inetprotutil featdiscovery commondialogs connmon estor hal imageconversion)
+foreach (dll avkon cone eikcore eikcoctl eikctl eikdlg apparc apgrfx bafl efsrv fbscli bitgdi gdi ws32 etext form esock insock commdb commondialogs connmon estor hal imageconversion)
   target_link_libraries(browser PRIVATE "${SYMBIAN_SDK_PREFIX}/proxies/${dll}/${dll}.dso")
 endforeach ()
 if(browser_screenplay)
@@ -202,7 +202,7 @@ if (NOT BROWSER_STUB_ENGINE)
     "${L}/libSkia.a" "${D}/libharfbuzz-icu.a" "${D}/libharfbuzz.a"
     "${D}/libfontconfig.a" "${D}/libxslt.a" "${D}/libxml2.a" "${D}/libsqlite3.a" "${D}/libpsl.a"
     "${D}/libwebpdemux.a" "${D}/libwebp.a"
-    "${D}/libbrotlidec.a" "${D}/libbrotlicommon.a" "${M}/libmbedcrypto.a"
+    "${D}/libbrotlidec.a" "${D}/libbrotlicommon.a" "${D}/libnghttp2.a" "${D}/libtlsclient.a" "${M}/libmbedcrypto.a"
     "${ICU_LIBRARY_DIR}/libicui18n.a" "${ICU_LIBRARY_DIR}/libicuuc.a" "${ICU_LIBRARY_DIR}/libicudata.a"
     "${D}/arm/libfreetype.a" "${D}/arm/libpng.a" "${JPEG_LIBRARY}" "${D}/arm/libz.a"
     --end-group

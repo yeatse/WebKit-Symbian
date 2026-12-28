@@ -1,20 +1,25 @@
-/* The client of the phone's browser. Read at the end of mbedtls_config.h, by the
- * library and by ssl.dll alike: it decides the layout of the structures. */
+/* The TLS client of the engine. Read at the end of mbedtls_config.h. */
 #define MBEDTLS_HAVE_ASM
 #define MBEDTLS_PLATFORM_MEMORY
 #define MBEDTLS_PLATFORM_CALLOC_MACRO tls_calloc
 #define MBEDTLS_PLATFORM_FREE_MACRO tls_free
 #define MBEDTLS_PLATFORM_SNPRINTF_MACRO tls_snprintf
 #define MBEDTLS_PLATFORM_GMTIME_R_ALT
+#define MBEDTLS_PLATFORM_TIME_MACRO tls_time
+#define MBEDTLS_X509_TRUSTED_CERTIFICATE_CALLBACK
 #ifdef __cplusplus
 extern "C" {
 #endif
 void *tls_calloc(__SIZE_TYPE__, __SIZE_TYPE__);
 void tls_free(void *);
 int tls_snprintf(char *, __SIZE_TYPE__, const char *, ...);
+long tls_time(long *);
 #ifdef __cplusplus
 }
 #endif
+
+/* Clients send little at a time. */
+#define MBEDTLS_SSL_OUT_CONTENT_LEN 8192
 
 #undef MBEDTLS_FS_IO
 #undef MBEDTLS_NET_C

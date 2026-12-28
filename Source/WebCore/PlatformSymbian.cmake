@@ -60,6 +60,8 @@ list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
 list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
     "${WEBCORE_DIR}/platform/network/curl"
     "${WEBCORE_DIR}/platform/network/symbian"
+    "${CMAKE_SOURCE_DIR}/Tools/Symbian/tls"
+    "${SYMBIAN_NGHTTP2_INCLUDE_DIR}"
 )
 list(APPEND WebCore_SOURCES
     platform/network/curl/AuthenticationChallengeCurl.cpp
@@ -81,9 +83,11 @@ list(APPEND WebCore_SOURCES
     platform/network/symbian/SymbianHTTPAuthentication.cpp
     platform/network/symbian/SymbianHTTPCache.cpp
     platform/network/symbian/SymbianHTTPDecoder.cpp
+    platform/network/symbian/SymbianHTTPPool.cpp
     platform/network/symbian/SymbianHTTPRequest.cpp
     platform/network/symbian/SymbianNetworkNative.cpp
     platform/network/symbian/SymbianNetworkThread.cpp
+    platform/network/symbian/SymbianSocketChannel.cpp
     inspector/LegacyWebSocketInspectorInstrumentation.cpp
     platform/network/ResourceHandle.cpp
     platform/network/SynchronousLoaderClient.cpp
@@ -106,12 +110,16 @@ list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS
 list(APPEND WebCore_LIBRARIES
     LibPSL::LibPSL
     "${SYMBIAN_BROTLI_DEC_LIBRARY}" "${SYMBIAN_BROTLI_COMMON_LIBRARY}"
-    "${SYMBIAN_SDK_PREFIX}/proxies/http/http.dso"
-    "${SYMBIAN_SDK_PREFIX}/proxies/inetprotutil/inetprotutil.dso"
+    "${SYMBIAN_TLS_CLIENT_LIBRARY}"
+    "${SYMBIAN_NGHTTP2_LIBRARY}"
     "${SYMBIAN_SDK_PREFIX}/proxies/bafl/bafl.dso"
+    "${SYMBIAN_SDK_PREFIX}/proxies/commdb/commdb.dso"
     "${SYMBIAN_SDK_PREFIX}/proxies/esock/esock.dso"
     "${SYMBIAN_SDK_PREFIX}/proxies/insock/insock.dso"
 )
+set_source_files_properties(platform/network/symbian/SymbianHTTPPool.cpp platform/network/symbian/SymbianSocketChannel.cpp PROPERTIES
+    SKIP_PRECOMPILE_HEADERS ON
+    COMPILE_DEFINITIONS "NGHTTP2_STATICLIB")
 set_source_files_properties(platform/network/symbian/SymbianNetworkNative.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${SYMBIAN_SDK_PREFIX}/include/native"
     SKIP_PRECOMPILE_HEADERS ON
