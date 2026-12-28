@@ -41,25 +41,13 @@ SymbianBytecodeCache::SymbianBytecodeCache()
 {
 }
 
-static uint64_t computeHash(std::span<const uint8_t> data)
-{
-    uint64_t hash = data.size();
-    for (; data.size() >= sizeof(uint32_t); skip(data, sizeof(uint32_t)))
-        hash = (static_cast<uint32_t>(hash) ^ reinterpretCastSpanStartTo<const uint32_t>(data)) * 0x9E3779B1ULL + (hash >> 32);
-    for (auto byte : data)
-        hash = (hash ^ byte) * 0x100000001B3ULL;
-    return hash;
-}
-
 // Bytecode is of one engine and one source.
 static String identify(const JSC::SourceProvider& provider)
 {
-    auto source = provider.source();
-    auto hash = source.is8Bit() ? computeHash(asBytes(source.span8())) : computeHash(asBytes(source.span16()));
     StringBuilder builder;
     for (auto byte : std::span { symbian_build_id })
         builder.append(hex(byte, 2));
-    builder.append('-', source.length(), '-', hex(hash), provider.isModuleType() ? "-module"_s : "-script"_s);
+    builder.append('-', provider.source().length(), '-', hex(provider.hash()), provider.isModuleType() ? "-module"_s : "-script"_s);
     return builder.toString();
 }
 

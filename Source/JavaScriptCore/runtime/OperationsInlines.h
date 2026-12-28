@@ -634,6 +634,11 @@ ALWAYS_INLINE JSValue jsDiv(JSGlobalObject* globalObject, JSValue v1, JSValue v2
 
 ALWAYS_INLINE JSValue jsRemainder(JSGlobalObject* globalObject, JSValue v1, JSValue v2)
 {
+#if CPU(ARM_TRADITIONAL)
+    if (v1.isInt32() && v2.isInt32() && v1.asInt32() >= 0 && v2.asInt32() > 0)
+        return jsNumber(v1.asInt32() % v2.asInt32());
+#endif
+
     auto doubleOp = [] (double left, double right) -> double {
         return Math::fmodDouble(left, right);
     };
