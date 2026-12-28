@@ -418,6 +418,9 @@ private:
     void updateTransform(const Style::ComputedStyle&);
     void updateChildrenTransformAndAnchorPoint(const LayoutRect& primaryGraphicsLayerRect, LayoutSize offsetFromParentGraphicsLayer);
     void updateFilters(const Style::ComputedStyle&);
+#if OS(SYMBIAN)
+    bool shouldPaintFilters(const Style::ComputedStyle&) const;
+#endif
     void updateBackdropFilters(const Style::ComputedStyle&);
     void updateBackdropFiltersGeometry();
     bool updateBackdropRoot();

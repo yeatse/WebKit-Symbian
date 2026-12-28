@@ -869,8 +869,36 @@ void RenderLayerBacking::updateChildrenTransformAndAnchorPoint(const LayoutRect&
     removeChildrenTransformFromLayers(layerForPerspective);
 }
 
+#if OS(SYMBIAN)
+// Composited, a filter costs a surface in every frame and keeps the page from
+// the presentation thread. Painted into a small layer, it runs once.
+bool RenderLayerBacking::shouldPaintFilters(const Style::ComputedStyle& style) const
+{
+    CheckedPtr box = dynamicDowncast<RenderBox>(renderer());
+    if (!box || style.filter().isNone() || !style.animations().isInitial() || !style.transitions().isInitial() || m_owningLayer.hasCompositingDescendant())
+        return false;
+    // Pictures of these have a layer of their own, which painting does not reach.
+    if (box->isRenderReplaced() && !box->isRenderImage())
+        return false;
+    constexpr float maximumArea = 128 * 128;
+    return FloatSize(box->borderBoxRect().size()).area() <= maximumArea;
+}
+#endif
+
 void RenderLayerBacking::updateFilters(const Style::ComputedStyle& style)
 {
+#if OS(SYMBIAN)
+    if (shouldPaintFilters(style)) {
+        m_graphicsLayer->setFilters({ });
+        if (std::exchange(m_canCompositeFilters, false)) {
+            updateCompositedBounds();
+            m_graphicsLayer->setNeedsDisplay();
+        }
+        return;
+    }
+    if (!m_canCompositeFilters && !style.filter().isNone())
+        m_graphicsLayer->setNeedsDisplay();
+#endif
     m_canCompositeFilters = !style.filter().hasReferenceFilter() && m_graphicsLayer->setFilters(Style::toPlatform(style.filter(), style));
 }
 
