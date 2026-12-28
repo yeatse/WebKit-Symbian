@@ -50,7 +50,7 @@ int main()
     std::memset(native, 0x5a, blockSize);
     unsigned decommits = FakeKernel::decommitCalls;
     fastFree(native);
-    assert(heapQueries == 2 && sdkFrees == 1);
+    assert(heapQueries == 3 && sdkFrees == 1);
     assert(FakeKernel::decommitCalls == decommits + blockSize / FakeKernel::pageSize);
     for (auto& [handle, chunk] : FakeKernel::chunks)
         assert(std::none_of(chunk.committed.begin(), chunk.committed.end(), [](bool value) { return value; }));
