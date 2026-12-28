@@ -21,7 +21,8 @@ namespace WebKitSymbian {
 // Scrolls the page of the visible view, with or without the main thread:
 // follows the finger, flings, and draws the last scene the main thread gave
 // at the scroll position of the moment. The main thread takes the position
-// over when it next draws a frame.
+// over when it next draws a frame. Two fingers zoom that scene, and the main
+// thread lays the page out at the new scale as they leave.
 class PresentationThread {
     WTF_MAKE_NONCOPYABLE(PresentationThread);
 public:
@@ -42,6 +43,9 @@ public:
         WebCore::IntPoint scrollPosition;
         WebCore::IntPoint minimum;
         WebCore::IntPoint maximum;
+        float scale { 1 };
+        float minimumScale { 1 };
+        float maximumScale { 1 };
         // A listener or touch-action may keep a touch from scrolling.
         bool mainThreadDecides { false };
         // Boxes that scroll by themselves, in the view at scrollPosition.
@@ -65,10 +69,19 @@ public:
     // current is where the page is; the result, where it should be.
     WebCore::IntPoint scrollPositionForPage(const WebCore::IntPoint& current);
     void pageDidScroll(const WebCore::IntPoint&);
+    struct Zoom {
+        float scale;
+        WebCore::IntPoint scrollPosition;
+    };
+    // What the user zoomed to, until the page has done it.
+    std::optional<Zoom> zoomForPage();
+    void pageDidZoom(float scale, const WebCore::IntPoint&);
     // The page is another one.
-    void resetScroll(const WebCore::IntPoint&);
+    void resetScroll(const WebCore::IntPoint&, float scale);
 
     Owner resolveGesture(unsigned gesture, Owner wanted);
+    // Whether two fingers may zoom, for a page that decides by itself.
+    void resolveZoom(unsigned gesture, bool allowed);
     // Whether a touch scrolled, or stopped a fling: it is no tap then.
     bool gestureScrolled(unsigned gesture);
     // Pixels a second as the finger left.
@@ -106,6 +119,12 @@ private:
     void stopMotion() WTF_REQUIRES_LOCK(m_lock);
     void advance(MonotonicTime) WTF_REQUIRES_LOCK(m_lock);
     void setPosition(WebCore::FloatPoint) WTF_REQUIRES_LOCK(m_lock);
+    void handleSecondTouch(const TouchSample&) WTF_REQUIRES_LOCK(m_lock);
+    void updateZoom() WTF_REQUIRES_LOCK(m_lock);
+    void beginZoom() WTF_REQUIRES_LOCK(m_lock);
+    void endZoom() WTF_REQUIRES_LOCK(m_lock);
+    bool pageLagsBehind() const WTF_REQUIRES_LOCK(m_lock);
+    Seconds timeToDecide() const WTF_REQUIRES_LOCK(m_lock);
     bool scrolling() const WTF_REQUIRES_LOCK(m_lock);
     WebCore::FloatSize velocityAt(uint32_t time) const WTF_REQUIRES_LOCK(m_lock);
     Gesture* findGesture(unsigned) WTF_REQUIRES_LOCK(m_lock);
@@ -118,7 +137,15 @@ private:
     bool prepareContext();
     bool prepareState();
     bool prepareProgram(unsigned kind);
-    void draw(const WebCore::PageScene&, const WebCore::IntPoint&);
+    // Where the scene appears, at a scale of the document.
+    struct Placement {
+        WebCore::FloatPoint position;
+        float scale { 1 };
+        // Of what does not scroll while it is zoomed.
+        WebCore::FloatPoint anchor;
+        friend bool operator==(const Placement&, const Placement&) = default;
+    };
+    void draw(const WebCore::PageScene&, const Placement&);
     void fail(ASCIILiteral);
 
     Lock m_lock;
@@ -147,6 +174,22 @@ private:
     // The scroll position, ahead of the page's while something moves.
     WebCore::FloatPoint m_position WTF_GUARDED_BY_LOCK(m_lock);
     WebCore::IntPoint m_pagePosition WTF_GUARDED_BY_LOCK(m_lock);
+    // The scale that m_position belongs to, and the page's.
+    float m_scale WTF_GUARDED_BY_LOCK(m_lock) { 1 };
+    float m_pageScale WTF_GUARDED_BY_LOCK(m_lock) { 1 };
+    enum class ZoomPermission : uint8_t { Undecided, Allowed, Refused };
+    ZoomPermission m_zoomPermission WTF_GUARDED_BY_LOCK(m_lock) { ZoomPermission::Undecided };
+    bool m_secondTouching WTF_GUARDED_BY_LOCK(m_lock) { false };
+    bool m_waitingToZoom WTF_GUARDED_BY_LOCK(m_lock) { false };
+    bool m_zooming WTF_GUARDED_BY_LOCK(m_lock) { false };
+    WebCore::IntPoint m_secondPosition WTF_GUARDED_BY_LOCK(m_lock);
+    // The fingers as they came, and then as the zoom began.
+    WebCore::FloatPoint m_zoomCenter WTF_GUARDED_BY_LOCK(m_lock);
+    float m_zoomDistance WTF_GUARDED_BY_LOCK(m_lock) { 0 };
+    float m_zoomStartScale WTF_GUARDED_BY_LOCK(m_lock) { 1 };
+    WebCore::FloatPoint m_zoomStartPosition WTF_GUARDED_BY_LOCK(m_lock);
+    WebCore::FloatPoint m_zoomAnchor WTF_GUARDED_BY_LOCK(m_lock); // at m_zoomAnchorScale
+    float m_zoomAnchorScale WTF_GUARDED_BY_LOCK(m_lock) { 1 };
     bool m_touching WTF_GUARDED_BY_LOCK(m_lock) { false };
     bool m_severalTouches WTF_GUARDED_BY_LOCK(m_lock) { false };
     bool m_waiting WTF_GUARDED_BY_LOCK(m_lock) { false }; // for the main thread's decision

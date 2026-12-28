@@ -32,7 +32,7 @@ FloatSize PageScene::groupOffset(unsigned index, const IntPoint& position) const
 
 bool PageScene::looksLike(const PageScene& other) const
 {
-    return viewSize == other.viewSize && scrollPosition == other.scrollPosition && background == other.background && quads == other.quads && masks == other.masks && clips == other.clips && groups == other.groups;
+    return viewSize == other.viewSize && scale == other.scale && scrollPosition == other.scrollPosition && background == other.background && quads == other.quads && masks == other.masks && clips == other.clips && groups == other.groups;
 }
 
 void PageSceneBuilder::setGroup(const TextureMapperLayer& layer, unsigned group)

@@ -655,9 +655,10 @@ bool GraphicsLayerTextureMapper::updateBackingStoreWithCoverage(TextureMapper& t
 
     float scale = pageScaleFactor() * deviceScaleFactor();
     m_backingStore->updateContentsScale(scale);
-    dirtyRect.scale(scale);
+    FloatRect scaledDirtyRect = dirtyRect;
+    scaledDirtyRect.scale(scale);
     visible.scale(scale);
-    if (!m_backingStore->updateContentsWithCoverage(textureMapper, this, m_size, dirtyRect, enclosingIntRect(visible), morePending))
+    if (!m_backingStore->updateContentsWithCoverage(textureMapper, this, m_size, enclosingIntRect(scaledDirtyRect), enclosingIntRect(visible), morePending))
         return false;
 
     m_backingStoreUsesCoverage = true;
@@ -688,8 +689,9 @@ bool GraphicsLayerTextureMapper::updateBackingStoreIfNeeded(TextureMapper& textu
 
     m_backingStore->updateContentsScale(pageScaleFactor() * deviceScaleFactor());
 
-    dirtyRect.scale(pageScaleFactor() * deviceScaleFactor());
-    if (!m_backingStore->updateContents(textureMapper, this, m_size, dirtyRect))
+    FloatRect scaledDirtyRect = dirtyRect;
+    scaledDirtyRect.scale(pageScaleFactor() * deviceScaleFactor());
+    if (!m_backingStore->updateContents(textureMapper, this, m_size, enclosingIntRect(scaledDirtyRect)))
         return false;
 
     m_needsDisplay = false;

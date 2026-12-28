@@ -953,7 +953,19 @@ bool SymbianCompositor::usesPresentationThread()
 void SymbianCompositor::presentationDidScroll()
 {
     noteInput();
+    // Before the touches that follow.
+    updateZoom();
     scheduleRenderingUpdate();
+}
+
+void SymbianCompositor::updateZoom()
+{
+    auto& thread = PresentationThread::singleton();
+    if (auto zoom = thread.zoomForPage()) {
+        m_view.zoomTo(zoom->scale, zoom->scrollPosition);
+        RefPtr view = m_view.page().localMainFrame()->view();
+        thread.pageDidZoom(m_view.page().pageScaleFactor(), view ? view->scrollPosition() : IntPoint());
+    }
 }
 
 void SymbianCompositor::presentationDidFail()
@@ -973,7 +985,8 @@ void SymbianCompositor::updateScrollPosition()
         return;
     auto& thread = PresentationThread::singleton();
     if (m_view.takeNewDocument())
-        thread.resetScroll(view->scrollPosition());
+        thread.resetScroll(view->scrollPosition(), m_view.page().pageScaleFactor());
+    updateZoom();
     IntPoint current = view->scrollPosition();
     IntPoint wanted = thread.scrollPositionForPage(current);
     if (wanted == current)
@@ -996,6 +1009,8 @@ void SymbianCompositor::updatePageState()
     state.scrollPosition = view->scrollPosition();
     state.minimum = view->minimumScrollPosition();
     state.maximum = view->maximumScrollPosition();
+    state.scale = m_view.page().pageScaleFactor();
+    std::tie(state.minimumScale, state.maximumScale) = m_view.scaleLimits();
     const IntRect visible(IntPoint(), m_view.size());
     for (RefPtr<Frame> frame = &m_view.page().mainFrame(); frame; frame = frame->tree().traverseNext()) {
         RefPtr localFrame = dynamicDowncast<LocalFrame>(*frame);

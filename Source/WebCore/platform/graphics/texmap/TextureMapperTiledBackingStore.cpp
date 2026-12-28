@@ -467,7 +467,7 @@ bool TextureMapperTiledBackingStore::paintCoverageTiles(const Vector<CoveragePai
             {
                 GraphicsContextSkia context(*recorder.beginRecording(area.width(), area.height()), RenderingMode::Accelerated, RenderingPurpose::DOM);
                 context.setTextDrawingMode(TextDrawingMode::Fill);
-                IntRect sourceRect(area);
+                FloatRect sourceRect(area);
                 sourceRect.scale(1 / m_contentsScale);
                 context.applyDeviceScaleFactor(m_contentsScale);
                 context.translate(-sourceRect.x(), -sourceRect.y());
@@ -509,7 +509,7 @@ bool TextureMapperTiledBackingStore::paintCoverageTiles(const Vector<CoveragePai
         return false;
     GraphicsContext& context = imageBuffer->context();
     context.setTextDrawingMode(TextDrawingMode::Fill);
-    IntRect sourceRect(area);
+    FloatRect sourceRect(area);
     sourceRect.scale(1 / m_contentsScale);
     context.applyDeviceScaleFactor(m_contentsScale);
     context.translate(-sourceRect.x(), -sourceRect.y());

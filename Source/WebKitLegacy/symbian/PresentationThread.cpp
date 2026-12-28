@@ -149,11 +149,53 @@ void PresentationThread::setPage(PageState&& page)
 {
     Locker locker { m_lock };
     m_page = WTF::move(page);
+    if (m_page.scale == m_pageScale)
+        return;
+    // The page changed its scale itself.
+    if (!pageLagsBehind()) {
+        stopMotion();
+        m_zoomAnchor = m_position;
+        m_zoomAnchorScale = m_scale;
+        m_scale = m_page.scale;
+        m_position = m_pagePosition = m_page.scrollPosition;
+    }
+    m_pageScale = m_page.scale;
+}
+
+// Whether the page is still at another scale than the one shown.
+bool PresentationThread::pageLagsBehind() const
+{
+    return m_zooming || m_scale != m_pageScale;
+}
+
+auto PresentationThread::zoomForPage() -> std::optional<Zoom>
+{
+    Locker locker { m_lock };
+    if (m_zooming || m_scale == m_pageScale)
+        return std::nullopt;
+    return Zoom { m_scale, roundedIntPoint(m_position) };
+}
+
+void PresentationThread::pageDidZoom(float scale, const IntPoint& position)
+{
+    Locker locker { m_lock };
+    m_pageScale = scale;
+    // Fingers may be at it again.
+    if (m_zooming)
+        return;
+    FloatSize change = position - roundedIntPoint(m_position);
+    m_scale = scale;
+    m_pagePosition = position;
+    m_position += change;
+    m_grabbedPosition += change;
+    m_flingOrigin += change;
 }
 
 IntPoint PresentationThread::scrollPositionForPage(const IntPoint& current)
 {
     Locker locker { m_lock };
+    if (pageLagsBehind())
+        return current;
     if (current != m_pagePosition) {
         // The page scrolled itself, or moved what is on screen.
         FloatSize change = current - m_pagePosition;
@@ -174,15 +216,21 @@ IntPoint PresentationThread::scrollPositionForPage(const IntPoint& current)
 void PresentationThread::pageDidScroll(const IntPoint& position)
 {
     Locker locker { m_lock };
+    if (pageLagsBehind())
+        return;
     m_pagePosition = position;
     if (!m_panning && !m_flinging)
         m_position = position;
 }
 
-void PresentationThread::resetScroll(const IntPoint& position)
+void PresentationThread::resetScroll(const IntPoint& position, float scale)
 {
     Locker locker { m_lock };
     stopMotion();
+    m_zooming = false;
+    m_waitingToZoom = false;
+    m_secondTouching = false;
+    m_scale = m_pageScale = m_page.scale = scale;
     m_pagePosition = position;
     m_position = position;
 }
@@ -214,6 +262,19 @@ auto PresentationThread::resolveGesture(unsigned identifier, Owner wanted) -> Ow
     if (wake)
         s_touchSource->wake();
     return owner;
+}
+
+void PresentationThread::resolveZoom(unsigned identifier, bool allowed)
+{
+    {
+        Locker locker { m_lock };
+        if (!identifier || currentGesture().identifier != identifier || m_zoomPermission != ZoomPermission::Undecided)
+            return;
+        m_zoomPermission = allowed ? ZoomPermission::Allowed : ZoomPermission::Refused;
+        if (!m_waitingToZoom)
+            return;
+    }
+    s_touchSource->wake();
 }
 
 bool PresentationThread::gestureScrolled(unsigned identifier)
@@ -275,7 +336,17 @@ void PresentationThread::stopMotion()
 
 void PresentationThread::setPosition(FloatPoint position)
 {
-    m_position = position.constrainedBetween(m_page.minimum, m_page.maximum);
+    if (m_scale == m_page.scale) {
+        m_position = position.constrainedBetween(m_page.minimum, m_page.maximum);
+        return;
+    }
+    const float ratio = m_scale / m_page.scale;
+    FloatPoint minimum = m_page.minimum;
+    minimum.scale(ratio);
+    FloatPoint maximum = m_page.maximum + m_page.viewSize;
+    maximum.scale(ratio);
+    maximum -= FloatSize(m_page.viewSize);
+    m_position = position.constrainedBetween(minimum, maximum.expandedTo(minimum));
 }
 
 FloatSize PresentationThread::velocityAt(uint32_t time) const
@@ -354,6 +425,107 @@ void PresentationThread::release()
         startFling(currentGesture().velocity);
 }
 
+Seconds PresentationThread::timeToDecide() const
+{
+    return MonotonicTime::now() - m_lastTimeout < busyTime ? decisionTimeoutWhileBusy : decisionTimeout;
+}
+
+void PresentationThread::handleSecondTouch(const TouchSample& sample)
+{
+    switch (sample.type) {
+    case TouchSample::Type::Down: {
+        if (!m_touching)
+            return;
+        const bool first = !std::exchange(m_severalTouches, true);
+        m_panning = false;
+        m_waiting = false;
+        auto& owner = currentGesture().owner;
+        if (m_page.minimumScale >= m_page.maximumScale)
+            m_zoomPermission = ZoomPermission::Refused;
+        else if (first) {
+            if (owner == Owner::Nobody)
+                m_zoomPermission = ZoomPermission::Refused;
+            else if (owner != Owner::Undecided || !m_page.mainThreadDecides)
+                m_zoomPermission = ZoomPermission::Allowed;
+        }
+        if (owner == Owner::Undecided)
+            owner = Owner::Nobody;
+        m_secondTouching = true;
+        m_secondPosition = { sample.x, sample.y };
+        m_zoomCenter = m_touchPosition + FloatSize(m_secondPosition - m_touchPosition) / 2;
+        m_zoomDistance = FloatSize(m_secondPosition - m_touchPosition).diagonalLength();
+        break;
+    }
+    case TouchSample::Type::Move:
+        m_secondPosition = { sample.x, sample.y };
+        updateZoom();
+        break;
+    default:
+        endZoom();
+        break;
+    }
+}
+
+void PresentationThread::updateZoom()
+{
+    if (!m_secondTouching)
+        return;
+    const FloatSize apart = m_secondPosition - m_touchPosition;
+    const FloatPoint center = m_touchPosition + apart / 2;
+    // Closer fingers would make the scale jump.
+    constexpr float minimumDistance = 24;
+    const float distance = std::max(apart.diagonalLength(), minimumDistance);
+    if (!m_zooming) {
+        if (m_waitingToZoom || m_zoomPermission == ZoomPermission::Refused)
+            return;
+        if (std::abs(distance - m_zoomDistance) <= slop && (center - m_zoomCenter).diagonalLength() <= slop)
+            return;
+        if (m_zoomPermission == ZoomPermission::Undecided) {
+            m_waitingToZoom = true;
+            m_waitDeadline = MonotonicTime::now() + timeToDecide();
+        } else
+            beginZoom();
+        return;
+    }
+    m_scale = clampTo(m_zoomStartScale * distance / m_zoomDistance, m_page.minimumScale, m_page.maximumScale);
+    FloatPoint position = m_zoomStartPosition + toFloatSize(m_zoomCenter);
+    position.scale(m_scale / m_zoomStartScale);
+    setPosition(position - toFloatSize(center));
+}
+
+void PresentationThread::beginZoom()
+{
+    const FloatSize apart = m_secondPosition - m_touchPosition;
+    if (!pageLagsBehind()) {
+        m_zoomAnchor = m_position;
+        m_zoomAnchorScale = m_scale;
+    }
+    m_waitingToZoom = false;
+    m_zooming = true;
+    m_zoomCenter = m_touchPosition + apart / 2;
+    m_zoomDistance = std::max(apart.diagonalLength(), 24.f);
+    m_zoomStartScale = m_scale;
+    m_zoomStartPosition = m_position;
+    currentGesture().scrolled = true;
+}
+
+void PresentationThread::endZoom()
+{
+    m_secondTouching = false;
+    m_waitingToZoom = false;
+    if (!std::exchange(m_zooming, false))
+        return;
+    // Not worth a layout.
+    if (std::abs(m_scale / m_pageScale - 1) < 0.02f) {
+        FloatPoint position = m_position;
+        position.scale(m_pageScale / m_scale);
+        m_scale = m_pageScale;
+        setPosition(position);
+    }
+    m_position = roundedIntPoint(m_position);
+    m_nextCommit = { };
+}
+
 void PresentationThread::handleTouch(const TouchSample& sample)
 {
     if (sample.type == TouchSample::Type::Leave) {
@@ -365,13 +537,8 @@ void PresentationThread::handleTouch(const TouchSample& sample)
         return;
     const IntPoint point(sample.x, sample.y);
     if (sample.pointer) {
-        if (sample.type == TouchSample::Type::Down && m_touching) {
-            m_severalTouches = true;
-            m_panning = false;
-            m_waiting = false;
-            if (currentGesture().owner == Owner::Undecided)
-                currentGesture().owner = Owner::Nobody;
-        }
+        if (sample.pointer == 1)
+            handleSecondTouch(sample);
         return;
     }
     switch (sample.type) {
@@ -382,14 +549,21 @@ void PresentationThread::handleTouch(const TouchSample& sample)
         currentGesture() = { sample.gesture, Owner::Undecided, wasFlinging, { } };
         m_touching = true;
         m_severalTouches = false;
+        endZoom();
+        m_zoomPermission = ZoomPermission::Undecided;
         m_touchStart = m_touchPosition = point;
         m_tracked = 0;
         m_track[m_tracked++] = { sample.time, point };
         break;
     }
     case TouchSample::Type::Move: {
-        if (!m_touching || m_severalTouches || currentGesture().identifier != sample.gesture)
+        if (!m_touching || currentGesture().identifier != sample.gesture)
             break;
+        if (m_severalTouches) {
+            m_touchPosition = point;
+            updateZoom();
+            break;
+        }
         m_track[m_tracked++ % m_track.size()] = { sample.time, point };
         m_touchPosition = point;
         if (m_panning) {
@@ -415,7 +589,7 @@ void PresentationThread::handleTouch(const TouchSample& sample)
         m_grabPoint = m_touchStart + IntSize(clampTo(moved.width(), -slop, slop), clampTo(moved.height(), -slop, slop));
         IntPoint start = m_touchStart + (roundedIntPoint(m_position) - m_page.scrollPosition);
         const bool onScroller = m_page.scrollers.containsIf([&](auto& rect) { return rect.contains(start); });
-        const bool ask = m_page.mainThreadDecides || onScroller;
+        const bool ask = m_page.mainThreadDecides || onScroller || (pageLagsBehind() && !m_page.scrollers.isEmpty());
         if (!ask || currentGesture().owner == Owner::Thread)
             decide(Owner::Thread);
         else {
@@ -427,18 +601,20 @@ void PresentationThread::handleTouch(const TouchSample& sample)
             else if (onScroller)
                 m_waitDeadline = m_waitStart + decisionTimeoutOnScroller;
             else
-                m_waitDeadline = m_waitStart + (m_waitStart - m_lastTimeout < busyTime ? decisionTimeoutWhileBusy : decisionTimeout);
+                m_waitDeadline = m_waitStart + timeToDecide();
         }
         break;
     }
     case TouchSample::Type::Up:
         if (!m_touching || currentGesture().identifier != sample.gesture)
             break;
+        endZoom();
         // The point of lifting differs from the last one by the finger's roll.
         currentGesture().velocity = m_severalTouches ? FloatSize() : velocityAt(sample.time);
         release();
         break;
     case TouchSample::Type::Cancel:
+        endZoom();
         if (m_touching) {
             currentGesture().velocity = { };
             m_waiting = false;
@@ -456,6 +632,15 @@ void PresentationThread::advance(MonotonicTime now)
         if (currentGesture().owner == Owner::Undecided)
             m_lastTimeout = now;
         decide(Owner::Thread);
+    }
+    if (m_waitingToZoom && (m_zoomPermission != ZoomPermission::Undecided || now >= m_waitDeadline)) {
+        m_waitingToZoom = false;
+        if (m_zoomPermission == ZoomPermission::Undecided) {
+            m_lastTimeout = now;
+            m_zoomPermission = ZoomPermission::Allowed;
+        }
+        if (m_zoomPermission == ZoomPermission::Allowed)
+            beginZoom();
     }
     if (!m_flinging)
         return;
@@ -490,7 +675,7 @@ void PresentationThread::queueCommit(MonotonicTime now)
 void PresentationThread::run()
 {
     WTF::SymbianSystem::raiseCurrentThreadPriorityAboveUI();
-    IntPoint drawnPosition;
+    Placement drawnPlacement;
     bool drawn = false;
     MonotonicTime lastFrame;
     unsigned quickSwaps = 0;
@@ -501,7 +686,7 @@ void PresentationThread::run()
         updateWindow();
         MonotonicTime now = MonotonicTime::now();
         RefPtr<PageScene> scene;
-        IntPoint position;
+        Placement placement;
         bool hasWindow;
         {
             Locker locker { m_lock };
@@ -519,8 +704,8 @@ void PresentationThread::run()
             }
             advance(now);
             interruptScripts(now);
-            position = roundedIntPoint(m_position);
-            if (m_client && position != m_pagePosition && !m_commitQueued && now >= m_nextCommit)
+            const bool wantsCommit = m_client && !m_zooming && (m_scale != m_pageScale || roundedIntPoint(m_position) != m_pagePosition);
+            if (wantsCommit && !m_commitQueued && now >= m_nextCommit)
                 queueCommit(now);
             bool newScene = false;
             if (hasWindow && m_nextScene) {
@@ -531,7 +716,17 @@ void PresentationThread::run()
             }
             if (newScene || !drawn)
                 m_uploadedScene = nullptr;
-            if (hasWindow && m_scene && (newScene || !drawn || position != drawnPosition)) {
+            if (m_scene) {
+                placement.scale = m_scale;
+                if (m_scale == m_scene->scale)
+                    placement.position = placement.anchor = roundedIntPoint(m_position);
+                else {
+                    placement.position = m_position;
+                    placement.anchor = m_zoomAnchor;
+                    placement.anchor.scale(m_scene->scale / m_zoomAnchorScale);
+                }
+            }
+            if (hasWindow && m_scene && (newScene || !drawn || placement != drawnPlacement)) {
                 scene = m_scene;
                 m_stats.scenes += newScene;
             }
@@ -540,13 +735,13 @@ void PresentationThread::run()
                 int wait = std::max(0, static_cast<int>(std::ceil((time - now).milliseconds())));
                 timeout = timeout < 0 ? wait : std::min(timeout, wait);
             };
-            if (m_waiting)
+            if (m_waiting || m_waitingToZoom)
                 wakeAt(m_waitDeadline);
             if (m_leaves > 0)
                 wakeAt(m_nextInterrupt);
             if (m_flinging)
                 scene ? wakeAt(now) : wakeAt(now + frameInterval);
-            if (m_client && position != m_pagePosition && !m_commitQueued)
+            if (wantsCommit && !m_commitQueued)
                 wakeAt(m_nextCommit);
             if (!m_flinging && !m_panning && !m_touching && m_stats.start && frameStatsEnabled()) {
                 WTFLogAlways("scroll: %u frames in %.0f ms, worst %.0f ms, %u scenes, %u with gaps, from %d to %d of %d, waited %.0f ms", m_stats.frames,
@@ -557,7 +752,7 @@ void PresentationThread::run()
         }
         if (!scene)
             continue;
-        draw(*scene, position);
+        draw(*scene, placement);
         EGLSurface window = eglGetCurrentSurface(EGL_DRAW);
         if (!eglSwapBuffers(m_display, window)) {
             fail("the window takes no frame"_s);
@@ -574,7 +769,7 @@ void PresentationThread::run()
             WTFLogAlways("Presentation thread: presented %dx%d, %zu rectangles", scene->viewSize.width(), scene->viewSize.height(), scene->quads.size());
         }
         drawn = true;
-        drawnPosition = position;
+        drawnPlacement = placement;
         now = MonotonicTime::now();
         quickSwaps = now - lastFrame < 10_ms ? quickSwaps + 1 : 0;
         lastFrame = now;
@@ -750,8 +945,11 @@ static FloatRect boundsOf(const std::array<FloatPoint, 4>& points)
     return { left, top, right - left, bottom - top };
 }
 
-void PresentationThread::draw(const PageScene& scene, const IntPoint& position)
+void PresentationThread::draw(const PageScene& scene, const Placement& placement)
 {
+    // The scene is moved at its own scale and then zoomed.
+    const float zoom = placement.scale / scene.scale;
+    const bool zoomed = zoom != 1;
     const FloatRect view(FloatPoint(), scene.viewSize);
     if (m_uploadedScene != &scene) {
         m_uploadedScene = &scene;
@@ -785,7 +983,14 @@ void PresentationThread::draw(const PageScene& scene, const IntPoint& position)
 
     Vector<FloatSize, 8> offsets;
     for (unsigned i = 0; i < scene.groups.size(); ++i)
-        offsets.append(scene.groupOffset(i, position));
+        offsets.append(scene.groupOffset(i, roundedIntPoint(placement.anchor)));
+    if (zoomed) {
+        FloatPoint position = placement.position;
+        position.scale(1 / zoom);
+        FloatSize moved = roundedIntPoint(placement.anchor) - position;
+        for (auto& offset : offsets)
+            offset += moved;
+    }
 
     const Program* current = nullptr;
     unsigned preparedPrograms = 0;
@@ -801,16 +1006,21 @@ void PresentationThread::draw(const PageScene& scene, const IntPoint& position)
         auto& quad = scene.quads[index];
         FloatRect bounds = boundsOf(quad.points);
         bounds.move(offsets[quad.group]);
+        bounds.scale(zoom);
         FloatRect clip = view;
         FloatRect round;
         float radius = 0;
         for (int i = quad.clip; i >= 0; i = scene.clips[i].parent) {
             FloatRect rect = scene.clips[i].rect;
+            // The view itself does not zoom.
+            if (zoomed && scene.clips[i].group == PageScene::fixedGroup && rect.contains(view))
+                continue;
             rect.move(offsets[scene.clips[i].group]);
+            rect.scale(zoom);
             clip.intersect(rect);
             if (scene.clips[i].radius && !radius) {
                 round = rect;
-                radius = std::min({ scene.clips[i].radius, rect.width() / 2, rect.height() / 2 });
+                radius = std::min({ scene.clips[i].radius * zoom, rect.width() / 2, rect.height() / 2 });
             }
         }
         FloatRect visible = intersection(clip, bounds);
@@ -839,7 +1049,7 @@ void PresentationThread::draw(const PageScene& scene, const IntPoint& position)
             glUseProgram(program.name);
             current = &program;
             if (!prepared)
-                glUniform2f(program.viewScale, 2 / view.width(), -2 / view.height());
+                glUniform2f(program.viewScale, 2 * zoom / view.width(), -2 * zoom / view.height());
             offset = offsets[quad.group];
             glUniform2f(program.offset, offset.width(), offset.height());
         } else if (offset != offsets[quad.group]) {

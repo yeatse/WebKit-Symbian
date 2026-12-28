@@ -684,7 +684,7 @@ bool BitmapTexture::updateContents(GraphicsLayer* sourceLayer, const IntRect& ta
 #if OS(SYMBIAN) && USE(SKIA)
     if (paintWithSkia(targetRect, [&](GraphicsContext& context) {
         context.setTextDrawingMode(TextDrawingMode::Fill);
-        IntRect sourceRect(offset, targetRect.size());
+        FloatRect sourceRect(offset, targetRect.size());
         sourceRect.scale(1 / scale);
         context.applyDeviceScaleFactor(scale);
         context.translate(targetRect.x() / scale - sourceRect.x(), targetRect.y() / scale - sourceRect.y());
@@ -707,7 +707,7 @@ bool BitmapTexture::updateContents(GraphicsLayer* sourceLayer, const IntRect& ta
     GraphicsContext& context = imageBuffer->context();
     context.setTextDrawingMode(TextDrawingMode::Fill);
 
-    IntRect sourceRect(targetRect);
+    FloatRect sourceRect(targetRect);
     sourceRect.setLocation(offset);
     sourceRect.scale(1 / scale);
     context.applyDeviceScaleFactor(scale);

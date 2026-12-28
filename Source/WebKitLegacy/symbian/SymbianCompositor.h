@@ -57,6 +57,7 @@ private:
     void presentationDidFail() final;
     bool usesPresentationThread();
     void updateScrollPosition();
+    void updateZoom();
     void updatePageState();
     // Null when the thread cannot show the page.
     RefPtr<WebCore::PageScene> createScene();

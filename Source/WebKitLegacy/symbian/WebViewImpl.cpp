@@ -1063,6 +1063,15 @@ void WebViewImpl::restoreReadingPosition()
     view->setScrollPosition(IntPoint(view->scrollPosition().x(), std::max(y, 0)));
 }
 
+void WebViewImpl::zoomTo(float scale, const IntPoint& scrollPosition)
+{
+    if (!m_page->localMainFrame()->view() || !m_page->localMainFrame()->document())
+        return;
+    // The user's choice now.
+    m_scaleTimer.stop();
+    m_page->setPageScaleFactor(clampTo(scale, m_minimumScale, m_maximumScale), scrollPosition);
+}
+
 // Toggles between the initial scale and one where text is readable, keeping
 // the point under the finger.
 void WebViewImpl::zoomAt(const IntPoint& point)
@@ -1575,6 +1584,7 @@ bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned
         ++m_touchGeneration;
         m_touchDOMCancelled = false;
         m_touchAllowsDoubleTap = true;
+        m_touchAllowsZoom = true;
         m_touchGesture.reset();
         auto pagePoint = frame->view()->windowToContents(IntPoint(points[0].x, points[0].y));
         auto hit = frame->eventHandler().hitTestResultAtPoint(pagePoint, { HitTestRequest::Type::ReadOnly, HitTestRequest::Type::Active, HitTestRequest::Type::TouchEvent, HitTestRequest::Type::AllowChildFrameContent });
@@ -1583,6 +1593,7 @@ bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned
             bool unrestrictedPan = actions.contains(TouchAction::Auto) || actions.contains(TouchAction::Manipulation);
             m_touchGesture.setPanDirections(unrestrictedPan || actions.contains(TouchAction::PanX), unrestrictedPan || actions.contains(TouchAction::PanY));
             m_touchAllowsDoubleTap = actions.contains(TouchAction::Auto);
+            m_touchAllowsZoom = unrestrictedPan || actions.contains(TouchAction::PinchZoom);
         }
     }
     auto generation = m_touchGeneration;
@@ -1613,6 +1624,17 @@ bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned
         cancelDOMTouches();
     if (generation != m_touchGeneration)
         return false;
+    if (gesture && count > 1) {
+        if (prevented || !m_touchAllowsZoom)
+            presentation.resolveZoom(gesture, false);
+        else if (std::ranges::any_of(unsafeMakeSpan(points, count), [](auto& point) { return point.state == TouchState::Moved; })) {
+            presentation.resolveZoom(gesture, true);
+            if (m_minimumScale < m_maximumScale)
+                cancelDOMTouches();
+            if (generation != m_touchGeneration)
+                return false;
+        }
+    }
     if (gesture && (prevented || count > 1))
         presentation.resolveGesture(gesture, PresentationThread::Owner::Nobody);
     if (action.action == TouchGesture::Action::BeginScroll) {

@@ -69,6 +69,8 @@ public:
     WebViewClient& client() const { return m_client; }
     SymbianDownloadManager& downloads() const { return m_downloads; }
     WebCore::Page& page() const { return *m_page; }
+    void zoomTo(float scale, const WebCore::IntPoint& scrollPosition);
+    std::pair<float, float> scaleLimits() const { return { m_minimumScale, m_maximumScale }; }
     WebCore::PageIdentifier pageIdentifier() const;
     // An empty page in a new window of the client, related to its opener, or
     // null.
@@ -212,6 +214,7 @@ private:
     bool m_desktopUserAgent { false };
     bool m_touchDOMCancelled { false };
     bool m_touchAllowsDoubleTap { true };
+    bool m_touchAllowsZoom { true };
     Vector<TouchPoint> m_touchPoints;
     TouchGesture m_touchGesture;
     int m_touchView { 0 };
