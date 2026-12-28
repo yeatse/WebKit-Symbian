@@ -81,7 +81,7 @@ void CEngineClient::ConstructL()
     StartL();
     }
 
-// The browser makes a hole in its own window where the page is.
+// The browser's window is transparent where the page is.
 void CEngineClient::PlacePageGroup()
     {
     RWsSession& ws = CCoeEnv::Static()->WsSession();

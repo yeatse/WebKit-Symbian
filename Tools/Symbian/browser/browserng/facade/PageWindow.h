@@ -46,7 +46,7 @@ private:
     TBool iHasSurface;
     CFbsBitmap* iBitmap;
     CCoeControl* iVideo;
-    TBool iVideoVisible;
+    TBool iTransparent;
     TBool iHasVideoSurface;
     };
 

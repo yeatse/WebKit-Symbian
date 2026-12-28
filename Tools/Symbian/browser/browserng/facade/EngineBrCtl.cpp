@@ -127,6 +127,9 @@ void CEngineBrCtl::ConstructL(CCoeControl* aParent, const TRect& aRect)
 
     User::LeaveIfNull(aParent);
     SetContainerWindowL(*aParent);
+    // The browser gives its window an empty shape, which the compositor takes for
+    // no shape: only a transparent window does not hide the page behind it.
+    EnableWindowTransparency();
     SetMopParent(aParent);
     SetRect(aRect);
     iPage = CPageWindow::NewL(*this, iClient->PageGroup(), PageRect());

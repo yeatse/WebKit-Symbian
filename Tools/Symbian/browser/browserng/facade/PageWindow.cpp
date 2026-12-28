@@ -119,12 +119,18 @@ void CPageWindow::SetBitmap(TInt aHandle, const TRect& aPainted)
 
 void CPageWindow::SetVideoVisible(TBool aVisible)
     {
-    iVideoVisible = aVisible;
+    if (aVisible && !iTransparent)
+        {
+        // The compositor drops the windows behind an opaque one. A window cannot
+        // become opaque again: from now on the video window backs the page.
+        iTransparent = ETrue;
+        PageWindow().SetTransparencyAlphaChannel();
+        }
     // The alpha of the page's surface then lets the video through.
     PageWindow().SetSurfaceTransparency(aVisible);
     if (!aVisible)
         SetVideoSurface(KNullDesC);
-    iVideo->MakeVisible(aVisible && IsVisible());
+    iVideo->MakeVisible(iTransparent && IsVisible());
     }
 
 void CPageWindow::SetVideoSurface(const TDesC& aSurface)
@@ -156,7 +162,7 @@ void CPageWindow::Clear()
 void CPageWindow::MakeVisible(TBool aVisible)
     {
     CCoeControl::MakeVisible(aVisible);
-    iVideo->MakeVisible(aVisible && iVideoVisible);
+    iVideo->MakeVisible(aVisible && iTransparent);
     // The engine makes a new surface when the page is shown again.
     if (!aVisible)
         {
