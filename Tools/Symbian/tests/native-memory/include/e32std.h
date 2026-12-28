@@ -15,6 +15,7 @@ constexpr TInt KErrNone = 0;
 constexpr TInt EOwnerProcess = 0;
 constexpr TInt EPriorityLess = 0;
 constexpr TInt EPriorityNormal = 1;
+constexpr TInt EPriorityMuchMore = 2;
 
 namespace FakeKernel {
 constexpr size_t pageSize = 4096;
@@ -135,6 +136,10 @@ public:
 };
 struct Mem { static void FillZ(void* address, TInt size) { memset(address, 0, size); } };
 struct User {
+    enum TCritical { ENotCritical, EProcessCritical };
+    static TCritical Critical() { return ENotCritical; }
+    static TInt SetCritical(TCritical) { return 0; }
+    static TInt Language() { return 1; }
     static void IMB_Range(void*, void*) { }
     static TInt CommandLineLength() { return 0; }
     static void CommandLine(TPtr16&) { }

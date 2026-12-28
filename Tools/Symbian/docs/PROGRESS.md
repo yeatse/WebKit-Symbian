@@ -5,7 +5,7 @@ Checked items are implemented. Unchecked items are ordered by priority within ea
 ## Build and distribution
 
 - [x] ARMv6/VFPv2 cross-build with the Symbian SDK.
-- [x] E32 image conversion and one SIS package with the browser and ICU data; `jsc.exe` is distributed separately.
+- [x] E32 image conversion and SIS packages; `jsc.exe` is distributed separately.
 - [x] Automatic GitHub Actions builds, release tags and certificate signing.
 - [x] Reproducible SDK interfaces, runtime libraries and build tools.
 - [ ] Expand physical-device compatibility and performance coverage.
@@ -35,8 +35,6 @@ Checked items are implemented. Unchecked items are ordered by priority within ea
 - [x] Damage-aware composition with a persistent GPU frame.
 - [x] One GL context for Skia and the compositor: tiles and frames drawn without waiting for the GPU, composed straight into the window.
 - [x] WebGL 1 through ANGLE.
-- [x] ScreenPlay presentation with mapped double buffers and dirty regions.
-- [x] Bitmap presentation.
 - [ ] Coordinated graphics and threaded tile painting.
 - [ ] WebKit image atlases and tile DDL replay.
 - [ ] Multitouch and pinch gestures.
@@ -44,6 +42,8 @@ Checked items are implemented. Unchecked items are ordered by priority within ea
 
 ## Browser and input
 
+- [x] Engine process of its own, shared by the browser and the phone's own browser.
+- [x] Replacing the engine of the Nokia 808's own browser from the menu.
 - [x] AVKON browser application with URL entry, menus, bookmarks and history.
 - [x] Native form, selection, prompt and authentication dialogs.
 - [x] Touch and pointer input, FEP text editing and plain-text system clipboard.
@@ -62,7 +62,7 @@ Checked items are implemented. Unchecked items are ordered by priority within ea
 - [x] WebCrypto AES-CBC, AES-CTR, AES-GCM, AES-KW, HMAC, HKDF and PBKDF2.
 - [x] WebCrypto RSA, ECDH, ECDSA and SHA algorithms.
 - [ ] IAP proxy configuration, proxy authentication and DNS routing.
-- [ ] HTTP disk cache.
+- [x] HTTP disk cache.
 - [ ] System certificate store and client certificate selection.
 - [ ] Ed25519 and X25519.
 - [ ] Protected CryptoKey persistence and structured cloning.
@@ -98,7 +98,7 @@ Checked items are implemented. Unchecked items are ordered by priority within ea
 
 ## Performance
 
-- [x] Frame timing for rendering, uploads, ScreenPlay submission and image decoding.
+- [x] Frame timing for rendering, uploads and image decoding.
 - [x] Main-thread script, layout, paint and JIT compilation profiling.
 - [x] Dirty-region tracking, incremental texture uploads and scrolling optimizations.
 - [x] JIT compiler threads at UI priority, calmer tier-up and an integer remainder helper.
@@ -111,7 +111,6 @@ Checked items are implemented. Unchecked items are ordered by priority within ea
 - [ ] Measure Skia Canvas 2D and text rendering on Belle devices.
 - [ ] Tune composited filter and mask surfaces.
 - [ ] Add video frames as EGL textures.
-- [ ] Add HTTP disk caching.
 - [ ] Add A3F DevSound output for Web Audio.
 
 Set `frame-stats = on` in `C:\Data\WebKit\webkit.ini` to enable frame timing, open

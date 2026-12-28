@@ -401,11 +401,9 @@ void MediaPlayerPrivateSymbian::startLoading()
     if (!createBackend())
         return;
 
-    // A local file opens where it is. Its path is "/C:/...".
+    // A local file opens where it is.
     if (m_url.protocolIsFile()) {
         m_path = m_url.fileSystemPath();
-        if (m_path.length() > 2 && m_path[0] == '/' && m_path[2] == ':')
-            m_path = m_path.substring(1);
         m_complete = true;
         open();
         return;

@@ -30,8 +30,16 @@ ICU_LOCALES=${ICU_LOCALES:-"en zh ja ko es fr de ru pt it ar hi tr vi id th nl p
 # Optimization for the code in the images: -Os (default) or -O2/-O3.
 # CMake's Release default, -O3, made browser.exe's code 34 MB.
 # PROFILE=<file>.profdata instead builds what the profile found hot for speed
-# and the rest for size; <file>.order beside it gives the linker's order.
-PROFILE=${PROFILE:-}
+# and the rest for size; <file>.order beside it gives the linker's order. The
+# default is the one in profile/, if any; PROFILE=none builds without.
+if [ -z "${PROFILE:-}" ] && [ -f "$REPO/profile/browser.profdata.xz" ]; then
+  PROFILE=$WORK/profile/browser.profdata
+  if [ ! -f "$PROFILE" ] || [ "$REPO/profile/browser.profdata.xz" -nt "$PROFILE" ]; then
+    mkdir -p "$WORK/profile"
+    for kind in order profdata; do xz -dc "$REPO/profile/browser.$kind.xz" > "$WORK/profile/browser.$kind"; done
+  fi
+fi
+if [ "${PROFILE:=none}" = none ]; then PROFILE=; fi
 if [ -n "$PROFILE" ]; then
   OPTIMIZE="-O2 -mtune=arm1176jzf-s -fprofile-use=$PROFILE -mllvm -pgo-cold-func-opt=minsize -Wno-profile-instr-out-of-date -Wno-backend-plugin"
   JSC_OPTIMIZE=

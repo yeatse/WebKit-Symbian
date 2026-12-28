@@ -12,7 +12,7 @@ parser.add_argument('--build', type=Path, required=True)
 args = parser.parse_args()
 here = Path(__file__).resolve().parent
 root = here.parents[3]
-source = root / 'Tools/Symbian/browser/ClipboardNative.cpp'
+source = root / 'Tools/Symbian/browser/engine/ClipboardNative.cpp'
 text = source.read_text()
 
 def function(signature):

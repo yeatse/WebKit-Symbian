@@ -12,7 +12,7 @@ bash Tools/Symbian/tests/run-smoke.sh
 ```
 
 The suite exercises memory allocation, filesystem operations, IndexedDB quota,
-cookie persistence and policy, ScreenPlay buffers and Surface Update lifecycle.
+cookie persistence and policy.
 It finishes with `PASS: Symbian host smoke tests`.
 
 ## Emulator setup
@@ -31,8 +31,8 @@ export EKA2L1_DATA="$XDG_DATA_HOME/EKA2L1/data"
 export DISPLAY=:99
 ```
 
-Use the browser executable alongside `browser_reg.rsc`, `browser_loc.rsc` and
-`browser_ui.rsc`. The browser driver stages resources, ICU data and test pages
+Use the browser executable from its build directory, where `brwebkit.exe` and the
+resources are. The browser driver stages resources, ICU data and test pages
 into the profile. Set `EKA2L1_DEVICE` when selecting a device other than RM-707.
 
 ## JavaScript
@@ -74,16 +74,13 @@ python3 Tools/Symbian/tests/run-browser-graphics-tests.py \
   --suite all --output /tmp/graphics-results
 ```
 
-Use `--suite screenplay` with a `BROWSER_PRESENTATION=screenplay` build to
-check software painting and native Surface Update presentation.
 Use `--suite skia` for layer composition and damage updates; the runner enables
 frame statistics and records native full, partial and empty damage frames.
 
 Add `frame-stats` before the URL on the browser command line, or set
 `frame-stats = on` in `C:\Data\WebKit\webkit.ini`, to log `frame-stats:` lines with average/maximum
 milliseconds per stage about once a second: `update`, `backing`, `draw` and
-`swap` for EGL, `begin`, `paint` and `submit` for ScreenPlay, `paint` and
-`blit` for bitmaps. Compare them on a device; emulator GPU timings use the host.
+`swap`. Compare them on a device; emulator GPU timings use the host.
 
 The package installs fixed benchmark pages (scrolling text and images, layout
 and composited animation, canvas 2D and WebGL) at

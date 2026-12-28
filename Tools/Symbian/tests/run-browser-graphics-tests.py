@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run browser compositing, WebGL, Ganesh raster and ScreenPlay pages."""
+"""Run browser compositing, WebGL, Ganesh raster and Skia compositor pages."""
 import argparse
 import datetime
 import hashlib
@@ -38,11 +38,6 @@ EXPECTED = {
         "resize-clears-and-retains-objects", "canvas-upload-flip-and-premultiply",
         "canvas-presentation-and-preservation", "context-loss-and-restoration",
     ),
-    "screenplay": (
-        "opaque color patches", "font layout", "overflow clipping", "alpha blending",
-        "element hit testing", "canvas 2D drawing", "dirty region repaint",
-        "animation final position", "resized element geometry",
-    ),
     "ganesh": (
         "asymmetric raster colors", "rectangle drawing", "alpha blending", "clip state",
         "path drawing", "GPU to GPU canvas drawImage", "GPU to CPU canvas drawImage",
@@ -57,7 +52,7 @@ EXPECTED = {
 }
 DEFAULT_SUITES = ("compositing", "webgl", "ganesh", "skia")
 MARKERS = {"compositing": "PASS: compositing-regression", "webgl": "WEBGL DONE PASS 9/9 passed; 0 failed",
-           "screenplay": "PASS: screenplay-regression", "ganesh": "PASS: ganesh-regression",
+           "ganesh": "PASS: ganesh-regression",
            "skia": "PASS: skia-compositing-regression"}
 
 
@@ -80,7 +75,7 @@ def validate_evidence(suite, url, guest, host, screenshot):
     messages = re.findall(r"^console: " + re.escape(url) + r":\d+: (.*)$", guest, re.M)
     prefix = "WEBGL PASS " if suite == "webgl" else "PASS: "
     names = [message[len(prefix):] for message in messages if message.startswith(prefix)]
-    if suite in ("compositing", "screenplay", "ganesh", "skia"):
+    if suite in ("compositing", "ganesh", "skia"):
         label = "skia-compositing-regression" if suite == "skia" else suite + "-regression"
         names = [name for name in names if name != label]
         terminal = [message for message in messages if message.startswith("RESULT: " + label)]
@@ -104,19 +99,13 @@ def validate_evidence(suite, url, guest, host, screenshot):
     if messages.index(terminal[0]) < max(messages.index(prefix + name) for name in names):
         raise RuntimeError("Page terminal result preceded its checks")
     evidence = guest + "\n" + host
-    if suite == "screenplay":
-        presents = list(re.finditer(r"ScreenPlay: surface submitted ([1-9]\d*)x([1-9]\d*)", evidence))
-        renderer = "ScreenPlay"
-        if not presents or re.search(r"ScreenPlay: (?:initialization unavailable|frame failed)", evidence):
-            raise RuntimeError("ScreenPlay presentation failed")
-    else:
-        initialized = re.search(r"Symbian compositor: native EGL/GLES2 initialized, renderer=([^\r\n]+)", evidence)
-        presents = list(re.finditer(r"Symbian compositor: native EGL/GLES2 presented ([1-9]\d*)x([1-9]\d*)", evidence))
-        if not initialized or not presents or not any(item.start() > initialized.start() for item in presents):
-            raise RuntimeError("Missing EGL initialization or presentation")
-        if re.search(r"Symbian compositor:[^\r\n]*(?:failed|software painting)", evidence, re.I):
-            raise RuntimeError("EGL presentation failed")
-        renderer = initialized.group(1)
+    initialized = re.search(r"Symbian compositor: native EGL/GLES2 initialized, renderer=([^\r\n]+)", evidence)
+    presents = list(re.finditer(r"Symbian compositor: native EGL/GLES2 presented ([1-9]\d*)x([1-9]\d*)", evidence))
+    if not initialized or not presents or not any(item.start() > initialized.start() for item in presents):
+        raise RuntimeError("Missing EGL initialization or presentation")
+    if re.search(r"Symbian compositor:[^\r\n]*(?:failed|software painting)", evidence, re.I):
+        raise RuntimeError("EGL presentation failed")
+    renderer = initialized.group(1)
     raster_evidence = {}
     if suite == "ganesh":
         canvas = "Symbian Skia: Ganesh GLES2 Canvas 2D raster enabled"

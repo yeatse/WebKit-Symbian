@@ -2,6 +2,8 @@
 
 The port targets ARM11 devices running Symbian^3, Anna or Belle. It uses WebKit 2.54.2, C++23, ARMv6, VFPv2 and the softfp ABI. Skia Ganesh paints page tiles and accelerated Canvas 2D into shared BGRA textures. The Skia layer compositor updates damaged regions of a persistent GPU frame and presents it through native EGL/GLES2. Skia CPU surfaces serve software painting and small canvases.
 
+[The browser](../browser/README.md) describes its programs: the browser itself, the engine process, and the library that puts the engine into the phone's own browser.
+
 [Version comparison](VersionComparison.md) describes the adaptation changes and optimization coverage.
 
 ## Requirements
@@ -18,7 +20,7 @@ export JOBS=4
 
 ## Prepare the SDK
 
-These steps install the native interfaces, ARM runtime and math libraries, resource compiler and TLS support used by the port.
+These steps install the native interfaces, ARM runtime and math libraries, resource compiler used by the port.
 
 ```sh
 python3 Tools/Symbian/scripts/apply-sdk-patches.py
@@ -49,19 +51,27 @@ Tools/Symbian/scripts/build-browser.sh
 SIS_VERSION=0.3.0 Tools/Symbian/scripts/package-sis.sh
 ```
 
-`build-webcore.sh` builds WebCore and WebKitLegacy. `build-browser.sh` also prepares the ScreenPlay SDK interfaces. Build logs, dependencies and generated files are stored under `SYMBIAN_WEBKIT_WORK`.
+`build-webcore.sh` builds WebCore and WebKitLegacy; `build-browser.sh` links the browser's programs. Build logs, dependencies and generated files are stored under `SYMBIAN_WEBKIT_WORK`.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
 | `SYMBIAN_JSC_MODE` | `dfg` | JavaScript execution mode: `dfg`, `baseline`, `llint` or `cloop`. Use a separate work directory for each mode. |
-| `BROWSER_PRESENTATION` | `auto` | Native Skia/EGL composition with GPU page tiles and Canvas 2D; ScreenPlay and bitmap surfaces provide software presentation. `screenplay` selects ScreenPlay; `bitmap` selects bitmap presentation. |
-| `ICU_DATA` | `file` | Load ICU data from `C:/resource/icu`. `static` embeds it in the executable. |
+| `PROFILE` | `profile/browser.profdata.xz` if there | Profile for the compiler's optimizations; `none` builds without. |
+| `ICU_DATA` | `file` | Load ICU data from `C:/resource/brwebkit`. `static` embeds it in the executable. |
 | `ICU_LOCALES` | Selected common locales | Space-separated locale list, or `all`. |
 | `OPTIMIZE` | `-Os` | Target compiler optimization flags. |
 | `JOBS` | Host CPU count | Parallel build jobs. |
 | `SYMBIAN_JPEG_PREFIX` | Dependency install directory | libjpeg-turbo headers and static library. |
 
-The package is written to `$SYMBIAN_WEBKIT_WORK/sis/symbian-webkit.sis` and installs on C:. CI also publishes the JavaScriptCore shell `$SYMBIAN_WEBKIT_WORK/build/e32/e32/jsc.exe` as the `jsc` artifact.
+`$SYMBIAN_WEBKIT_WORK/sis` gets three packages, all for C::
+
+| Package | Contents |
+| --- | --- |
+| `symbian-webkit.sis` | The browser, the engine, and what replaces the engine of the phone's own browser |
+| `symbian-webkit-engine.sis` | The engine alone |
+| `BrowserEngine.zip` | The library that makes the phone's own browser use the engine |
+
+The library is [built with Nokia's SDK](../browser/facade/README.md) and committed. CI also publishes the JavaScriptCore shell `$SYMBIAN_WEBKIT_WORK/build/e32/e32/jsc.exe` as the `jsc` artifact.
 
 To sign the package, provide a PEM certificate and private key:
 
@@ -89,6 +99,6 @@ Pass a URL as the second argument to open another page. Runs and screenshots are
 
 ## GitHub Actions
 
-The [Symbian workflow](../../../.github/workflows/symbian.yml) builds source pushes to `*-symbian` branches and uploads `symbian-webkit.sis` as the `sis` artifact. Tags named `symbian-v<version>` publish a release. Repository secrets `SIS_CERTIFICATE` and `SIS_KEY` supply the PEM signing certificate and private key.
+The [Symbian workflow](../../../.github/workflows/symbian.yml) builds source pushes to `*-symbian` branches and uploads the packages as the artifacts `symbian-webkit`, `symbian-webkit-engine` and `BrowserEngine`. Tags named `symbian-v<version>` publish a release. Repository secrets `SIS_CERTIFICATE` and `SIS_KEY` supply the PEM signing certificate and private key.
 
 See [ARM11 JavaScript performance](JavaScriptPerformance.md) for execution workloads and optimization coverage.

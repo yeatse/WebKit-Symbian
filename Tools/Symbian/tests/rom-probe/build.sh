@@ -15,7 +15,7 @@ probe_sdk=${SYMBIAN_SDK_PREFIX:?Set SYMBIAN_SDK_PREFIX to the SDK root}
 python3 "$probe_webkit/Tools/Symbian/scripts/e32-header.py" \
     "$probe_build/e32/romprobe.exe" 0x10000 0x400000 0x10000
 python3 "$probe_webkit/Tools/Symbian/scripts/make-sis.py" --uid 0xE1A5C3B5 \
-    --name "ROM probe" --vendor symbian-webkit --version 1.0.0 \
+    --name "ROM probe" --vendor yeatse --version 1.0.0 \
     --platform 0x20022E6D=S60ProductID --platform 0x20032DE7=S60ProductID \
     --file "$probe_build/e32/romprobe.exe=c:\\sys\\bin\\romprobe.exe" \
     --output "$probe_build/romprobe.sis"

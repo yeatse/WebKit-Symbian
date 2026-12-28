@@ -15,7 +15,7 @@ probe_sdk=${SYMBIAN_SDK_PREFIX:?Set SYMBIAN_SDK_PREFIX to the SDK root}
 python3 "$probe_webkit/Tools/Symbian/scripts/e32-header.py" \
     "$probe_build/e32/jpegprobe.exe" 0x10000 0x6000000 0x40000
 python3 "$probe_webkit/Tools/Symbian/scripts/make-sis.py" --uid 0xE1A5C3B4 \
-    --name "JPEG decode probe" --vendor symbian-webkit --version 1.0.0 \
+    --name "JPEG decode probe" --vendor yeatse --version 1.0.0 \
     --platform 0x20022E6D=S60ProductID --platform 0x20032DE7=S60ProductID \
     --file "$probe_build/e32/jpegprobe.exe=c:\\sys\\bin\\jpegprobe.exe" \
     --output "$probe_build/jpegprobe.sis"

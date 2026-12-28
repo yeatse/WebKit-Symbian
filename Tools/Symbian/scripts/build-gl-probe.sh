@@ -19,7 +19,7 @@ if [ -n "${SIS_CERTIFICATE:-}" ] || [ -n "${SIS_KEY:-}" ]; then
 fi
 mkdir -p "$WORK/sis"
 python3 "$REPO/scripts/make-sis.py" \
-  --uid 0xE1A5C0F1 --name "glprobe" --vendor symbian-webkit \
+  --uid 0xE1A5C0F1 --name "glprobe" --vendor yeatse \
   --version "${SIS_VERSION:-0.3.0}" --output "$WORK/sis/glprobe.sis" \
   --platform 0x20022E6D=S60ProductID --platform 0x20032DE7=S60ProductID "${sign[@]}" \
   --file "$build/e32/glprobe.exe=c:\\sys\\bin\\glprobe.exe" \

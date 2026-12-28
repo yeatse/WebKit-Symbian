@@ -297,7 +297,7 @@ String URL::fileSystemPath() const
         return { };
 
     auto result = decodeEscapeSequencesFromParsedURL(path());
-#if PLATFORM(WIN)
+#if PLATFORM(WIN) || OS(SYMBIAN)
     if (result.startsWith('/'))
         result = result.substring(1);
 #endif

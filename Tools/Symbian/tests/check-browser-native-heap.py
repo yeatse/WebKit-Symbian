@@ -9,17 +9,17 @@ import shlex
 import subprocess
 
 CASES = {
-    "BrowserApp.cpp": {
+    "shell/BrowserApp.cpp": {
         "CUrlBar": "CBrowserAppUi10ConstructLEv",
         "CUrlSuggestions": "CBrowserAppUi10ConstructLEv",
         "CBrowserAppUi": "CBrowserDocument12CreateAppUiLEv",
         "CBrowserDocument": "CBrowserApplication15CreateDocumentLEv",
         "CBrowserApplication": "NewApplicationEv",
     },
-    "WebContainer.cpp": {"CWebContainer": "CWebContainer4NewL"},
-    "RunLoopDriver.cpp": {"CRunLoopDriver": "CRunLoopDriver4NewL", "CWorkTimer": "CRunLoopDriver10ConstructLEv"},
-    "PageList.cpp": {"CPageList": "CPageList4NewL"},
-    "NetworkConnection.cpp": {"CNetworkConnection": "CNetworkConnection4NewL"},
+    "shell/PageView.cpp": {"CPageView": "CPageView4NewL", "CPageQueryDialog": "CPageView10QueryTextL"},
+    "engine/RunLoopDriver.cpp": {"CRunLoopDriver": "CRunLoopDriver4NewL", "CWorkTimer": "CRunLoopDriver10ConstructLEv"},
+    "shell/PageList.cpp": {"CPageList": "CPageList4NewL"},
+    "engine/NetworkConnection.cpp": {"CNetworkConnection": "CNetworkConnection4NewL"},
 }
 FREE = "_ZN4User4FreeEPv"
 ALLOCATIONS = {"_ZN4User6AllocZEi", "_ZN4User7AllocZLEi"}
@@ -53,27 +53,28 @@ def main():
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False)
     entries = json.loads(args.compile_commands.read_text())
-    browser = Path(next(item["file"] for item in entries if item["file"].endswith("/browser/BrowserApp.cpp"))).parent
+    browser = Path(next(item["file"] for item in entries if item["file"].endswith("/browser/shell/BrowserApp.cpp"))).parents[1]
     result = {"status": "FAIL", "kind": "ARM object relocation checks; no guest execution",
               "compile_commands_sha256": digest(args.compile_commands), "objects": [], "classes": [],
               "headers": [{"name": name, "sha256": digest(browser / name)} for name in
-                          ("NativeHeapDelete.h", "WebContainer.h", "RunLoopDriver.h", "PageList.h", "NetworkConnection.h")]}
+                          ("NativeHeapDelete.h", "shell/PageView.h", "engine/RunLoopDriver.h", "shell/PageList.h", "engine/NetworkConnection.h")]}
     try:
         for source, cases in CASES.items():
             entry = next(item for item in entries if item["file"].endswith("/browser/" + source))
             command = entry.get("arguments") or shlex.split(entry["command"])
             command = list(command)
-            obj = args.output / (source + ".o")
+            name = Path(source).name
+            obj = args.output / (name + ".o")
             command[command.index("-o") + 1] = str(obj)
             completed = subprocess.run(command, cwd=entry["directory"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            (args.output / (source + ".compile.log")).write_bytes(completed.stdout)
+            (args.output / (name + ".compile.log")).write_bytes(completed.stdout)
             if completed.returncode:
                 raise RuntimeError(source + " ARM compilation failed")
             header = subprocess.check_output([args.readelf, "-h", str(obj)], text=True)
             if not re.search(r"Machine:\s+ARM\s*$", header, re.M):
                 raise RuntimeError(source + " is not an ARM object")
             text = subprocess.check_output([args.readelf, "-rW", str(obj)], text=True)
-            (args.output / (source + ".relocations.txt")).write_text(text)
+            (args.output / (name + ".relocations.txt")).write_text(text)
             sections = relocations(text)
             result["objects"].append({"source": source, "source_sha256": digest(Path(entry["file"])), "object_sha256": digest(obj)})
             for name, allocator in cases.items():
@@ -94,7 +95,7 @@ def main():
         result["error"] = str(error)
     finally:
         (args.output / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
-    print(f"{result['status']}: {len(result['classes'])}/10 native classes; {args.output}")
+    print(f"{result['status']}: {len(result['classes'])}/{sum(map(len, CASES.values()))} native classes; {args.output}")
     if result["status"] != "PASS":
         print(result["error"])
         return 1

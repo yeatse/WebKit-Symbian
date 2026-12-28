@@ -2,9 +2,10 @@
 # Static ARMv6 builds of the libraries WebCore needs beyond the SDK's own
 # (FreeType, libpng, zlib, mbedTLS): libjpeg-turbo, HarfBuzz,
 # libxml2, libxslt, SQLite, fontconfig, WOFF2/Brotli decoders, libpsl, libwebp,
-# nghttp2 and the TLS client (tls/). Installed into $DEPS_DIR/install.
+# nghttp2, the TLS client (tls/) and the fast runtime (runtime/). Installed into $DEPS_DIR/install.
 #
 #   scripts/build-deps.sh [NAME...]     default: all, in dependency order
+PROFILE=none  # of the engine
 . "$(dirname "$0")/common.sh"
 require_sdk
 src=$DEPS_DIR/src
@@ -301,6 +302,8 @@ build_tls() {
   cp "$DEPS_DIR/tls/libtlsclient.a" "$P/lib/"
 }
 
+build_runtime() { "$REPO/scripts/build-runtime.sh"; }
+
 # One library per process, so set -e applies inside build_NAME (it does not in
 # a command list joined with ||).
 if [ "${1:-}" = --one ]; then
@@ -308,7 +311,7 @@ if [ "${1:-}" = --one ]; then
   "build_$2"
   exit
 fi
-all=(jpeg sqlite libxml2 libxslt fontconfig harfbuzz woff2 libpsl webp nghttp2 tls)
+all=(jpeg sqlite libxml2 libxslt fontconfig harfbuzz woff2 libpsl webp nghttp2 tls runtime)
 sdk_pkgconfig
 for name in "${@:-${all[@]}}"; do
   step "$name"

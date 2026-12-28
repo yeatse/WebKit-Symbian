@@ -9,14 +9,11 @@ python3 Tools/Symbian/tests/run-browser-graphics-tests.py /path/to/browser.exe \
   --suite all --output /tmp/graphics-results
 ```
 
-Use `--suite compositing`, `--suite webgl`, `--suite ganesh`, `--suite skia` or
-`--suite screenplay` to select one page. Ganesh checks GPU drawing, pixel
+Use `--suite compositing`, `--suite webgl`, `--suite ganesh` or `--suite skia` to
+select one page. Ganesh checks GPU drawing, pixel
 readback and Canvas 2D copies between GPU and CPU surfaces, and requires native
 Ganesh Canvas and layer rasterization markers. The colored scene shows red
 above blue, with a green stripe on the left; its two copies retain that layout.
-
-The default `auto` browser uses EGL for the compositing, WebGL, Ganesh and Skia pages.
-Use the `screenplay` presentation build for the ScreenPlay suite.
 
 The Skia suite exercises transformed layers, opacity, clipping, a mask,
 filters, Canvas 2D and WebGL, then moves, removes and resizes layers and
@@ -28,6 +25,5 @@ target repainting.
 
 Passing results include every page check, native surface presentation, browser
 logs and a PNG screenshot. Review the screenshots using the
-[compositing](compositing.md), [WebGL](webgl.md) and
-[ScreenPlay](screenplay.html) fixtures. Each output directory contains
+[compositing](compositing.md) and [WebGL](webgl.md) fixtures. Each output directory contains
 `result.json` and the selected suite's logs and screenshot.

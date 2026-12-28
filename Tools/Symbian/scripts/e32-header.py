@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Sets memory limits, import versions and an optional floating-point
-requirement in E32.
+"""Sets memory limits, versions and an optional floating-point requirement in
+an E32 image.
 
 Usage: e32-header.py IMAGE HEAP_MIN HEAP_MAX STACK [--fpu=vfpv2]
-                     [--import-version=DLL=MAJOR]...
+                     [--version=MAJOR.MINOR] [--import-version=DLL=MAJOR]...
+                     [--capabilities=MASK]
 
 The SDK image flow writes the EKA2 defaults (4 KB to 1 MB heap, 64 KB stack),
 far too small for JavaScriptCore. The header CRC is updated afterwards: a
@@ -23,12 +24,14 @@ import struct
 from e32_identity import CODE_OFFSET, HEADER_CRC, header_crc
 
 HEAP_SIZE_MIN = 0x38  # iHeapSizeMin, then iHeapSizeMax and iStackSize
+MODULE_VERSION = 0x18  # iModuleVersion
 IMAGE_FLAGS = 0x2C  # iFlags
 HARDWARE_FLOATING_POINT_MASK = 0x00F00000
 HARDWARE_FLOATING_POINT_VFPV2 = 0x00100000
 IMPORT_OFFSET = 0x6C  # iImportOffset, then iCodeRelocOffset and iDataRelocOffset
 DLL_COUNT = 0x54  # iDllRefTableCount
 COMPRESSION = 0x1C  # iCompressionType
+CAPABILITIES = 0x88  # the low word of iS.iCaps
 UNCOMPRESSED_SIZE = 0x7C  # iUncompressedSize
 # Major versions other than Symbian's usual 10: the Open C libraries.
 IMPORT_VERSIONS = {name: 1 for name in ("libc", "libm", "libpthread", "libdl")}
@@ -76,13 +79,20 @@ def import_version(value):
     return name.lower(), int(major)
 
 
+def module_version(value):
+    major, minor = value.split(".")
+    return int(major) << 16 | int(minor)
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("image")
 for name in ("heap_min", "heap_max", "stack"):
     parser.add_argument(name, type=lambda value: int(value, 0))
 parser.add_argument("--fpu", choices=("vfpv2",), help="declare the image's hardware FP requirement")
+parser.add_argument("--version", type=module_version, metavar="MAJOR.MINOR", help="the image's own version")
 parser.add_argument("--import-version", type=import_version, action="append", default=[],
                     metavar="DLL=MAJOR", help="the major version of an imported DLL")
+parser.add_argument("--capabilities", type=lambda value: int(value, 0), help="a bit per TCapability")
 args = parser.parse_args()
 path = args.image
 image = bytearray(open(path, "rb").read())
@@ -92,6 +102,10 @@ header_size = struct.unpack_from("<I", image, CODE_OFFSET)[0]
 if not CODE_OFFSET + 4 <= header_size <= len(image):
     parser.error(f"{path}: invalid E32 header size")
 struct.pack_into("<III", image, HEAP_SIZE_MIN, args.heap_min, args.heap_max, args.stack)
+if args.version:
+    struct.pack_into("<I", image, MODULE_VERSION, args.version)
+if args.capabilities is not None:
+    struct.pack_into("<I", image, CAPABILITIES, args.capabilities)
 if args.fpu == "vfpv2":
     # The ARMv6 engine and generated JIT code use VFPv2 with base AAPCS.
     # Static-library attributes can be absent from the final ELF, and JIT

@@ -20,7 +20,7 @@ for stream in avc-high-ipp-1280x720 avc-main-640x360 avc-high-1280x720 avc-high-
     done
 done
 python3 "$webkit/Tools/Symbian/scripts/make-sis.py" --uid 0xE1A5C3B7 \
-    --name "DevVideo surface" --vendor symbian-webkit --version 1.0.0 \
+    --name "DevVideo surface" --vendor yeatse --version 1.0.0 \
     --platform 0x20022E6D=S60ProductID --platform 0x20032DE7=S60ProductID \
     "${files[@]}" --output "$build/devvideosurface.sis"
 sha256sum "$build/e32/devvideosurface.exe" "$build/devvideosurface.sis"

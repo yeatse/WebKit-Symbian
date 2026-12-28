@@ -11,8 +11,8 @@ mkdir -p "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 export EKA2L1_DATA=${EKA2L1_DATA:-$XDG_DATA_HOME/EKA2L1/data}
 export SYMBIAN_BROWSER_WORK=$WORK SYMBIAN_BROWSER_TESTS=$REPO/tests
-export SYMBIAN_BROWSER_PAGE=$REPO/browser/test.html
-export SYMBIAN_BROWSER_FONTCONFIG=$REPO/resources/fonts.conf
+export SYMBIAN_BROWSER_PAGE=$REPO/browser/shell/test.html
+export SYMBIAN_BROWSER_FONTCONFIG=$REPO/browser/engine/fonts.conf
 export SYMBIAN_BROWSER_ICU=$ICU_DIR/install/share/icu/icudt70l.dat
 export SYMBIAN_BROWSER_CLOSE_WINDOW=$REPO/eka2l1/close-emulator-window.py
 python3 - "$@" <<'PY'
@@ -38,11 +38,11 @@ work=Path(os.environ['SYMBIAN_BROWSER_WORK'])
 runs=work/'runs';runs.mkdir(parents=True,exist_ok=True)
 run=Path(tempfile.mkdtemp(prefix='browser-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ-'),dir=runs))
 c=data/'drives/c'
-for directory in ['sys/bin','Data/WebKit','private/10003a3f/import/apps','resource/apps','resource/icu','resource/fontconfig']:
+for directory in ['sys/bin','Data/WebKit','private/10003a3f/import/apps','resource/apps','resource/brwebkit']:
     (c/directory).mkdir(parents=True,exist_ok=True)
-for src,dst in [(exe,'sys/bin/browser.exe'),(exe.parent/'browser_reg.rsc','private/10003a3f/import/apps/browser_reg.rsc'),(exe.parent/'browser_loc.rsc','resource/apps/browser_loc.rsc'),(exe.parent/'browser_ui.rsc','resource/apps/browser_ui.rsc'),(Path(os.environ['SYMBIAN_BROWSER_ICU']),'resource/icu/icudt70l.dat'),(Path(os.environ['SYMBIAN_BROWSER_PAGE']),'Data/WebKit/test.html')]:
+for src,dst in [(exe,'sys/bin/browser.exe'),(exe.parent/'brwebkit.exe','sys/bin/brwebkit.exe'),(exe.parent/'browser_aif.mif','resource/apps/browser_aif.mif'),(exe.parent/'browser_reg.rsc','private/10003a3f/import/apps/browser_reg.rsc'),(exe.parent/'browser_loc.rsc','resource/apps/browser_loc.rsc'),(exe.parent/'browser_ui.rsc','resource/apps/browser_ui.rsc'),(Path(os.environ['SYMBIAN_BROWSER_ICU']),'resource/brwebkit/icudt70l.dat'),(Path(os.environ['SYMBIAN_BROWSER_PAGE']),'Data/WebKit/test.html')]:
     shutil.copy2(src,c/dst)
-shutil.copy2(Path(os.environ['SYMBIAN_BROWSER_FONTCONFIG']),c/'resource/fontconfig/fonts.conf')
+shutil.copy2(Path(os.environ['SYMBIAN_BROWSER_FONTCONFIG']),c/'resource/brwebkit/fonts.conf')
 for page in Path(os.environ['SYMBIAN_BROWSER_TESTS']).glob('*.html'):
     shutil.copy2(page,c/'Data/WebKit'/page.name)
 for name in ['log.txt','log.old.txt','curl.txt']:

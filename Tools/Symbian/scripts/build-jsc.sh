@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Configures and builds the JSCOnly port (static JavaScriptCore + jsc shell)
 # for ARM11; SYMBIAN_JSC_MODE selects dfg (default), baseline, llint or cloop.
+PROFILE=none  # of the engine
 . "$(dirname "$0")/common.sh"
 require_sdk
 I=$ICU_DIR/install

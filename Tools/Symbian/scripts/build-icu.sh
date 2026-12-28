@@ -4,6 +4,7 @@
 # retains UTS #46 domain-name data and selected locales (see icu-filter.py and ICU_LOCALES)
 # and either installed as icudt70l.dat for ICU to read at run time from
 # ICU_DATA_DIR (ICU_DATA=file) or linked in as libicudata.a (ICU_DATA=static).
+PROFILE=none  # of the engine
 . "$(dirname "$0")/common.sh"
 require_sdk
 src=$ICU_DIR/src

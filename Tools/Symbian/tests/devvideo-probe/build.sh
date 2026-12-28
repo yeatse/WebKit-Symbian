@@ -20,7 +20,7 @@ for fixture in "$probe_build"/fixtures/*; do
     files+=(--file "$fixture=c:\\data\\devvideoprobe\\$(basename "$fixture")")
 done
 python3 "$probe_webkit/Tools/Symbian/scripts/make-sis.py" --uid 0xE1A5C3B6 \
-    --name "DevVideo probe" --vendor symbian-webkit --version 1.0.0 \
+    --name "DevVideo probe" --vendor yeatse --version 1.0.0 \
     --platform 0x20022E6D=S60ProductID --platform 0x20032DE7=S60ProductID \
     "${files[@]}" --output "$probe_build/devvideoprobe.sis"
 sha256sum "$probe_build/e32/devvideoprobe.exe" "$probe_build/devvideoprobe.sis"
