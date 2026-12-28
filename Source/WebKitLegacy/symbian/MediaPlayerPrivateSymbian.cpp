@@ -94,6 +94,9 @@ public:
         return m_player && m_player->showsHole();
     }
 
+    // Without a picture there is nothing to draw.
+    bool sceneTiles(TextureMapper&, Vector<SceneTile>&) final { return true; }
+
     void didPaintSkiaHole(const IntRect& rect) final
     {
         if (m_player)

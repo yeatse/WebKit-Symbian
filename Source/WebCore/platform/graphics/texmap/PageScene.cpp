@@ -115,6 +115,26 @@ void PageSceneBuilder::addColor(const Color& color, const TransformationMatrix& 
     m_scene.quads.append(WTF::move(quad));
 }
 
+bool PageSceneBuilder::addHole(const TransformationMatrix& transform, const FloatRect& rect, float opacity, const Place& place)
+{
+    if (place.group != PageScene::fixedGroup || place.mask >= 0 || opacity < 1 || !transform.isAffine() || transform.b() || transform.c())
+        return false;
+    const FloatRect mapped = transform.mapRect(rect);
+    for (int i = place.clip; i >= 0; i = m_scene.clips[i].parent) {
+        auto& clip = m_scene.clips[i];
+        // The box of the whole document cuts nothing off.
+        if (clip.radius || (clip.group != PageScene::fixedGroup && !clip.rect.contains(mapped)))
+            return false;
+    }
+    PageScene::Quad quad;
+    mapRect(transform, rect, quad.points);
+    quad.blends = false;
+    quad.group = place.group;
+    quad.clip = place.clip;
+    m_scene.quads.append(WTF::move(quad));
+    return true;
+}
+
 std::optional<int> PageSceneBuilder::addClip(const TransformationMatrix& transform, const FloatRoundedRect& rounded, unsigned group, int parent)
 {
     auto& rect = rounded.rect();

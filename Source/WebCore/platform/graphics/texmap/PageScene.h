@@ -121,6 +121,9 @@ public:
     void lacks(ASCIILiteral, const TransformationMatrix&, const FloatRect&);
     void addTexture(BitmapTexture&, const TransformationMatrix&, const FloatRect&, float opacity, bool blends, const Place&);
     void addColor(const Color&, const TransformationMatrix&, const FloatRect&, float opacity, const Place&);
+    // Transparent pixels over all that is below. False when the scene cannot keep
+    // them in place: what shows through does not follow the thread's scrolling.
+    bool addHole(const TransformationMatrix&, const FloatRect&, float opacity, const Place&);
     // rect is that of the texture. False when it cannot be one.
     bool addMask(BitmapTexture&, const TransformationMatrix&, const FloatRect&, Place&);
     std::optional<int> addClip(const TransformationMatrix&, const FloatRoundedRect&, unsigned group, int parent);

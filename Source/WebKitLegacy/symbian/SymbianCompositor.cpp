@@ -1101,6 +1101,9 @@ auto SymbianCompositor::presentOnThread() -> ThreadResult
     // A page that goes back and forth would pass the window every frame.
     constexpr Seconds pause = 250_ms;
     auto now = MonotonicTime::now();
+#if ENABLE(VIDEO)
+    MediaPlayerPrivateSymbian::willComposite(m_view.pageIdentifier());
+#endif
     RefPtr scene = createScene();
     if (!scene) {
         if (m_threadHasWindow)
@@ -1117,7 +1120,7 @@ auto SymbianCompositor::presentOnThread() -> ThreadResult
         return ThreadResult::NotPresented;
     downcast<GraphicsLayerTextureMapper>(*m_root).layer().dropSkiaDamage();
 #if ENABLE(VIDEO)
-    m_view.setVideoUnderlayVisible(false);
+    m_view.setVideoUnderlayVisible(MediaPlayerPrivateSymbian::didComposite(m_view.pageIdentifier(), IntRect(IntPoint(), m_view.size())));
 #endif
     if (m_presentedScene && m_presentedScene->looksLike(*scene))
         return ThreadResult::Unchanged;

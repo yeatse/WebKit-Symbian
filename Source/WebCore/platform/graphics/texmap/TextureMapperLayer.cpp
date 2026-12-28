@@ -381,7 +381,12 @@ void TextureMapperLayer::addToScene(PageSceneBuilder& builder, TextureMapper& ma
                 builder.addColor(m_state.solidColor, transform, contents, opacity, contentsPlace);
             else if (!m_state.contentsTileSize.isEmpty() && m_state.contentsTileSize != contents.size())
                 builder.lacks("a tiled image"_s, transform, contents);
-            else if (m_contentsLayer->sceneTiles(mapper, tiles))
+            else if (m_contentsLayer->isSkiaHolePunch()) {
+                if (builder.addHole(transform, contents, opacity, contentsPlace))
+                    m_contentsLayer->didPaintSkiaHole(enclosingIntRect(transform.mapRect(contents)));
+                else
+                    builder.lacks("a video that moves with the page"_s, transform, contents);
+            } else if (m_contentsLayer->sceneTiles(mapper, tiles))
                 addTiles(contents, contentsPlace, true);
             else
                 builder.lacks("a canvas or video"_s, transform, contents);
