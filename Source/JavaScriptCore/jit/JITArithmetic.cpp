@@ -571,6 +571,44 @@ void JIT::emitSlow_op_mod(const JSInstruction*, Vector<SlowCaseEntry>::iterator&
     slowPathCall.call();
 }
 
+#elif CPU(ARM_TRADITIONAL)
+
+void JIT::emit_op_mod(const JSInstruction* currentInstruction)
+{
+    auto bytecode = currentInstruction->as<OpMod>();
+    VirtualRegister op1 = bytecode.m_lhs;
+    VirtualRegister op2 = bytecode.m_rhs;
+
+    // Non-negative integers. No processor of this kind divides them.
+    emitGetVirtualRegister(op1, jsRegT10);
+    addSlowCase(branchIfNotInt32(jsRegT10));
+    addSlowCase(branch32(LessThan, jsRegT10.payloadGPR(), TrustedImm32(0)));
+    if (int32_t divisor = isOperandConstantInt(op2) ? getOperandConstantInt(op2) : 0; divisor > 0 && hasOneBitSet(divisor))
+        and32(Imm32(divisor - 1), jsRegT10.payloadGPR());
+    else {
+        emitGetVirtualRegister(op2, jsRegT32);
+        addSlowCase(branchIfNotInt32(jsRegT32));
+        addSlowCase(branch32(LessThanOrEqual, jsRegT32.payloadGPR(), TrustedImm32(0)));
+        Jump isSmaller = branch32(LessThan, jsRegT10.payloadGPR(), jsRegT32.payloadGPR());
+        convertInt32ToDouble(jsRegT10.payloadGPR(), fpRegT0);
+        convertInt32ToDouble(jsRegT32.payloadGPR(), fpRegT1);
+        divDouble(fpRegT0, fpRegT1, fpRegT0);
+        truncateDoubleToInt32(fpRegT0, regT4);
+        mul32(jsRegT32.payloadGPR(), regT4);
+        sub32(regT4, jsRegT10.payloadGPR());
+        isSmaller.link(this);
+    }
+    emitPutVirtualRegister(bytecode.m_dst, jsRegT10);
+}
+
+void JIT::emitSlow_op_mod(const JSInstruction*, Vector<SlowCaseEntry>::iterator& iter)
+{
+    linkAllSlowCases(iter);
+
+    JITSlowPathCall slowPathCall(this, slow_path_mod);
+    slowPathCall.call();
+}
+
 #else // CPU(X86_64) || CPU(ARM64)
 
 void JIT::emit_op_mod(const JSInstruction*)
@@ -669,7 +707,8 @@ void JIT::emitBitBinaryOpFastPath(const JSInstruction* currentInstruction)
     VirtualRegister op2 = bytecode.m_rhs;
 
     constexpr JSValueRegs leftRegs = jsRegT10;
-    constexpr JSValueRegs rightRegs = jsRegT32;
+    constexpr bool isCommutative = Op::opcodeID == op_bitand || Op::opcodeID == op_bitor || Op::opcodeID == op_bitxor;
+    const JSValueRegs rightRegs = isCommutative && isOperandConstantInt(op1) ? jsRegT10 : jsRegT32;
     constexpr JSValueRegs resultRegs = leftRegs;
     constexpr GPRReg scratchGPR = regT4;
 
@@ -703,6 +742,46 @@ void JIT::emitBitBinaryOpFastPath(const JSInstruction* currentInstruction)
 
     addSlowCase(gen.slowPathJumpList());
 }
+
+#if CPU(ARM_TRADITIONAL)
+// A double with a constant, as in x | 0.
+template<typename Op>
+void JIT::emitBitBinaryOpSlowPath(const JSInstruction* currentInstruction, Vector<SlowCaseEntry>::iterator& iter, SlowPathFunction slowPath)
+{
+    auto bytecode = currentInstruction->as<Op>();
+    linkAllSlowCases(iter);
+
+    JumpList done;
+    const bool leftIsConstant = isOperandConstantInt(bytecode.m_lhs);
+    if (leftIsConstant || isOperandConstantInt(bytecode.m_rhs)) {
+        const int32_t constant = getOperandConstantInt(leftIsConstant ? bytecode.m_lhs : bytecode.m_rhs);
+        const GPRReg resultGPR = regT4;
+        JumpList notHere;
+        notHere.append(branchIfNotDoubleKnownNotInt32(jsRegT10));
+        unboxDouble(jsRegT10, fpRegT0);
+        notHere.append(branchTruncateDoubleToInt32(fpRegT0, resultGPR));
+        move(resultGPR, jsRegT10.payloadGPR());
+        if constexpr (Op::opcodeID == op_bitand)
+            and32(Imm32(constant), jsRegT10.payloadGPR());
+        else if constexpr (Op::opcodeID == op_bitxor)
+            xor32(Imm32(constant), jsRegT10.payloadGPR());
+        else if (constant)
+            or32(Imm32(constant), jsRegT10.payloadGPR());
+        boxInt32(jsRegT10.payloadGPR(), jsRegT10);
+        emitPutVirtualRegister(bytecode.m_dst, jsRegT10);
+        done.append(jump());
+        notHere.link(this);
+    }
+
+    JITSlowPathCall slowPathCall(this, slowPath);
+    slowPathCall.call();
+    done.link(this);
+}
+
+template void JIT::emitBitBinaryOpSlowPath<OpBitand>(const JSInstruction*, Vector<SlowCaseEntry>::iterator&, SlowPathFunction);
+template void JIT::emitBitBinaryOpSlowPath<OpBitor>(const JSInstruction*, Vector<SlowCaseEntry>::iterator&, SlowPathFunction);
+template void JIT::emitBitBinaryOpSlowPath<OpBitxor>(const JSInstruction*, Vector<SlowCaseEntry>::iterator&, SlowPathFunction);
+#endif
 
 void JIT::emit_op_bitnot(const JSInstruction* currentInstruction)
 {

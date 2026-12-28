@@ -603,6 +603,10 @@ namespace JSC {
         void emitSlow_op_enter(const JSInstruction*, Vector<SlowCaseEntry>::iterator&);
         void emitSlow_op_check_traps(const JSInstruction*, Vector<SlowCaseEntry>::iterator&);
         void emitSlow_op_mod(const JSInstruction*, Vector<SlowCaseEntry>::iterator&);
+#if CPU(ARM_TRADITIONAL)
+        template<typename Op>
+        void emitBitBinaryOpSlowPath(const JSInstruction*, Vector<SlowCaseEntry>::iterator&, SlowPathFunction);
+#endif
         void emitSlow_op_pow(const JSInstruction*, Vector<SlowCaseEntry>::iterator&);
         void emitSlow_op_mul(const JSInstruction*, Vector<SlowCaseEntry>::iterator&);
         void emitSlow_op_negate(const JSInstruction*, Vector<SlowCaseEntry>::iterator&);

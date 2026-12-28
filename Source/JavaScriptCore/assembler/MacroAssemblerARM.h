@@ -125,7 +125,7 @@ public:
 
     void add32(TrustedImm32 imm, RegisterID dest)
     {
-        m_assembler.adds(dest, dest, m_assembler.getImm(imm.m_value, addressTempRegister));
+        add32(dest, imm, dest);
     }
 
     void add32(AbsoluteAddress src, RegisterID dest)
@@ -143,7 +143,12 @@ public:
 
     void add32(RegisterID src, TrustedImm32 imm, RegisterID dest)
     {
-        m_assembler.adds(dest, src, m_assembler.getImm(imm.m_value, addressTempRegister));
+        // INT_MIN is its own negation, but not the same to the overflow flag.
+        ARMWord negated = -static_cast<ARMWord>(imm.m_value);
+        if (ARMAssembler::getOp2(imm.m_value) == ARMAssembler::InvalidImmediate && ARMAssembler::getOp2(negated) != ARMAssembler::InvalidImmediate)
+            m_assembler.subs(dest, src, ARMAssembler::getOp2(negated));
+        else
+            m_assembler.adds(dest, src, m_assembler.getImm(imm.m_value, addressTempRegister));
     }
 
     void getEffectiveAddress(BaseIndex address, RegisterID dest)
@@ -1212,6 +1217,27 @@ public:
 
     void add32(TrustedImm32 imm, RegisterID src, RegisterID dest)
     {
+        // One or two instructions for most distances in a frame. Nothing uses the
+        // stack between the two if dest is its pointer.
+        auto tryAdd = [&](ARMWord value, bool negated) {
+            auto emit = [&](RegisterID from, ARMWord op2) {
+                negated ? m_assembler.sub(dest, from, op2) : m_assembler.add(dest, from, op2);
+            };
+            ARMWord op2 = ARMAssembler::getOp2(value);
+            if (op2 != ARMAssembler::InvalidImmediate) {
+                emit(src, op2);
+                return true;
+            }
+            ARMWord low = value & (0xffu << (WTF::ctz(value) & ~1));
+            ARMWord highOp2 = ARMAssembler::getOp2(value - low);
+            if (highOp2 == ARMAssembler::InvalidImmediate)
+                return false;
+            emit(src, highOp2);
+            emit(dest, ARMAssembler::getOp2(low));
+            return true;
+        };
+        if (tryAdd(imm.m_value, false) || tryAdd(-static_cast<ARMWord>(imm.m_value), true))
+            return;
         m_assembler.add(dest, src, m_assembler.getImm(imm.m_value, addressTempRegister));
     }
 
@@ -1576,6 +1602,44 @@ public:
         storeDouble(fpTempRegister, dest);
     }
 
+    // What LDRD and STRD can take.
+    static bool isRegisterPair(RegisterID first, RegisterID second)
+    {
+        return !(first & 1) && second == first + 1 && first < ARMRegisters::r14;
+    }
+
+    // Write both words with one instruction, so that no other thread of the
+    // core sees half of a value.
+    template<typename First, typename Second, typename Destination>
+    void storePairAtomic32(First first, Second second, Destination dest)
+    {
+        if constexpr (std::is_same_v<First, RegisterID> && std::is_same_v<Second, RegisterID> && !std::is_pointer_v<Destination>) {
+            if (isRegisterPair(first, second)) {
+                if constexpr (std::is_same_v<Destination, BaseIndex>) {
+                    m_assembler.add(dataTempRegister, dest.base, m_assembler.lsl(dest.index, static_cast<int>(dest.scale)));
+                    storePair32(first, second, Address(dataTempRegister, dest.offset));
+                } else
+                    storePair32(first, second, dest);
+                return;
+            }
+        }
+        auto inRegister = [&](auto value, RegisterID scratch) {
+            if constexpr (std::is_same_v<decltype(value), RegisterID>)
+                return value;
+            else {
+                move(value, scratch);
+                return scratch;
+            }
+        };
+        RegisterID low = inRegister(first, addressTempRegister);
+        RegisterID high = inRegister(second, dataTempRegister);
+        m_assembler.vmov(fpTempRegister, low, high);
+        if constexpr (std::is_pointer_v<Destination>)
+            storeDouble(fpTempRegister, TrustedImmPtr(dest));
+        else
+            storeDouble(fpTempRegister, dest);
+    }
+
     void loadPair32(BaseIndex src, RegisterID dest1, RegisterID dest2)
     {
         m_assembler.add(dataTempRegister, src.base, m_assembler.lsl(src.index, static_cast<int>(src.scale)));
@@ -1597,6 +1661,10 @@ public:
     void loadPair32(Address src, RegisterID dest1, RegisterID dest2)
     {
         ASSERT(dest1 != dest2);
+        if (isRegisterPair(dest1, dest2) && src.offset >= -0xff && src.offset <= 0xff) {
+            m_assembler.dataTransfer16(ARMAssembler::LoadPair32, dest1, src.base, src.offset);
+            return;
+        }
         if (src.base == dest1) {
             load32(src.withOffset(4), dest2);
             load32(src, dest1);
@@ -1609,6 +1677,10 @@ public:
     void storePair32(RegisterID src1, RegisterID src2, RegisterID dest, TrustedImm32 offset) { storePair32(src1, src2, Address(dest, offset.m_value)); }
     void storePair32(RegisterID src1, RegisterID src2, Address dest)
     {
+        if (isRegisterPair(src1, src2)) {
+            m_assembler.dataTransfer16(ARMAssembler::StorePair32, src1, dest.base, dest.offset);
+            return;
+        }
         store32(src1, dest);
         store32(src2, dest.withOffset(4));
     }

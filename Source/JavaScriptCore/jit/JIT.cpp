@@ -582,9 +582,21 @@ void JIT::privateCompileSlowCases()
         DEFINE_SLOWCASE_SLOW_OP(inc)
         DEFINE_SLOWCASE_SLOW_OP(dec)
         DEFINE_SLOWCASE_SLOW_OP(bitnot)
+#if CPU(ARM_TRADITIONAL)
+        case op_bitand:
+            emitBitBinaryOpSlowPath<OpBitand>(currentInstruction, iter, slow_path_bitand);
+            break;
+        case op_bitor:
+            emitBitBinaryOpSlowPath<OpBitor>(currentInstruction, iter, slow_path_bitor);
+            break;
+        case op_bitxor:
+            emitBitBinaryOpSlowPath<OpBitxor>(currentInstruction, iter, slow_path_bitxor);
+            break;
+#else
         DEFINE_SLOWCASE_SLOW_OP(bitand)
         DEFINE_SLOWCASE_SLOW_OP(bitor)
         DEFINE_SLOWCASE_SLOW_OP(bitxor)
+#endif
         DEFINE_SLOWCASE_SLOW_OP(lshift)
         DEFINE_SLOWCASE_SLOW_OP(rshift)
         DEFINE_SLOWCASE_SLOW_OP(urshift)

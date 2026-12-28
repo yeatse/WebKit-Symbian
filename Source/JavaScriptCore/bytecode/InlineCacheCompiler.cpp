@@ -2542,6 +2542,31 @@ void InlineCacheCompiler::generateWithGuard(unsigned index, AccessCase& accessCa
         jit.load8(CCallHelpers::Address(baseGPR, JSCell::indexingTypeAndMiscOffset()), scratchGPR);
         jit.and32(CCallHelpers::TrustedImm32(IndexingShapeMask), scratchGPR);
 
+#if USE(JSVALUE32_64)
+        switch (accessCase.m_type) {
+        case AccessCase::IndexedInt32Load:
+        case AccessCase::IndexedContiguousLoad:
+        case AccessCase::IndexedInt32InHit:
+        case AccessCase::IndexedContiguousInHit: {
+            // Needs no further scratch register, which would have to be pushed.
+            bool isInt32 = accessCase.m_type == AccessCase::IndexedInt32Load || accessCase.m_type == AccessCase::IndexedInt32InHit;
+            fallThrough.append(jit.branch32(CCallHelpers::NotEqual, scratchGPR, CCallHelpers::TrustedImm32(isInt32 ? Int32Shape : ContiguousShape)));
+            jit.loadPtr(CCallHelpers::Address(baseGPR, JSObject::butterflyOffset()), scratchGPR);
+            m_failAndIgnore.append(jit.branch32(CCallHelpers::AboveOrEqual, propertyGPR, CCallHelpers::Address(scratchGPR, Butterfly::offsetOfPublicLength())));
+            jit.getEffectiveAddress(CCallHelpers::BaseIndex(scratchGPR, propertyGPR, CCallHelpers::TimesEight), scratchGPR);
+            m_failAndIgnore.append(jit.branch32(CCallHelpers::Equal, CCallHelpers::Address(scratchGPR, TagOffset), CCallHelpers::TrustedImm32(JSValue::EmptyValueTag)));
+            if (forInBy(accessCase.m_type))
+                jit.moveTrustedValue(jsBoolean(true), valueRegs);
+            else
+                jit.loadValue(CCallHelpers::Address(scratchGPR), valueRegs);
+            succeed();
+            return;
+        }
+        default:
+            break;
+        }
+#endif
+
         auto allocator = makeDefaultScratchAllocator(scratchGPR);
 
         GPRReg scratch2GPR = allocator.allocateScratchGPR();
@@ -2664,6 +2689,32 @@ void InlineCacheCompiler::generateWithGuard(unsigned index, AccessCase& accessCa
         jit.and32(CCallHelpers::TrustedImm32(IndexingShapeMask), scratchGPR);
 
         CCallHelpers::JumpList isOutOfBounds;
+
+#if USE(JSVALUE32_64)
+        if (accessCase.m_type == AccessCase::IndexedInt32Store || accessCase.m_type == AccessCase::IndexedContiguousStore) {
+            // Needs no further scratch register, which would have to be pushed.
+            bool isInt32 = accessCase.m_type == AccessCase::IndexedInt32Store;
+            fallThrough.append(jit.branch32(CCallHelpers::NotEqual, scratchGPR, CCallHelpers::TrustedImm32(isInt32 ? Int32Shape : ContiguousShape)));
+            jit.loadPtr(CCallHelpers::Address(baseGPR, JSObject::butterflyOffset()), scratchGPR);
+            isOutOfBounds.append(jit.branch32(CCallHelpers::AboveOrEqual, propertyGPR, CCallHelpers::Address(scratchGPR, Butterfly::offsetOfPublicLength())));
+            auto storeResult = jit.label();
+            if (isInt32)
+                m_failAndRepatch.append(jit.branchIfNotInt32(valueRegs));
+            // WriteBarrier must be emitted in the embedder side.
+            jit.storeValue(valueRegs, CCallHelpers::BaseIndex(scratchGPR, propertyGPR, CCallHelpers::TimesEight));
+            succeed();
+
+            isOutOfBounds.link(&jit);
+            m_failAndIgnore.append(jit.branch32(CCallHelpers::AboveOrEqual, propertyGPR, CCallHelpers::Address(scratchGPR, Butterfly::offsetOfVectorLength())));
+            if (m_propertyCache.m_arrayProfileGPR != InvalidGPRReg)
+                jit.or32(CCallHelpers::TrustedImm32(static_cast<uint32_t>(ArrayProfileFlag::MayStoreHole)), CCallHelpers::Address(m_propertyCache.m_arrayProfileGPR, ArrayProfile::offsetOfArrayProfileFlags()));
+            jit.add32(CCallHelpers::TrustedImm32(1), propertyGPR);
+            jit.store32(propertyGPR, CCallHelpers::Address(scratchGPR, Butterfly::offsetOfPublicLength()));
+            jit.sub32(CCallHelpers::TrustedImm32(1), propertyGPR);
+            jit.jump().linkTo(storeResult, &jit);
+            return;
+        }
+#endif
 
         auto allocator = makeDefaultScratchAllocator(scratchGPR);
         GPRReg scratch2GPR = allocator.allocateScratchGPR();

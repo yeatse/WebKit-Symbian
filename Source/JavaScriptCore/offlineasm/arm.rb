@@ -1049,7 +1049,8 @@ class Instruction
         when "fence"
             $asm.puts(isARMTraditional ? "mcr p15, 0, r0, c7, c10, 5" : "dmb ish")
         when "writefence"
-            $asm.puts(isARMTraditional ? "mcr p15, 0, r0, c7, c10, 5" : "dmb ishst")
+            # The ARMv6 phones have one core.
+            $asm.puts "dmb ishst" unless isARMTraditional
         when "clrbp"
             $asm.puts "bic #{operands[2].armOperand}, #{operands[0].armOperand}, #{operands[1].armOperand}"
         when "globaladdr"

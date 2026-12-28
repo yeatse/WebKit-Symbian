@@ -297,6 +297,15 @@ inline void storeLoadFence() { x86_ortop(); }
 inline void storeStoreFence() { compilerFence(); }
 inline void crossModifyingCodeFence() { x86_cpuid(); }
 
+#elif OS(SYMBIAN)
+
+// The phones have one core.
+inline void loadLoadFence() { compilerFence(); }
+inline void loadStoreFence() { compilerFence(); }
+inline void storeLoadFence() { compilerFence(); }
+inline void storeStoreFence() { compilerFence(); }
+inline void crossModifyingCodeFence() { compilerFence(); }
+
 #else
 
 inline void loadLoadFence() { std::atomic_thread_fence(std::memory_order_seq_cst); }

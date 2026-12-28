@@ -411,6 +411,12 @@ void JIT::emit_op_jfalse(const JSInstruction* currentInstruction)
 
     isNotInt32.link(this);
     addJump(branchIfOther(valueJSR, scratch1GPR), target);
+#else
+    // Integers and booleans.
+    auto isNotSimple = branch32(Below, valueJSR.tagGPR(), TrustedImm32(JSValue::BooleanTag));
+    addJump(branchTest32(Zero, valueJSR.payloadGPR()), target);
+    fallThrough.append(jump());
+    isNotSimple.link(this);
 #endif
 
     nearCallThunk(CodeLocationLabel { vm().getCTIStub(valueIsFalseyGenerator).retaggedCode<NoPtrTag>() });
@@ -615,6 +621,12 @@ void JIT::emit_op_jtrue(const JSInstruction* currentInstruction)
 
     isNotInt32.link(this);
     fallThrough.append(branchIfOther(valueJSR, scratch1GPR));
+#else
+    // Integers and booleans.
+    auto isNotSimple = branch32(Below, valueJSR.tagGPR(), TrustedImm32(JSValue::BooleanTag));
+    addJump(branchTest32(NonZero, valueJSR.payloadGPR()), target);
+    fallThrough.append(jump());
+    isNotSimple.link(this);
 #endif
 
     nearCallThunk(CodeLocationLabel { vm().getCTIStub(valueIsTruthyGenerator).retaggedCode<NoPtrTag>() });
@@ -1517,6 +1529,21 @@ void JIT::emit_op_enter(const JSInstruction*)
             addPtr(TrustedImm32((base + index) * sizeof(Register)), GPRInfo::callFrameRegister, scratch2GPR);
             auto initLoop = label();
             storePair64(scratch3JSR.payloadGPR(), scratch3JSR.payloadGPR(), PostIndexAddress(scratch2GPR, sizeof(Register) * 2));
+            branchPtr(LessThan, scratch2GPR, scratch1GPR).linkTo(initLoop, this);
+        }
+#elif CPU(ARM_TRADITIONAL)
+        constexpr unsigned localsPerIteration = 4;
+        unsigned index = 0;
+        unsigned before = localsToInit <= 12 ? localsToInit : localsToInit % localsPerIteration;
+        for (; index < before; ++index)
+            storeValue(scratch3JSR, Address(GPRInfo::callFrameRegister, (base + index) * sizeof(Register)));
+        if (index < localsToInit) {
+            addPtr(TrustedImm32((base + localsToInit) * sizeof(Register)), GPRInfo::callFrameRegister, scratch1GPR);
+            addPtr(TrustedImm32((base + index) * sizeof(Register)), GPRInfo::callFrameRegister, scratch2GPR);
+            auto initLoop = label();
+            for (unsigned i = 0; i < localsPerIteration; ++i)
+                storeValue(scratch3JSR, Address(scratch2GPR, i * sizeof(Register)));
+            addPtr(TrustedImm32(localsPerIteration * sizeof(Register)), scratch2GPR);
             branchPtr(LessThan, scratch2GPR, scratch1GPR).linkTo(initLoop, this);
         }
 #else

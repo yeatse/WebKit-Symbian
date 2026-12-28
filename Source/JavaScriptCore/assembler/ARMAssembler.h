@@ -254,6 +254,8 @@ namespace JSC {
             LoadInt16 = 0x010000f0 | DataTransferLoad,
             LoadInt8 = 0x010000d0 | DataTransferLoad,
             StoreUint16 = 0x010000b0,
+            LoadPair32 = 0x010000d0,
+            StorePair32 = 0x010000f0,
         };
 
         enum DataTransferTypeFloat {
@@ -752,17 +754,18 @@ namespace JSC {
         {
 #if WTF_ARM_ARCH_AT_LEAST(7)
             m_buffer.putInt(DMB_SY);
-#else
+#elif !OS(SYMBIAN)
             // ARMv6 CP15 data memory barrier: mcr p15, 0, r0, c7, c10, 5.
             m_buffer.putInt(0xee070fba);
 #endif
+            // Symbian phones have one core, which sees its own accesses in order.
         }
 
         void dmbISHST()
         {
 #if WTF_ARM_ARCH_AT_LEAST(7)
             m_buffer.putInt(DMB_ISHST);
-#else
+#elif !OS(SYMBIAN)
             m_buffer.putInt(0xee070fba);
 #endif
         }

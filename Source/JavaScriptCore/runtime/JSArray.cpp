@@ -2211,6 +2211,14 @@ JSArray* constructArrayNegativeIndexed(JSGlobalObject* globalObject, Structure* 
         return nullptr;
     }
 
+    if (hasContiguous(array->indexingType())) {
+        auto elements = array->butterfly()->contiguous();
+        for (int i = 0; i < static_cast<int>(length); ++i)
+            elements.at(array, i).setWithoutWriteBarrier(values[-i]);
+        vm.writeBarrier(array);
+        return array;
+    }
+
     for (int i = 0; i < static_cast<int>(length); ++i)
         array->initializeIndex(scope, i, values[-i]);
     return array;

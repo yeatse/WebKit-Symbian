@@ -89,6 +89,9 @@ public:
     {
         static_assert(!PayloadOffset && TagOffset == 4, "Assumes little-endian system");
 
+#if CPU(ARM_TRADITIONAL) && OS(SYMBIAN)
+        storePairAtomic32(payload, tag, dst);
+#else
         auto const finish = [&](auto&& tagDst) {
             if (Options::useConcurrentJIT()) {
                 store32(TrustedImm32(JSValue::InvalidTag), tagDst);
@@ -107,6 +110,7 @@ public:
             finish(tagAddr);
         } else
             finish(dst.withOffset(TagOffset));
+#endif
     }
 #endif
 

@@ -1328,6 +1328,28 @@ ALWAYS_INLINE void clearEncodedJSValueConcurrent(EncodedJSValue& dest)
 
 #elif USE(JSVALUE32_64)
 
+#if CPU(ARM_TRADITIONAL) && OS(SYMBIAN)
+
+// One instruction is atomic for the threads of the only core.
+inline JSValue JSValue::decodeConcurrent(const volatile EncodedJSValue* encodedJSValue)
+{
+    EncodedJSValue value;
+    asm volatile("ldrd %0, %H0, [%1]" : "=r"(value) : "r"(encodedJSValue) : "memory");
+    return JSValue::decode(value);
+}
+
+inline void updateEncodedJSValueConcurrent(EncodedJSValue& dest, EncodedJSValue value)
+{
+    asm volatile("strd %1, %H1, [%2]" : "=m"(dest) : "r"(value), "r"(&dest));
+}
+
+inline void clearEncodedJSValueConcurrent(EncodedJSValue& dest)
+{
+    updateEncodedJSValueConcurrent(dest, JSValue::encode(JSValue()));
+}
+
+#else
+
 inline JSValue JSValue::decodeConcurrent(const volatile EncodedJSValue *encodedJSValue)
 {
     for (;;) {
@@ -1364,6 +1386,8 @@ inline void clearEncodedJSValueConcurrent(EncodedJSValue& dest)
     WTF::storeStoreFence();
     *destPayload = 0;
 }
+
+#endif
 
 #else
 #  error "Unsupported configuration"

@@ -20,6 +20,8 @@
 
 #include "config.h"
 #include <wtf/dtoa.h>
+
+#include <wtf/text/IntegerToStringConversion.h>
 #include <wtf/dragonbox/dragonbox_to_chars.h>
 
 namespace WTF {
@@ -33,6 +35,17 @@ NumberToStringSpan numberToStringAndSize(float number, NumberToStringBuffer& buf
 
 NumberToStringSpan numberToStringAndSize(double number, NumberToStringBuffer& buffer LIFETIME_BOUND)
 {
+#if CPU(ARM_TRADITIONAL)
+    // The general way takes 64-bit divisions, which are calls here.
+    if (number > -2147483648.0 && number < 2147483648.0) {
+        int32_t integer = static_cast<int32_t>(number);
+        if (integer && integer == number) {
+            unsigned length = lengthOfIntegerAsString(integer);
+            writeIntegerToBuffer(integer, std::span<char> { buffer });
+            return std::span { buffer }.first(length);
+        }
+    }
+#endif
     static_assert(sizeof(buffer) >= (dragonbox::max_string_length<dragonbox::ieee754_binary64>() + 1));
     auto result = dragonbox::detail::to_chars_n<WTF::dragonbox::Mode::ToShortest>(number, std::span { buffer });
     return std::span { buffer }.first(result.data() - buffer.data());

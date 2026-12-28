@@ -177,6 +177,14 @@ ClonedArguments* ClonedArguments::createByCopyingFrom(JSGlobalObject* globalObje
     if (!result)
         return result;
     
+    if (hasContiguous(result->indexingType())) [[likely]] {
+        auto elements = result->butterfly()->contiguous();
+        for (unsigned i = 0; i < length; ++i)
+            elements.at(result, i).setWithoutWriteBarrier(argumentStart[i].jsValue());
+        globalObject->vm().writeBarrier(result);
+        return result;
+    }
+
     for (unsigned i = length; i--;)
         result->putDirectIndex(globalObject, i, argumentStart[i].jsValue());
     ASSERT(!result->needsSlowPutIndexing() || shouldUseSlowPut(result->structure()->indexingType()));

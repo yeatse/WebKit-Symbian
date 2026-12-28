@@ -184,6 +184,14 @@ ALWAYS_INLINE int32_t toInt32(double number)
     __asm__ ("fjcvtzs %w0, %d1" : "=r" (result) : "w" (number) : "cc");
     return result;
 #else
+#if CPU(ARM_TRADITIONAL) && OS(SYMBIAN)
+    // Saturates, and gives 0 for NaN.
+    float converted;
+    __asm__ ("ftosizd %0, %P1" : "=t" (converted) : "w" (number));
+    int32_t integer = std::bit_cast<int32_t>(converted);
+    if (integer != std::numeric_limits<int32_t>::max() && integer != std::numeric_limits<int32_t>::min()) [[likely]]
+        return integer;
+#endif
     return toIntImpl<int32_t>(number);
 #endif
 }

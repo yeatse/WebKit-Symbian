@@ -809,6 +809,13 @@ ALWAYS_INLINE JSValue jsURShift(JSGlobalObject* globalObject, JSValue left, JSVa
 template<typename Int32Operation, typename BigIntOp>
 ALWAYS_INLINE JSValue bitwiseBinaryOp(JSGlobalObject* globalObject, JSValue v1, JSValue v2, Int32Operation&& int32Op, BigIntOp&& bigIntOp, ASCIILiteral errorMessage)
 {
+    if (v1.isNumber() && v2.isNumber()) [[likely]] {
+        auto number = [] (JSValue value) {
+            return value.isInt32() ? value.asInt32() : toInt32(value.asDouble());
+        };
+        return jsNumber(int32Op(number(v1), number(v2)));
+    }
+
     VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
 

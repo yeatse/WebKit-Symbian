@@ -542,6 +542,24 @@ JSC_DEFINE_NOEXCEPT_JIT_OPERATION(stdPowFloat, float, (float x, float y))
 
 JSC_DEFINE_NOEXCEPT_JIT_OPERATION(fmodDouble, double, (double x, double y))
 {
+#if CPU(ARM_TRADITIONAL)
+    // fmod() is software floating point. For integers, the quotient rounded to
+    // an integer and its product with the divisor are exact below 2^53.
+    constexpr double twoToThe52 = 4503599627370496.0;
+    double dividend = fabs(x);
+    double divisor = fabs(y);
+    if (dividend < divisor)
+        return x;
+    auto rounded = [](double value) {
+        return (value + twoToThe52) - twoToThe52;
+    };
+    if (divisor > 0 && dividend < twoToThe52 && rounded(dividend) == dividend && rounded(divisor) == divisor) {
+        double remainder = dividend - rounded(dividend / divisor) * divisor;
+        if (remainder < 0)
+            remainder += divisor;
+        return copysign(remainder, x);
+    }
+#endif
 #if HAVE(ARM_IDIV_INSTRUCTIONS)
     // fmod() does not have exact results for integer on ARMv7.
     // When DFG/FTL use IDIV, the result of op_mod can change if we use fmod().
@@ -559,16 +577,6 @@ JSC_DEFINE_NOEXCEPT_JIT_OPERATION(fmodDouble, double, (double x, double y))
                     return remainder;
             }
         }
-    }
-#elif CPU(ARM_TRADITIONAL)
-    // ARM11 has no divide instruction and its fmod() is software floating
-    // point: a remainder of two integers, the usual case, took about 400
-    // cycles on a Nokia 808. The integer remainder is exact, as fmod() is.
-    if (isStrictInt32(x) && isStrictInt32(y)) {
-        int32_t xAsInt32 = static_cast<int32_t>(x);
-        int32_t yAsInt32 = static_cast<int32_t>(y);
-        if (xAsInt32 >= 0 && yAsInt32 > 0)
-            return xAsInt32 % yAsInt32;
     }
 #endif
     return fmod(x, y);
