@@ -2618,6 +2618,15 @@ macro varInjectionCheck(slowPath)
 end
 
 
+# A sloppy eval adds its variables to a scope as properties.
+macro branchIfScopeCanHaveInjectedVariables(scope, scratch, slowPath)
+    bbneq JSCell::m_type[scope], LexicalEnvironmentType, slowPath
+    loadp JSCell::m_structureID[scope], scratch
+    loadh Structure::m_maxOffset[scratch], scratch
+    bineq scratch, (constexpr Structure::maxOffsetWithoutProperties), slowPath
+end
+
+
 llintOpWithMetadata(op_resolve_scope, OpResolveScope, macro (size, get, dispatch, metadata, return)
 
     macro getConstantScope(dst)
@@ -2693,8 +2702,21 @@ llintOpWithMetadata(op_resolve_scope, OpResolveScope, macro (size, get, dispatch
 
 .rClosureVarWithVarInjectionChecks:
     bineq t0, ClosureVarWithVarInjectionChecks, .rDynamic
-    varInjectionCheck(.rDynamic)
+    varInjectionCheck(.rClosureVarAfterInjection)
     resolveScope()
+
+.rClosureVarAfterInjection:
+    loadi OpResolveScope::Metadata::m_localScopeDepth[t5], t2
+    get(m_scope, t0)
+    loadp PayloadOffset[cfr, t0, 8], t0
+    btiz t2, .rClosureVarAfterInjectionDone
+.rClosureVarAfterInjectionLoop:
+    branchIfScopeCanHaveInjectedVariables(t0, t1, .rDynamic)
+    loadp JSScope::m_next[t0], t0
+    subi 1, t2
+    btinz t2, .rClosureVarAfterInjectionLoop
+.rClosureVarAfterInjectionDone:
+    return(CellTag, t0)
 
 .rDynamic:
     callSlowPath(_slow_path_resolve_scope)
@@ -2780,8 +2802,13 @@ llintOpWithMetadata(op_get_from_scope, OpGetFromScope, macro (size, get, dispatc
 
 .gClosureVarWithVarInjectionChecks:
     bineq t0, ClosureVarWithVarInjectionChecks, .gDynamic
-    varInjectionCheck(.gDynamic)
+    varInjectionCheck(.gClosureVarAfterInjection)
     loadVariable(get, m_scope, t2, t1, t0)
+    getClosureVar()
+
+.gClosureVarAfterInjection:
+    loadVariable(get, m_scope, t2, t1, t0)
+    branchIfScopeCanHaveInjectedVariables(t0, t1, .gDynamic)
     getClosureVar()
 
 .gDynamic:

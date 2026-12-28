@@ -700,6 +700,7 @@ const ArrayWithUndecided       = constexpr ArrayWithUndecided
 
 # Type constants.
 const StructureType = constexpr StructureType
+const LexicalEnvironmentType = constexpr LexicalEnvironmentType
 const StringType = constexpr StringType
 const SymbolType = constexpr SymbolType
 const ObjectType = constexpr ObjectType

@@ -1038,6 +1038,17 @@ void JIT::emitSlow_op_resolve_scope(const JSInstruction* currentInstruction, Vec
     nearCallThunk(CodeLocationLabel { code.retaggedCode<NoPtrTag>() });
 }
 
+// A sloppy eval adds its variables to a scope as properties.
+static CCallHelpers::JumpList branchIfScopeCanHaveInjectedVariables(CCallHelpers& jit, VM& vm, GPRReg scopeGPR, GPRReg scratchGPR)
+{
+    CCallHelpers::JumpList result;
+    result.append(jit.branch8(CCallHelpers::NotEqual, CCallHelpers::Address(scopeGPR, JSCell::typeInfoTypeOffset()), CCallHelpers::TrustedImm32(LexicalEnvironmentType)));
+    jit.emitLoadStructure(vm, scopeGPR, scratchGPR);
+    jit.load16(CCallHelpers::Address(scratchGPR, Structure::offsetOfMaxOffset()), scratchGPR);
+    result.append(jit.branch32(CCallHelpers::NotEqual, scratchGPR, CCallHelpers::TrustedImm32(Structure::maxOffsetWithoutProperties)));
+    return result;
+}
+
 template <ResolveType profiledResolveType>
 MacroAssemblerCodeRef<JITThunkPtrTag> JIT::generateOpResolveScopeThunk(VM& vm)
 {
@@ -1072,16 +1083,34 @@ MacroAssemblerCodeRef<JITThunkPtrTag> JIT::generateOpResolveScopeThunk(VM& vm)
     };
 
     auto emitResolveClosure = [&] (bool needsVarInjectionChecks) {
-        doVarInjectionCheck(needsVarInjectionChecks);
+        Jump done;
+        if (needsVarInjectionChecks) {
+            loadGlobalObject(jit, scratch1GPR);
+            jit.loadPtr(Address(scratch1GPR, JSGlobalObject::offsetOfVarInjectionWatchpoint()), scratch1GPR);
+            Jump noInjection = jit.branch8(NotEqual, Address(scratch1GPR, WatchpointSet::offsetOfState()), TrustedImm32(IsInvalidated));
+
+            // After a sloppy eval anywhere, the scopes in between only have to be free of injected variables.
+            using BaselineJITRegisters::ResolveScope::scratch2GPR;
+            jit.load32(Address(metadataGPR, Metadata::offsetOfLocalScopeDepth()), scratch1GPR);
+            Label loop = jit.label();
+            done = jit.branchTest32(Zero, scratch1GPR);
+            slowCase.append(branchIfScopeCanHaveInjectedVariables(jit, vm, returnValueGPR, scratch2GPR));
+            jit.loadPtr(Address(returnValueGPR, JSScope::offsetOfNext()), returnValueGPR);
+            jit.sub32(TrustedImm32(1), scratch1GPR);
+            jit.jump().linkTo(loop, &jit);
+            noInjection.link(&jit);
+        }
         jit.load32(Address(metadataGPR, Metadata::offsetOfLocalScopeDepth()), scratch1GPR);
         RELEASE_ASSERT(scopeGPR == returnValueGPR);
 
         Label loop = jit.label();
-        Jump done = jit.branchTest32(Zero, scratch1GPR);
+        Jump resolved = jit.branchTest32(Zero, scratch1GPR);
         jit.loadPtr(Address(returnValueGPR, JSScope::offsetOfNext()), returnValueGPR);
         jit.sub32(TrustedImm32(1), scratch1GPR);
         jit.jump().linkTo(loop, &jit);
-        done.link(&jit);
+        resolved.link(&jit);
+        if (needsVarInjectionChecks)
+            done.link(&jit);
     };
 
     auto emitCode = [&] (ResolveType resolveType) {
@@ -1421,7 +1450,14 @@ MacroAssemblerCodeRef<JITThunkPtrTag> JIT::generateOpGetFromScopeThunk(VM& vm)
             break;
         case ClosureVar:
         case ClosureVarWithVarInjectionChecks:
-            doVarInjectionCheck(needsVarInjectionChecks(resolveType));
+            if (needsVarInjectionChecks(resolveType)) {
+                loadGlobalObject(jit, scratch1GPR);
+                jit.loadPtr(Address(scratch1GPR, JSGlobalObject::offsetOfVarInjectionWatchpoint()), scratch1GPR);
+                Jump noInjection = jit.branch8(NotEqual, Address(scratch1GPR, WatchpointSet::offsetOfState()), TrustedImm32(IsInvalidated));
+                // resolve_scope found the variable in the scope that declares it, unless that is one with injected variables.
+                slowCase.append(branchIfScopeCanHaveInjectedVariables(jit, vm, scopeGPR, scratch1GPR));
+                noInjection.link(&jit);
+            }
             jit.loadPtr(Address(metadataGPR,  Metadata::offsetOfOperand()), scratch1GPR);
             jit.loadValue(BaseIndex(scopeGPR, scratch1GPR, TimesEight, JSLexicalEnvironment::offsetOfVariables()), returnValueJSR);
             break;

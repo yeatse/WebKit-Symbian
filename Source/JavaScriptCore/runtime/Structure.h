@@ -195,6 +195,9 @@ class Structure : public JSCell {
     static constexpr uint16_t shortInvalidOffset = std::numeric_limits<uint16_t>::max() - 1;
     static constexpr uint16_t useRareDataFlag = std::numeric_limits<uint16_t>::max();
 public:
+    static constexpr uint16_t maxOffsetWithoutProperties = shortInvalidOffset;
+    static constexpr ptrdiff_t offsetOfMaxOffset() { return OBJECT_OFFSETOF(Structure, m_maxOffset); }
+
     friend class StructureTransitionTable;
 
     typedef JSCell Base;
