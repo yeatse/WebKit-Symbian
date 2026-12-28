@@ -58,9 +58,9 @@ private:
     TInt PrepareNativeVideoWindow() final;
     RWsSession& VideoSession() final;
     CWsScreenDevice& VideoDevice() final;
-    void VideoWindowChanged() final;
-    static TInt CheckVideoSurface(TAny* aView);
-    void SendVideoSurface(const EngineProtocol::TSurface& aSurface);
+    TBool ShowsVideoSurface() const final { return ETrue; }
+    void VideoSurfaceChanged(const TSurfaceId* aSurface, const TRect& aExtent, const TRect& aViewport) final;
+    void SendVideoSurface();
 #endif
     void StateChanged(EngineProtocol::TEvent aEvent);
 
@@ -112,10 +112,9 @@ private:
     TBool iCommitted { EFalse }; // and not yet shown
     TUint iHistoryAdditions { 0 };
 #if SYMBIAN_BROWSER_MEDIA
-    RWindow iVideoWindow; // hidden; the player attaches its surface to it
-    TBool iVideoWindowReady { EFalse };
-    CPeriodic* iVideoTimer { nullptr };
-    EngineProtocol::TSurface iVideoSurface; // as last sent
+    EngineProtocol::TSurface iVideoSurface { }; // of size 0 if there is none
+    TBool iVideoRegistered { EFalse };
+    TBool iVideoVisible { EFalse };
 #endif
     TBool iVisible { EFalse };
     TBool iClosing { EFalse };

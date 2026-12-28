@@ -81,15 +81,10 @@ public:
         if (!m_player || !m_player->showsHole())
             return;
         // In an intermediate surface (an ancestor with opacity, a filter or a
-        // mask), the hole would be drawn over by that surface's own blending,
-        // and the surface's coordinates aren't the view's.
-        if (textureMapper.currentSurface()) {
-            if (!m_loggedSurface) {
-                m_loggedSurface = true;
-                WTFLogAlways("video: composited inside an intermediate surface, not shown");
-            }
+        // mask, or a picture of the page), the hole would be drawn over by that
+        // surface's own blending, and its coordinates aren't the view's.
+        if (textureMapper.currentSurface())
             return;
-        }
         textureMapper.drawSolidColor(rect, matrix, Color::transparentBlack, false);
         m_player->didPaintHole(enclosingIntRect(matrix.mapRect(rect)));
     }
@@ -122,7 +117,6 @@ public:
 
 private:
     WeakPtr<MediaPlayerPrivateSymbian> m_player;
-    bool m_loggedSurface { false };
 };
 
 // Hole layers of players that are gone, deleted once a flush has passed.

@@ -71,9 +71,6 @@ CEngineView::CEngineView(CEngineProcess& aProcess, TInt aIdentifier, const TRect
 void CEngineView::ConstructL(TInt aTouchPoints)
 {
     iFrame = new (ELeave) CFrame(*this);
-#if SYMBIAN_BROWSER_MEDIA
-    iVideoTimer = CPeriodic::NewL(CActive::EPriorityStandard);
-#endif
     if (HAL::Get(HALData::EPointer3DMaxPressure, iMaximumPressure) != KErrNone)
         iMaximumPressure = 0;
 #if SYMBIAN_BROWSER_COMPOSITING
@@ -103,11 +100,6 @@ CEngineView::~CEngineView()
     delete iSurface;
     delete iFrame;
     delete iBitmap;
-#if SYMBIAN_BROWSER_MEDIA
-    delete iVideoTimer;
-    if (iVideoWindowReady)
-        iVideoWindow.Close();
-#endif
 }
 
 static const char* Utf8LC(const TDesC& aUrl)
@@ -353,10 +345,6 @@ void CEngineView::SetRect(const TRect& aRect)
     iRect = aRect;
     if (!resized)
         return;
-#if SYMBIAN_BROWSER_MEDIA
-    if (iVideoWindowReady)
-        iVideoWindow.SetExtent(TPoint(), size);
-#endif
     if (iSurface)
         iSurface->SetSize(size);
     iDirty.Reset(TRect(size));
@@ -470,48 +458,53 @@ WebKitSymbian::MediaPlayer* CEngineView::createMediaPlayer(MediaPlayerClient& aC
     return CreateMediaPlayer(*this, aClient, aHasVideo);
 }
 
+// Never asked for: the browser shows the player's surface.
 RWindow& CEngineView::VideoWindow()
 {
-    if (!iVideoWindowReady)
-        iVideoWindowReady = iProcess.Windows().ConstructHidden(iVideoWindow, iRect.Size()) == KErrNone;
-    return iVideoWindow;
+    User::Invariant();
+    return *static_cast<RWindow*>(nullptr);
 }
 
 TInt CEngineView::PrepareNativeVideoWindow()
 {
-    if (!iVideoWindowReady)
-        return KErrNoMemory;
-    if (!iWebView->usesAcceleratedCompositing())
-        return KErrNotSupported;
-    // The player attaches its surface once it has a picture, and tells nobody.
-    const TInt interval = 50000;
-    if (!iVideoTimer->IsActive())
-        iVideoTimer->Start(interval, interval, TCallBack(CheckVideoSurface, this));
-    return KErrNone;
+    return KErrNotSupported;
 }
 
-TInt CEngineView::CheckVideoSurface(TAny* aView)
+void CEngineView::VideoSurfaceChanged(const TSurfaceId* aSurface, const TRect& aExtent, const TRect& aViewport)
 {
-    static_cast<CEngineView*>(aView)->VideoWindowChanged();
-    return ETrue;
-}
-
-void CEngineView::VideoWindowChanged()
-{
-    if (iClosing || !iVideoWindowReady)
+    TSurface surface { };
+    if (aSurface) {
+        surface.iSize = sizeof(surface);
+        Mem::Copy(surface.iId, aSurface, sizeof(surface.iId));
+        Mem::Copy(surface.iExtent, &aExtent, sizeof(surface.iExtent));
+        Mem::Copy(surface.iViewport, &aViewport, sizeof(surface.iViewport));
+    }
+    if (!memcmp(&surface, &iVideoSurface, sizeof(surface)))
         return;
-    TSurface surface;
-    if (!iProcess.Windows().GetBackgroundSurface(iVideoWindow, surface))
-        Mem::FillZ(&surface, sizeof(surface));
-    if (memcmp(&surface, &iVideoSurface, sizeof(surface)))
-        SendVideoSurface(surface);
+    const TBool replaced = memcmp(surface.iId, iVideoSurface.iId, sizeof(surface.iId));
+    const TSurface last = iVideoSurface;
+    iVideoSurface = surface;
+    if (replaced && aSurface)
+        BrowserLog("video: showing surface %08x at %d,%d,%d,%d of %d,%d,%d,%d", unsigned(surface.iId[0]), aExtent.iTl.iX, aExtent.iTl.iY,
+            aExtent.iBr.iX, aExtent.iBr.iY, aViewport.iTl.iX, aViewport.iTl.iY, aViewport.iBr.iX, aViewport.iBr.iY);
+    const TBool registered = iVideoRegistered;
+    if (replaced) {
+        // Without it, updates before the browser shows the surface are lost.
+        const TInt error = aSurface ? iProcess.Windows().RegisterSurface(surface.iId) : KErrNone;
+        if (error)
+            BrowserLog("video: surface not registered (%d)", error);
+        iVideoRegistered = aSurface && !error;
+    }
+    if (iVideoVisible && !iClosing)
+        SendVideoSurface();
+    if (replaced && registered)
+        iProcess.Windows().UnregisterSurface(last.iId);
 }
 
-void CEngineView::SendVideoSurface(const TSurface& aSurface)
+void CEngineView::SendVideoSurface()
 {
-    iVideoSurface = aSurface;
-    if (aSurface.iSize)
-        iProcess.Channel().SendText(iIdentifier, TPtrC(reinterpret_cast<const TText*>(&aSurface), sizeof(aSurface) / sizeof(TText)));
+    if (iVideoSurface.iSize)
+        iProcess.Channel().SendText(iIdentifier, TPtrC(reinterpret_cast<const TText*>(&iVideoSurface), sizeof(iVideoSurface) / sizeof(TText)));
     iProcess.Channel().Send(EVideoSurface, iIdentifier);
 }
 
@@ -530,10 +523,10 @@ void CEngineView::setVideoUnderlayVisible(bool aVisible)
     if (iClosing)
         return;
     iProcess.Channel().Send(EVideoVisible, iIdentifier, aVisible);
-    if (!aVisible) {
-        iVideoTimer->Cancel();
-        Mem::FillZ(&iVideoSurface, sizeof(iVideoSurface));
-    }
+    // The browser drops the surface when it hides the video.
+    iVideoVisible = aVisible;
+    if (aVisible)
+        SendVideoSurface();
 }
 #endif
 

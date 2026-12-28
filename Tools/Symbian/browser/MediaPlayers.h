@@ -8,6 +8,7 @@
 class CWsScreenDevice;
 class RWindow;
 class RWsSession;
+class TSurfaceId;
 
 class MNativeVideoWindow {
 public:
@@ -18,8 +19,12 @@ public:
     virtual TInt PrepareNativeVideoWindow() = 0;
     virtual RWsSession& VideoSession() = 0;
     virtual CWsScreenDevice& VideoDevice() = 0;
-    // The player may have moved its surface or taken it off the window.
-    virtual void VideoWindowChanged() { }
+    // True if the embedding shows the video's surface itself, instead of
+    // giving the player a window: then none of the above is called.
+    virtual TBool ShowsVideoSurface() const { return EFalse; }
+    // The surface to show, with the part of it and the place in the page's
+    // window, or null when there is none any more.
+    virtual void VideoSurfaceChanged(const TSurfaceId*, const TRect& /* aExtent */, const TRect& /* aViewport */) { }
 protected:
     ~MNativeVideoWindow() = default;
 };

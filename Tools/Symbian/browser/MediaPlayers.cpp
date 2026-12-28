@@ -1,8 +1,12 @@
 #include "MediaPlayers.h"
 
+#include "BrowserLog.h"
+
 #include <e32debug.h>
 #include <f32file.h>
+#include <graphics/surface.h>
 #include <mdaaudiosampleplayer.h>
+#include <surfaceeventhandler.h>
 #include <videoplayer2.h>
 #include <cmath>
 #include <limits>
@@ -300,17 +304,24 @@ private:
     double iVolume { 1 };
 };
 
-class CVideoPlayer final : public MediaPlayer, public MVideoPlayerUtilityObserver, private TMediaVolumeListener {
+class CVideoPlayer final : public MediaPlayer, public MVideoPlayerUtilityObserver, private MMMFSurfaceEventHandler, private TMediaVolumeListener {
 public:
     CVideoPlayer(MediaPlayerClient& aClient, MNativeVideoWindow& aWindow)
         : iClient(aClient)
         , iNativeVideoWindow(aWindow)
-        , iWindow(aWindow.VideoWindow())
+        , iWindow(aWindow.ShowsVideoSurface() ? nullptr : &aWindow.VideoWindow())
+        , iNextPlayer(sPlayers)
     {
+        sPlayers = this;
     }
 
     ~CVideoPlayer()
     {
+        CVideoPlayer** link = &sPlayers;
+        while (*link != this)
+            link = &(*link)->iNextPlayer;
+        *link = iNextPlayer;
+        RemoveDisplay();
         if (iUtility)
             iUtility->Close();
         delete iUtility;
@@ -326,8 +337,7 @@ public:
     {
         iPrepared = EFalse;
         iPlaying = EFalse;
-        if (iWindowAdded && iUtility) iUtility->RemoveDisplayWindow(iWindow);
-        iWindowAdded = EFalse;
+        RemoveDisplay();
         TRAPD(error, {
             if (iUtility) {
                 iUtility->Close();
@@ -346,6 +356,8 @@ public:
         if (!iPrepared) return KErrNotReady;
         iUtility->Play();
         iPlaying = ETrue;
+        if (!iWindow)
+            UpdateSurface(ETrue);
         return KErrNone;
     }
 
@@ -420,6 +432,12 @@ public:
         if (!aError) {
             iPrepared = ETrue;
             aError = setVolume(iVolume);
+            if (!aError && !iWindow) {
+                // Without a picture there is still the sound.
+                TRAPD(error, iUtility->AddDisplayL(iNativeVideoWindow.VideoSession(), KVideoDisplay, *this));
+                iDisplayAdded = !error;
+                BrowserLog("video: %dx%d prepared, display added (%d)", size.iWidth, size.iHeight, error);
+            }
             if (!aError) aError = UpdateDisplayWindow();
         }
         if (aError) iPrepared = EFalse;
@@ -436,17 +454,118 @@ public:
 
     void MvpuoEvent(const TMMFEvent& aEvent) final
     {
+        if (aEvent.iErrorCode != KErrNone)
+            BrowserLog("video: event %08x (%d)", unsigned(aEvent.iEventType.iUid), aEvent.iErrorCode);
         if (aEvent.iErrorCode != KErrNone) iClient.mediaPlayerEnded(aEvent.iErrorCode);
     }
 
 private:
+    static const TInt KVideoDisplay = 0;
+
+    // MMMFSurfaceEventHandler
+    void MmsehSurfaceCreated(TInt, const TSurfaceId& aId, const TRect& aCropRect, TVideoAspectRatio aAspectRatio) final
+    {
+        BrowserLog("video: surface %08x:%08x:%08x:%08x crop=%d,%d,%d,%d aspect=%d:%d", unsigned(aId.iInternal[0]), unsigned(aId.iInternal[1]),
+            unsigned(aId.iInternal[2]), unsigned(aId.iInternal[3]), aCropRect.iTl.iX, aCropRect.iTl.iY, aCropRect.iBr.iX, aCropRect.iBr.iY,
+            int(aAspectRatio.iNumerator), int(aAspectRatio.iDenominator));
+        iSurface = aId;
+        MmsehSurfaceParametersChanged(aId, aCropRect, aAspectRatio);
+    }
+
+    void MmsehSurfaceParametersChanged(const TSurfaceId&, const TRect& aCropRect, TVideoAspectRatio aAspectRatio) final
+    {
+        iCrop = aCropRect;
+        iAspectRatio = aAspectRatio;
+        UpdateSurface();
+    }
+
+    void MmsehRemoveSurface(const TSurfaceId&) final
+    {
+        BrowserLog("video: surface removed");
+        iSurface = TSurfaceId::CreateNullId();
+        UpdateSurface();
+    }
+
+    void RemoveDisplay()
+    {
+        if (iWindowAdded && iUtility)
+            iUtility->RemoveDisplayWindow(*iWindow);
+        iWindowAdded = EFalse;
+        if (iDisplayAdded)
+            iUtility->RemoveDisplay(KVideoDisplay);
+        iDisplayAdded = EFalse;
+        iSurface = TSurfaceId::CreateNullId();
+        if (!iWindow)
+            UpdateSurface();
+    }
+
+    // One video shows at a time: the last one that started playing in view, and
+    // when that goes, another in view.
+    void UpdateSurface(TBool aTakeOver = EFalse)
+    {
+        TRect extent, viewport;
+        if (!SurfacePlace(extent, viewport)) {
+            if (sShown != this)
+                return;
+            sShown = nullptr;
+            iNativeVideoWindow.VideoSurfaceChanged(nullptr, TRect(), TRect());
+            for (TInt playing = 1; playing >= 0 && !sShown; --playing) {
+                for (CVideoPlayer* player = sPlayers; player && !sShown; player = player->iNextPlayer) {
+                    if (player != this && !player->iWindow && (player->iPlaying || !playing))
+                        player->UpdateSurface();
+                }
+            }
+            return;
+        }
+        if (sShown && sShown != this) {
+            if (!aTakeOver)
+                return;
+            if (&sShown->iNativeVideoWindow != &iNativeVideoWindow)
+                sShown->iNativeVideoWindow.VideoSurfaceChanged(nullptr, TRect(), TRect());
+        }
+        sShown = this;
+        iNativeVideoWindow.VideoSurfaceChanged(&iSurface, extent, viewport);
+    }
+
+    // As much of the video as iClip has room for, in the video's shape.
+    TBool SurfacePlace(TRect& aExtent, TRect& aViewport) const
+    {
+        const double videoWidth = double(iCrop.Width()) * iAspectRatio.iNumerator;
+        const double videoHeight = double(iCrop.Height()) * iAspectRatio.iDenominator;
+        if (iSurface.IsNull() || iRect.IsEmpty() || iClip.IsEmpty() || videoWidth <= 0 || videoHeight <= 0)
+            return EFalse;
+        TRect whole(iRect);
+        // The page's own rounding must not leave a line along an edge.
+        const TInt width = std::lround(iRect.Height() * videoWidth / videoHeight);
+        const TInt height = std::lround(iRect.Width() * videoHeight / videoWidth);
+        if (width < iRect.Width() - 2)
+            whole.Shrink((iRect.Width() - width) / 2, 0);
+        else if (height < iRect.Height() - 2)
+            whole.Shrink(0, (iRect.Height() - height) / 2);
+        aExtent = whole;
+        aExtent.Intersection(iClip);
+        if (aExtent.IsEmpty())
+            return EFalse;
+        const double x = double(iCrop.Width()) / whole.Width();
+        const double y = double(iCrop.Height()) / whole.Height();
+        const TPoint start = aExtent.iTl - whole.iTl;
+        const TPoint end = aExtent.iBr - whole.iTl;
+        aViewport = TRect(iCrop.iTl.iX + TInt(start.iX * x), iCrop.iTl.iY + TInt(start.iY * y),
+            iCrop.iTl.iX + TInt(std::lround(end.iX * x)), iCrop.iTl.iY + TInt(std::lround(end.iY * y)));
+        aViewport.Intersection(iCrop);
+        return !aViewport.IsEmpty();
+    }
+
     TInt UpdateDisplayWindow()
     {
         if (!iUtility || !iPrepared) return KErrNone;
+        if (!iWindow) {
+            UpdateSurface();
+            return KErrNone;
+        }
         if (iClip.IsEmpty()) {
-            if (iWindowAdded) iUtility->RemoveDisplayWindow(iWindow);
+            if (iWindowAdded) iUtility->RemoveDisplayWindow(*iWindow);
             iWindowAdded = EFalse;
-            iNativeVideoWindow.VideoWindowChanged();
             return KErrNone;
         }
         if (!iWindowAdded) {
@@ -456,20 +575,25 @@ private:
         }
         TRAPD(error, {
             if (!iWindowAdded) {
-                iUtility->AddDisplayWindowL(iNativeVideoWindow.VideoSession(), iNativeVideoWindow.VideoDevice(), iWindow, iRect, iClip);
+                iUtility->AddDisplayWindowL(iNativeVideoWindow.VideoSession(), iNativeVideoWindow.VideoDevice(), *iWindow, iRect, iClip);
                 iWindowAdded = ETrue;
             } else {
-                iUtility->SetVideoExtentL(iWindow, iRect);
-                iUtility->SetWindowClipRectL(iWindow, iClip);
+                iUtility->SetVideoExtentL(*iWindow, iRect);
+                iUtility->SetWindowClipRectL(*iWindow, iClip);
             }
         });
-        iNativeVideoWindow.VideoWindowChanged();
+        if (error)
+            BrowserLog("video: not shown in the window (%d)", error);
         return error;
     }
 
     MediaPlayerClient& iClient;
     MNativeVideoWindow& iNativeVideoWindow;
-    RWindow& iWindow;
+    RWindow* iWindow; // null if the embedding shows the surface
+    TSurfaceId iSurface { TSurfaceId::CreateNullId() };
+    TRect iCrop;
+    TVideoAspectRatio iAspectRatio { 1, 1 };
+    TBool iDisplayAdded { EFalse };
     TMediaFile iFile;
     CVideoPlayerUtility2* iUtility { nullptr };
     TRect iRect;
@@ -479,7 +603,14 @@ private:
     TBool iHasAudio { EFalse };
     TBool iPlaying { EFalse };
     double iVolume { 1 };
+
+    static CVideoPlayer* sPlayers;
+    static CVideoPlayer* sShown; // of those without a window
+    CVideoPlayer* iNextPlayer;
 };
+
+CVideoPlayer* CVideoPlayer::sPlayers = nullptr;
+CVideoPlayer* CVideoPlayer::sShown = nullptr;
 
 } // namespace
 

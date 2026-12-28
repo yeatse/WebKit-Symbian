@@ -1,6 +1,5 @@
 #include "EngineWindows.h"
 
-#include "../EngineProtocol.h"
 #include "BrowserLog.h"
 
 #include <apgwgnam.h>
@@ -43,18 +42,6 @@ CEngineWindows::~CEngineWindows()
     iWs.Close();
 }
 
-TInt CEngineWindows::ConstructHidden(RWindow& aWindow, const TSize& aSize)
-{
-    aWindow = RWindow(iWs);
-    const TInt error = aWindow.Construct(iGroup, reinterpret_cast<TUint32>(&aWindow));
-    if (error != KErrNone)
-        return error;
-    aWindow.SetExtent(TPoint(), aSize);
-    aWindow.SetVisible(EFalse);
-    aWindow.Activate();
-    return KErrNone;
-}
-
 TInt CEngineWindows::RegisterSurface(const TUint32* aIdentifier)
 {
     if (iSurfacesError != KErrNone)
@@ -66,12 +53,4 @@ void CEngineWindows::UnregisterSurface(const TUint32* aIdentifier)
 {
     if (iSurfacesError == KErrNone)
         iSurfaces.UnregisterSurface(iWs, 0, *reinterpret_cast<const TSurfaceId*>(aIdentifier));
-}
-
-TBool CEngineWindows::GetBackgroundSurface(const RWindow& aWindow, EngineProtocol::TSurface& aSurface) const
-{
-    Mem::FillZ(&aSurface, sizeof(aSurface));
-    aSurface.iSize = sizeof(aSurface);
-    return iSurfacesError == KErrNone
-        && iSurfaces.GetBackgroundSurface(aWindow, reinterpret_cast<TSurfaceConfiguration&>(aSurface)) == KErrNone;
 }
