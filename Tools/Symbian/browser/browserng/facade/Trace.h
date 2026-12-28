@@ -1,4 +1,4 @@
-// A short record of how the engine started, in c:\data\browserengine\facade.txt.
+// A short record of how the engine started, in facade.txt.
 #ifndef FACADE_TRACE_H
 #define FACADE_TRACE_H
 

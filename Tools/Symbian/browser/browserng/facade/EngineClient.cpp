@@ -1,12 +1,11 @@
 #include "EngineClient.h"
 #include "Trace.h"
+#include "Variant.h"
 
 #include <coemain.h>
 #include <hal.h>
 
 using namespace EngineProtocol;
-
-_LIT(KEngineName, "brwebkit.exe");
 
 // An engine that dies this often within a minute is not started again.
 const TInt KMaximumRestarts = 3;
@@ -150,7 +149,7 @@ void CEngineClient::StartL()
     User::LeaveIfError(iSync.CreateGlobal(KNullDesC, 0));
     User::LeaveIfError(iTouch.CreateGlobal(KNullDesC, 0));
 
-    TInt error = iProcess.Create(KEngineName, KNullDesC);
+    TInt error = iProcess.Create(EngineName(), KNullDesC);
     Trace("engine process created:", error);
     User::LeaveIfError(error);
     error = iProcess.SetParameter(ECommandQueueSlot, iChannel->Outgoing());

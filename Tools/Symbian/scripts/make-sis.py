@@ -27,6 +27,7 @@ registration and caption resources, it produces the same bytes as the SDK.
 """
 
 import argparse
+import binascii
 import hashlib
 import os
 import struct
@@ -35,27 +36,10 @@ import sys
 import tempfile
 import zlib
 
+from e32_identity import uid_checksum
+
 SIS_UID1 = 0x10201A7A
 E32_SIGNATURE = b"EPOC"
-
-
-def crc16(data):
-    crc = 0
-    for byte in data:
-        crc ^= byte << 8
-        for _ in range(8):
-            crc = ((crc << 1) ^ (0x1021 if crc & 0x8000 else 0)) & 0xFFFF
-    return crc
-
-
-def uid_checksum(header):
-    crcs = [0, 0]
-    for i in range(12):
-        value = crcs[i % 2] ^ (header[i] << 8)
-        for _ in range(8):
-            value = ((value << 1) ^ (0x1021 if value & 0x8000 else 0)) & 0xFFFF
-        crcs[i % 2] = value
-    return (crcs[1] << 16) | crcs[0]
 
 
 def word(value):
@@ -241,8 +225,8 @@ def main():
     struct.pack_into("<I", header, 12, uid_checksum(header))
     contents = field(
         12,
-        field(34, half(crc16(controller_field)))
-        + field(35, half(crc16(data_field)))
+        field(34, half(binascii.crc_hqx(controller_field, 0)))
+        + field(35, half(binascii.crc_hqx(data_field, 0)))
         + controller_field
         + data_field,
     )

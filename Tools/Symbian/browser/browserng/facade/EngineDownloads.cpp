@@ -90,6 +90,18 @@ void CEngineDownloads::ConnectL()
         TRAP_IGNORE(ReportL(*downloads.At(i), EReportResumed));
     }
 
+// The manager requests the rest of a paused download itself, with the system's
+// TLS, and that of the ROM no longer reaches today's servers.
+static TBool CanRequestAgain(const TDesC8& aUrl)
+    {
+    _LIT8(KSecure, "https:");
+    if (aUrl.Left(KSecure().Length()).CompareF(KSecure) != 0)
+        return ETrue;
+    _LIT(KNewerTls, "c:\\sys\\bin\\ssl.dll");
+    TEntry entry;
+    return CCoeEnv::Static()->FsSession().Entry(KNewerTls, entry) == KErrNone;
+    }
+
 void CEngineDownloads::StartL(TInt aIdentifier, const CEngineTexts& aTexts, TBool aResumable)
     {
     ConnectL();
@@ -106,7 +118,7 @@ void CEngineDownloads::StartL(TInt aIdentifier, const CEngineTexts& aTexts, TBoo
         error = download.SetStringAttribute(EDlAttrResponseHeader, *headers);
     // The manager does not pause what it cannot request again.
     if (!error)
-        error = download.SetIntAttribute(EDlAttrMethod, aResumable ? EMethodGET : EMethodPOST);
+        error = download.SetIntAttribute(EDlAttrMethod, aResumable && CanRequestAgain(*url) ? EMethodGET : EMethodPOST);
     CleanupStack::PopAndDestroy(2, url);
     TTransfer transfer;
     transfer.iIdentifier = aIdentifier;

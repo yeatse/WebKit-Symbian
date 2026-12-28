@@ -1,11 +1,11 @@
 #include "Trace.h"
+#include "Variant.h"
 
 #include <e32debug.h>
 #include <f32file.h>
 #include <hal.h>
 #include <sysutil.h>
 
-_LIT(KTraceFile, "c:\\data\\browserengine\\facade.txt");
 const TInt KMaximumSize = 32 * 1024;
 
 static void Write(const TDesC8& aLine)
@@ -13,11 +13,13 @@ static void Write(const TDesC8& aLine)
     RFs fs;
     if (fs.Connect() != KErrNone)
         return;
-    fs.MkDirAll(KTraceFile);
+    TFileName path(DataDirectory());
+    path.Append(_L("facade.txt"));
+    fs.MkDirAll(path);
     RFile file;
-    TInt error = file.Open(fs, KTraceFile, EFileWrite | EFileShareAny);
+    TInt error = file.Open(fs, path, EFileWrite | EFileShareAny);
     if (error == KErrNotFound)
-        error = file.Create(fs, KTraceFile, EFileWrite | EFileShareAny);
+        error = file.Create(fs, path, EFileWrite | EFileShareAny);
     if (!error)
         {
         TInt position = 0;
@@ -89,9 +91,13 @@ void TraceEngineFiles()
     TInt memory = 0;
     HAL::Get(HAL::EMemoryRAMFree, memory);
     Trace("free memory, KB:", memory / 1024);
-    TraceModule(_L("c:\\sys\\bin\\brwebkit.exe"));
-    TraceModule(_L("e:\\sys\\bin\\brwebkit.exe"));
-    TraceModule(_L("f:\\sys\\bin\\brwebkit.exe"));
-    TraceModule(_L("c:\\sys\\bin\\ssl.dll"));
+    _LIT(KDrives, "cef");
+    for (TInt i = 0; i < KDrives().Length(); ++i)
+        {
+        TFileName path(KDrives().Mid(i, 1));
+        path.Append(_L(":\\sys\\bin\\"));
+        path.Append(EngineName());
+        TraceModule(path);
+        }
     TraceModule(_L("z:\\sys\\bin\\browserengine.dll"));
     }

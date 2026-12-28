@@ -20,9 +20,9 @@ import argparse
 import re
 import struct
 
-HEADER_CRC = 0x14  # iHeaderCrc
+from e32_identity import CODE_OFFSET, HEADER_CRC, header_crc
+
 HEAP_SIZE_MIN = 0x38  # iHeapSizeMin, then iHeapSizeMax and iStackSize
-CODE_OFFSET = 0x64  # iCodeOffset: the header's size
 IMAGE_FLAGS = 0x2C  # iFlags
 HARDWARE_FLOATING_POINT_MASK = 0x00F00000
 HARDWARE_FLOATING_POINT_VFPV2 = 0x00100000
@@ -32,21 +32,6 @@ COMPRESSION = 0x1C  # iCompressionType
 UNCOMPRESSED_SIZE = 0x7C  # iUncompressedSize
 # Major versions other than Symbian's usual 10: the Open C libraries.
 IMPORT_VERSIONS = {name: 1 for name in ("libc", "libm", "libpthread", "libdl")}
-CRC_INITIALISER = 0xC90FDAA2  # KImageCrcInitialiser, in place of the CRC
-
-
-def header_crc(image):
-    """Symbian's Mem::Crc32 of the header: reflected CRC-32 from zero, with no
-    final complement, computed with the CRC field set to its initialiser."""
-    header = bytearray(image[: struct.unpack_from("<I", image, CODE_OFFSET)[0]])
-    struct.pack_into("<I", header, HEADER_CRC, CRC_INITIALISER)
-    crc = 0
-    for byte in header:
-        crc ^= byte
-        for _ in range(8):
-            crc = (crc >> 1) ^ (0xEDB88320 if crc & 1 else 0)
-    return crc
-
 
 
 def version_imports(image, versions):

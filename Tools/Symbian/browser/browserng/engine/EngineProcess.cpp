@@ -21,9 +21,20 @@ using namespace WebKitSymbian;
 
 namespace {
 
-// What a person may read or edit: the settings and the log.
-const char KSettingsDirectory[] = "C:/Data/BrowserEngine";
-const char KResourceDirectory[] = "C:/resource/brwebkit";
+struct TDirectories {
+    const char* iData; // What a person may read or edit: the settings and the log.
+    const char* iResources;
+};
+
+// The engine of the phone's own browser, and that of the separate copy of it.
+const TDirectories KIntegrated = { "C:/Data/BrowserEngine", "C:/resource/brwebkit" };
+const TDirectories KStandalone = { "C:/Data/WebKitBrowser", "C:/resource/wkbrowserengine" };
+const TUint32 KStandaloneUid = 0xE1A5C005;
+
+const TDirectories& Directories()
+{
+    return RProcess().SecureId().iId == KStandaloneUid ? KStandalone : KIntegrated;
+}
 
 TBool IsNetworkUrl(const TDesC& aUrl)
 {
@@ -47,7 +58,14 @@ void CreateDirectoriesL(char* aDataPath, TInt aSize)
 {
     RFs fs;
     User::LeaveIfError(fs.Connect());
-    fs.MkDirAll(_L("C:\\Data\\BrowserEngine\\"));
+    TFileName data;
+    data.Copy(TPtrC8(reinterpret_cast<const TUint8*>(Directories().iData)));
+    for (TInt i = 0; i < data.Length(); ++i) {
+        if (data[i] == '/')
+            data[i] = '\\';
+    }
+    data.Append('\\');
+    fs.MkDirAll(data);
     TInt error = fs.CreatePrivatePath(EDriveC);
     fs.Close();
     if (error != KErrNone && error != KErrAlreadyExists)
@@ -57,7 +75,7 @@ void CreateDirectoriesL(char* aDataPath, TInt aSize)
 
 void ApplySettings()
 {
-    BrowserSettingsLoad(KSettingsDirectory);
+    BrowserSettingsLoad(Directories().iData);
     const char* tier = BrowserSettingText("js-tier");
     if (!strcmp(tier, "llint"))
         setenv("JSC_useJIT", "false", 1);
@@ -152,12 +170,14 @@ void CEngineProcess::ConstructL()
     char dataDirectory[32];
     CreateDirectoriesL(dataDirectory, sizeof(dataDirectory));
     setenv("TMPDIR", dataDirectory, 1);
-    setenv("ICU_DATA", KResourceDirectory, 1);
-    setenv("FONTCONFIG_FILE", "C:/resource/brwebkit/fonts.conf", 1);
+    setenv("ICU_DATA", Directories().iResources, 1);
+    char fonts[64];
+    snprintf(fonts, sizeof(fonts), "%s/fonts.conf", Directories().iResources);
+    setenv("FONTCONFIG_FILE", fonts, 1);
     ApplySettings();
     setClipboardClient(&NativeClipboard());
     WebView::initializeProcess(dataDirectory);
-    BrowserLogOpen(KSettingsDirectory);
+    BrowserLogOpen(Directories().iData);
     BrowserLog("engine process starting");
     BrowserSettingsDescribe([](const char* aLine) { BrowserLog("%s", aLine); });
     WebView::setTimersDeferredDuringInput(BrowserSetting("timer-deferral"));

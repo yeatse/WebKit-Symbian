@@ -3,15 +3,14 @@
 // that engine cannot start, gets the ROM's own library.
 #include "EngineBrCtl.h"
 #include "Trace.h"
+#include "Variant.h"
 
 #include <aknnotewrappers.h>
+#include <bautils.h>
 #include <f32file.h>
 
 const TInt KExportCount = 86;
-const TInt KBrowserUid = 0x10008D39;
 _LIT(KRomLibrary, "z:\\sys\\bin\\browserengine.dll");
-// Its presence keeps the phone's own engine.
-_LIT(KStockMarker, "c:\\data\\browserengine\\stock-engine");
 
 enum TMode { EUndecided, EEngine, ERom };
 static TMode gMode;
@@ -63,13 +62,16 @@ extern "C" TLibraryFunction RomExport(TInt aOrdinal)
 
 static TBool WantsEngine()
     {
-    if (RProcess().SecureId().iId != TUint32(KBrowserUid))
+    if (!IsStandalone() && RProcess().SecureId().iId != TUint32(KBrowserUid))
         return EFalse;
     RFs fs;
     if (fs.Connect() != KErrNone)
         return EFalse;
     TEntry entry;
-    TBool stock = fs.Entry(KStockMarker, entry) == KErrNone;
+    // Its presence keeps the phone's own engine.
+    TFileName marker(DataDirectory());
+    marker.Append(_L("stock-engine"));
+    TBool stock = fs.Entry(marker, entry) == KErrNone;
     fs.Close();
     return !stock;
     }
@@ -192,4 +194,20 @@ extern "C" EXPORT_C TInt ord74(CEngineExtension* aThis, TInt a1, TInt a2, TInt a
         return reinterpret_cast<TExtensionFunction>(RomExport(74))(aThis, a1, a2, a3);
     aThis->iControl.SetActive(EFalse);
     return 0;
+    }
+
+// Two functions for the browser's copy, which make-shell.py has it import from
+// here: its resources are in the ROM, under the original's name.
+// CEikApplication::ResourceFileName()
+extern "C" EXPORT_C TFileName ord87(const CBase*)
+    {
+    TFileName name(_L("z:\\resource\\apps\\browserng.rsc"));
+    BaflUtils::NearestLanguageFile(CCoeEnv::Static()->FsSession(), name);
+    return name;
+    }
+
+// CApaApplication::DllName(), of which the browser uses the drive.
+extern "C" EXPORT_C TFileName ord88(const CBase*)
+    {
+    return TFileName(_L("z:\\sys\\bin\\browserng.exe"));
     }
