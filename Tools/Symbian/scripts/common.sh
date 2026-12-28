@@ -20,9 +20,10 @@ SYMBIAN_NATIVE_BUILD=${SYMBIAN_NATIVE_BUILD:-$WORK/symbian-native}
 SYMBIAN_NATIVE=$SYMBIAN_NATIVE_BUILD/cpp/symbian/tools/symbian-native
 
 ICU_TAG=release-70-1
-# ICU_DATA=file keeps the ICU data in icudt70l.dat, read at run time from
-# ICU_DATA_DIR on the phone; ICU_DATA=static links it into the image.
-ICU_DATA=${ICU_DATA:-file}
+# ICU_DATA=static links the ICU data into the images, where it is compressed and
+# paged in like the code. ICU_DATA=file keeps it in icudt70l.dat, which every
+# process reads into its heap from ICU_DATA_DIR on the phone.
+ICU_DATA=${ICU_DATA:-static}
 ICU_DATA_DIR=${ICU_DATA_DIR:-C:/resource/icu}
 # Languages whose locale data is kept, or "all".
 ICU_LOCALES=${ICU_LOCALES:-"en zh ja ko es fr de ru pt it ar hi tr vi id th nl pl uk ms"}

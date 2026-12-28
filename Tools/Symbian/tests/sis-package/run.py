@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 import zipfile
 
@@ -14,10 +15,27 @@ SYMBIAN = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("sis_fields", SYMBIAN / "scripts/sis_fields.py")
 sis = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(sis)
+sys.path.insert(0, str(SYMBIAN / "scripts"))
+from e32_identity import header_crc
+
+PROGRAMS = ("brwebkit", "browser", "brwebkitsetup")
 
 
 def payload(entries, kind):
     return next(value for tag, value, _ in entries if tag == kind)
+
+
+def program(name):
+    """An E32 image: a header, two pages and a bit of code, and some data."""
+    header = bytearray(0x9C)
+    code = (name.encode() + bytes(range(256)) * 2) * 16
+    data = name.encode() * 9
+    header[0x10:0x14] = b"EPOC"
+    struct.pack_into("<I", header, 0x30, len(code))
+    struct.pack_into("<I", header, 0x64, len(header))
+    struct.pack_into("<I", header, 0x7C, len(code) + len(data))
+    struct.pack_into("<I", header, 0x14, header_crc(header))
+    return bytes(header) + code + data
 
 
 def expected_files(work, icu_data):
@@ -25,7 +43,7 @@ def expected_files(work, icu_data):
     def built(relative):
         source = work / relative
         source.parent.mkdir(parents=True, exist_ok=True)
-        source.write_bytes(f"{relative} fixture\n".encode())
+        source.write_bytes(program(source.stem) if source.suffix == ".exe" else f"{relative} fixture\n".encode())
         return source.read_bytes()
 
     browser = SYMBIAN / "browser"
@@ -57,7 +75,7 @@ def expected_files(work, icu_data):
     return everything, engine
 
 
-def check_package(package, uid, name, expected):
+def check_package(package, uid, name, expected, expander):
     image = package.read_bytes()
     assert struct.unpack_from("<III", image) == (0x10201A7A, 0, uid)
     kind, contents, _ = sis.field(image, 16)
@@ -83,20 +101,30 @@ def check_package(package, uid, name, expected):
         kind, compressed, _ = sis.field(stored)
         assert kind == 3
         observed[destination.decode("utf-16le")] = sis.decompress(compressed)
+    for name in PROGRAMS:
+        path = f"c:\\sys\\bin\\{name}.exe"
+        if path not in expected:
+            continue
+        packaged, built = package.with_suffix(".packaged"), package.with_suffix(".built")
+        packaged.write_bytes(observed[path])
+        built.write_bytes(expected[path])
+        assert packaged.stat().st_size < built.stat().st_size
+        subprocess.run([str(expander), "--check", str(packaged), str(built)], check=True)
+        observed[path] = expected[path]
     assert observed == expected, (observed.keys(), expected.keys())
 
 
 def check(work, icu_data):
     everything, engine = expected_files(work, icu_data)
     environment = os.environ.copy()
-    for name in ("E32_BUILD", "BROWSER_BUILD", "ICU_DIR", "FACADE_DLL", "SIS_CERTIFICATE", "SIS_KEY"):
+    for name in ("E32_BUILD", "BROWSER_BUILD", "ICU_DIR", "FACADE_DLL", "SIS_CERTIFICATE", "SIS_KEY", "COMPRESS"):
         environment.pop(name, None)
     environment.update(SYMBIAN_WEBKIT_WORK=str(work), ICU_DATA=icu_data, SIS_VERSION="0.3.0")
     subprocess.run(["bash", str(SYMBIAN / "scripts/package-sis.sh")], env=environment, check=True)
     out = work / "sis"
-    assert sorted(path.name for path in out.iterdir()) == ["BrowserEngine.zip", "symbian-webkit-engine.sis", "symbian-webkit.sis"]
-    check_package(out / "symbian-webkit.sis", 0xE1A5C012, "WebKit for Symbian", everything)
-    check_package(out / "symbian-webkit-engine.sis", 0xE1A5C013, "WebKit engine for Symbian", engine)
+    assert sorted(path.name for path in out.iterdir()) == ["BrowserEngine.zip", "e32-compress", "programs", "symbian-webkit-engine.sis", "symbian-webkit.sis"]
+    check_package(out / "symbian-webkit.sis", 0xE1A5C012, "WebKit for Symbian", everything, out / "e32-compress")
+    check_package(out / "symbian-webkit-engine.sis", 0xE1A5C013, "WebKit engine for Symbian", engine, out / "e32-compress")
     with zipfile.ZipFile(out / "BrowserEngine.zip") as archive:
         assert archive.namelist() == ["sys/bin/BrowserEngine.dll"]
         assert archive.read("sys/bin/BrowserEngine.dll") == everything[r"c:\sys\bin\BrowserWebKit.dll"]
@@ -105,7 +133,7 @@ def check(work, icu_data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--icu-data", choices=("file", "static"), default="file")
+    parser.add_argument("--icu-data", choices=("file", "static"), default="static")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="symbian-sis-package-") as temporary:
         check(Path(temporary), args.icu_data)

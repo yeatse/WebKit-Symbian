@@ -57,7 +57,8 @@ SIS_VERSION=0.3.0 Tools/Symbian/scripts/package-sis.sh
 | --- | --- | --- |
 | `SYMBIAN_JSC_MODE` | `dfg` | JavaScript execution mode: `dfg`, `baseline`, `llint` or `cloop`. Use a separate work directory for each mode. |
 | `PROFILE` | `profile/browser.profdata.xz` if there | Profile for the compiler's optimizations; `none` builds without, `generate` one that [takes a new profile](../profile/README.md). |
-| `ICU_DATA` | `file` | Load ICU data from `C:/resource/brwebkit`. `static` embeds it in the executable. |
+| `ICU_DATA` | `static` | Embed ICU data in the executables. `file` loads it from `C:/resource/brwebkit` into the heap. |
+| `COMPRESS` | set | Package the programs with byte-pair compressed pages; empty packages them as built. |
 | `ICU_LOCALES` | Selected common locales | Space-separated locale list, or `all`. |
 | `OPTIMIZE` | `-Os` | Target compiler optimization flags. |
 | `JOBS` | Host CPU count | Parallel build jobs. |

@@ -8,6 +8,8 @@
 #   BrowserEngine.zip           that library, sys\bin\BrowserEngine.dll
 #
 # The packages both have brwebkit.exe, so a phone takes one or the other.
+# Their programs are compressed page by page, like the ones of the phone's
+# firmware; COMPRESS= packages them as they are.
 # SIS_CERTIFICATE and SIS_KEY select a PEM certificate and RSA signing key.
 . "$(dirname "$0")/common.sh"
 out=$WORK/sis
@@ -17,6 +19,17 @@ browser=$BROWSER_BUILD/e32
 shell=$REPO/browser/shell
 library=${FACADE_DLL:-$REPO/browser/facade/prebuilt/BrowserEngine.dll}
 if [ -z "${FACADE_DLL:-}" ]; then python3 "$REPO/browser/facade/prebuilt/update.py" --check; fi
+
+programs=$browser
+if [ -n "${COMPRESS-1}" ]; then
+  programs=$out/programs
+  mkdir -p "$programs"
+  "${HOST_CXX:-c++}" -std=c++20 -O2 -pthread "$REPO/scripts/e32-compress.cpp" -o "$out/e32-compress"
+  for program in brwebkit browser brwebkitsetup; do
+    cp "$browser/$program.exe" "$programs/"
+    "$out/e32-compress" "$programs/$program.exe"
+  done
+fi
 
 sign=()
 if [ -n "${SIS_CERTIFICATE:-}" ] || [ -n "${SIS_KEY:-}" ]; then
@@ -29,7 +42,7 @@ common=(--vendor yeatse --version "$version" ${sign[@]+"${sign[@]}"}
 # Everything goes to C:. From the mass-memory drive (E:), a phone's loader
 # rejects executables with more than about 12 MiB of code with KErrNoMemory.
 engine=(
-  --file "$browser/brwebkit.exe=c:\\sys\\bin\\brwebkit.exe"
+  --file "$programs/brwebkit.exe=c:\\sys\\bin\\brwebkit.exe"
   --file "$REPO/browser/engine/fonts.conf=c:\\resource\\brwebkit\\fonts.conf")
 case "$ICU_DATA" in
   file) engine+=(--file "$ICU_DIR/install/share/icu/icudt70l.dat=c:\\resource\\brwebkit\\icudt70l.dat") ;;
@@ -38,10 +51,10 @@ case "$ICU_DATA" in
 esac
 
 files=(
-  --file "$browser/browser.exe=c:\\sys\\bin\\browser.exe"
+  --file "$programs/browser.exe=c:\\sys\\bin\\browser.exe"
   --file "$browser/browser_reg.rsc=c:\\private\\10003a3f\\import\\apps\\browser_reg.rsc"
   --file "$browser/browser_aif.mif=c:\\resource\\apps\\browser_aif.mif"
-  --file "$browser/brwebkitsetup.exe=c:\\sys\\bin\\brwebkitsetup.exe"
+  --file "$programs/brwebkitsetup.exe=c:\\sys\\bin\\brwebkitsetup.exe"
   # The installer refuses the name of a file in ROM; brwebkitsetup.exe does not.
   --file "$library=c:\\sys\\bin\\BrowserWebKit.dll"
   --file "$shell/home.html=c:\\data\\webkit\\home.html"
