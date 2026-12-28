@@ -68,8 +68,29 @@ TInt TouchPoints()
     return HAL::Get(HALData::EPointerNumberOfPointers, points) == KErrNone ? points : 1;
 }
 
+// The engine of a browser that was just closed may still write its site data.
+// The file stays open, so that the next engine waits in turn.
+void WaitForSiteData(RFs& aFs)
+{
+    TFileName name;
+    name.Copy(TPtrC8(reinterpret_cast<const TUint8*>(Directories().iSite)));
+    for (TInt i = 0; i < name.Length(); ++i) {
+        if (name[i] == '/')
+            name[i] = '\\';
+    }
+    name.Append(_L("\\engine.lock"));
+    static RFile lock;
+    const TInt KWait = 50000;
+    for (TInt waited = 0; waited < 5000000; waited += KWait) {
+        if (lock.Replace(aFs, name, EFileWrite | EFileShareExclusive) != KErrInUse)
+            return;
+        User::After(KWait);
+    }
+}
+
 void CreateDirectoriesL()
 {
+    // Not closed: the lock of the site data is a file of this session.
     RFs fs;
     User::LeaveIfError(fs.Connect());
     TInt error = KErrNone;
@@ -83,7 +104,7 @@ void CreateDirectoriesL()
     }
     data.Append('\\');
     fs.MkDirAll(data);
-    fs.Close();
+    WaitForSiteData(fs);
     if (error != KErrNone && error != KErrAlreadyExists)
         User::Leave(error);
 }

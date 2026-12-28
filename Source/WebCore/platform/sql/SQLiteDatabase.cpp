@@ -219,8 +219,17 @@ bool SQLiteDatabase::open(const String& filename, OpenMode openMode, OptionSet<O
         // The Symbian SQLite build omits WAL and shared-memory support.
         if (openMode != OpenMode::ReadOnly) {
             SQLiteTransactionInProgressAutoCounter transactionCounter;
+            // Keep the lock and the journal between transactions: to make and
+            // remove their files is most of the cost of a small one.
+            auto locking = prepareStatement("PRAGMA locking_mode=EXCLUSIVE;"_s);
+            if (!locking || locking->step() != SQLITE_ROW || !equalLettersIgnoringASCIICase(locking->columnText(0), "exclusive"_s))
+                return false;
             auto statement = prepareStatement("PRAGMA journal_mode=DELETE;"_s);
             if (!statement || statement->step() != SQLITE_ROW || !equalLettersIgnoringASCIICase(statement->columnText(0), "delete"_s))
+                return false;
+            statement = { };
+            // With a shared lock only, each read looks for a journal to roll back.
+            if (!executeCommand("BEGIN EXCLUSIVE;"_s) || !executeCommand("COMMIT;"_s))
                 return false;
         }
 #else
