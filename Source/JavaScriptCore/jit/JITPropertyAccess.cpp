@@ -1314,11 +1314,11 @@ void JIT::emit_op_get_from_scope(const JSInstruction* currentInstruction)
             MacroAssemblerCodeRef<JITThunkPtrTag> code;
             if (profiledResolveType == ClosureVarWithVarInjectionChecks)
                 code = vm().getCTIStub(generateOpGetFromScopeThunk<ClosureVarWithVarInjectionChecks>);
-            if (profiledResolveType == GlobalProperty)
+            else if (profiledResolveType == GlobalProperty)
                 code = vm().getCTIStub(generateOpGetFromScopeThunk<GlobalProperty>);
-            if (profiledResolveType == GlobalVar)
+            else if (profiledResolveType == GlobalVar)
                 code = vm().getCTIStub(generateOpGetFromScopeThunk<GlobalVar>);
-            if (profiledResolveType == GlobalLexicalVar)
+            else if (profiledResolveType == GlobalLexicalVar)
                 code = vm().getCTIStub(generateOpGetFromScopeThunk<GlobalLexicalVar>);
             else if (profiledResolveType == GlobalVarWithVarInjectionChecks)
                 code = vm().getCTIStub(generateOpGetFromScopeThunk<GlobalVarWithVarInjectionChecks>);
