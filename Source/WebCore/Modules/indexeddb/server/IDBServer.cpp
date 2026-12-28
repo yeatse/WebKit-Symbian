@@ -98,7 +98,7 @@ static std::optional<uint64_t> quotaOriginUsage(const String& root, const Client
 struct IDBServer::QuotaState {
     WTF_DEPRECATED_MAKE_FAST_ALLOCATED(QuotaState);
 public:
-    static constexpr IDBStorageQuota::Limits limits { 32 * 1024 * 1024, 128 * 1024 * 1024, 16 * 1024 * 1024 };
+    static constexpr IDBStorageQuota::Limits limits { 16 * 1024 * 1024, 48 * 1024 * 1024, 32 * 1024 * 1024 };
     explicit QuotaState(const String& root)
         : root(root)
         , ledger(limits, FileSystem::directorySize(root).value_or(UINT64_MAX))

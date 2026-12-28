@@ -227,7 +227,17 @@ void CEngineView::HandleMessageL(const TMessage& aMessage, const CEngineTexts& a
         iWebView->clearCache();
         break;
     case EClearStorage:
-        iWebView->clearLocalStorage();
+        iWebView->clearSiteStorage();
+        break;
+    case EClearHistory:
+        iWebView->clearHistory();
+        StateChanged(ESelectionChanged);
+        break;
+    case ESetCookies:
+        iWebView->setCookiesEnabled(args[0]);
+        break;
+    case ESetCacheSize:
+        WebView::setDiskCacheSize(args[0]);
         break;
     case ECancelDownload:
         if (iDownload)

@@ -51,6 +51,7 @@ struct Entry {
 
 WEBCORE_EXPORT void initialize(const String& directory);
 WEBCORE_EXPORT void clear();
+WEBCORE_EXPORT void setMaximumSize(uint64_t);
 
 Key keyFor(const ResourceRequest&);
 Key bytecodeKeyFor(const URL&);

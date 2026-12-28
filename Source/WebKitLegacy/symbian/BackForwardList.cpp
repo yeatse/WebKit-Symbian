@@ -260,6 +260,20 @@ void BackForwardList::removeItem(HistoryItem* item)
     }
 }
 
+void BackForwardList::removeOtherItems()
+{
+    RefPtr<HistoryItem> current = currentItem();
+    for (auto& item : std::exchange(m_entries, { })) {
+        if (item.ptr() == current)
+            continue;
+        m_entryHash.remove(item.ptr());
+        BackForwardCache::singleton().remove(item);
+    }
+    if (current)
+        m_entries.append(current.releaseNonNull());
+    m_current = m_entries.isEmpty() ? NoCurrentItemIndex : 0;
+}
+
 bool BackForwardList::containsItem(const HistoryItem& entry) const
 {
     return m_entryHash.contains(&entry);

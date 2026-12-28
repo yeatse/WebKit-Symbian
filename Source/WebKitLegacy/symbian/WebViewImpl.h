@@ -125,7 +125,9 @@ private:
     void setImagesEnabled(bool) final;
     void clearCookies() final;
     void clearCache() final;
-    void clearLocalStorage() final;
+    void clearSiteStorage() final;
+    void clearHistory() final;
+    void setCookiesEnabled(bool) final;
     void setDesktopUserAgent(bool) final;
     void goBack() final;
     void goForward() final;

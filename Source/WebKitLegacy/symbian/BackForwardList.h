@@ -68,6 +68,8 @@ public:
     bool closed();
 
     void removeItem(WebCore::HistoryItem*);
+    // All but the current one.
+    void removeOtherItems();
     HistoryItemVector& entries();
 
 private:

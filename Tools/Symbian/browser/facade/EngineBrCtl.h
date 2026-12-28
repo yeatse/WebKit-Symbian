@@ -47,6 +47,7 @@ public:
     void SetActive(TBool aActive);
     void SetHistoryObserver(MHistoryObserver* aObserver);
     void LoadHistoryUrl(const TDesC8& aUrl);
+    void SetCacheSize(TInt aBytes);
 
     // CBrCtlInterface
     void HandleCommandL(TInt aCommand);

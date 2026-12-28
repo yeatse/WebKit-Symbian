@@ -85,6 +85,7 @@ public:
     void didReceiveData(std::span<const uint8_t>);
     void didFinishLoading();
     void didFailLoading();
+    bool hasDiskSpaceFor(unsigned long long) const;
     uint64_t loadGeneration() const { return m_loadGeneration; }
     bool isCurrentLoad(uint64_t generation) const { return generation == m_loadGeneration; }
 

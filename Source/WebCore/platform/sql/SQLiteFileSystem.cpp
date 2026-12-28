@@ -50,7 +50,11 @@
 
 namespace WebCore {
 
+#if OS(SYMBIAN)
+static constexpr std::array<ASCIILiteral, 2> databaseFileSuffixes { ""_s, "-journal"_s };
+#else
 static constexpr std::array<ASCIILiteral, 3> databaseFileSuffixes { ""_s, "-shm"_s, "-wal"_s };
+#endif
 
 SQLiteFileSystem::SQLiteFileSystem() = default;
 
@@ -92,6 +96,10 @@ bool SQLiteFileSystem::deleteDatabaseFile(const String& filePath)
         FileSystem::deleteFile(path);
         fileExists |= FileSystem::fileExists(path);
     }
+#if OS(SYMBIAN)
+    // SQLite's lock is a directory, which a killed process leaves.
+    FileSystem::deleteEmptyDirectory(makeString(filePath, ".lock"_s));
+#endif
 
     return !fileExists;
 }

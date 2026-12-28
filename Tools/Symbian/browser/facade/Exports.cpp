@@ -145,7 +145,6 @@ typedef TInt (*TExtensionFunction)(CEngineExtension*, TInt, TInt, TInt);
 
 IGNORED(54, 54) // SetGestureObserver
 IGNORED(58, 58) // SetContextMenuObserver
-IGNORED(59, 59) // SetCacheSize
 IGNORED(61, 61)
 IGNORED(62, 62)
 IGNORED(68, 68)
@@ -154,6 +153,15 @@ IGNORED(70, 70)
 IGNORED(75, 75)
 IGNORED(77, 77)
 IGNORED(78, 78)
+
+// SetCacheSize, in bytes
+extern "C" EXPORT_C TInt ord59(CEngineExtension* aThis, TInt a1, TInt a2, TInt a3)
+    {
+    if (gMode == ERom)
+        return reinterpret_cast<TExtensionFunction>(RomExport(59))(aThis, a1, a2, a3);
+    aThis->iControl.SetCacheSize(a1);
+    return 0;
+    }
 
 // HandleContentViewSizeChanged: also when the window has moved
 extern "C" EXPORT_C TInt ord60(CEngineExtension* aThis, TInt a1, TInt a2, TInt a3)

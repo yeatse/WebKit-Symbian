@@ -210,6 +210,8 @@ public:
     // Once per process, before the first WebView. dataDirectory holds the
     // cookie database and the caches.
     static void initializeProcess(const char* dataDirectory);
+    // The most the HTTP cache may take, where the disk has the space.
+    static void setDiskCacheSize(unsigned bytes);
 
     // The engine's timers and tasks run when the application calls
     // runPendingWork(). wakeUp is called, from any thread, whenever there is
@@ -361,8 +363,13 @@ public:
     // Removes every stored cookie. The next request starts signed out.
     virtual void clearCookies() { }
     virtual void clearCache() { }
-    // Removes site-local storage for every origin.
-    virtual void clearLocalStorage() { }
+    // Removes every origin's local storage and databases, and the passwords
+    // given to servers.
+    virtual void clearSiteStorage() { }
+    // Leaves only the current page to go back or forward to, and no visited links.
+    virtual void clearHistory() { }
+    // For all views. The cookies there are stay stored.
+    virtual void setCookiesEnabled(bool) { }
     // When true, requests carry a desktop browser User-Agent instead of the
     // default Symbian mobile one. The embedding reloads the current page.
     virtual void setDesktopUserAgent(bool /*desktop*/) { }

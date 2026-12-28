@@ -135,10 +135,30 @@ static Vector<RetiredHoleLayer>& retiredHoleLayers()
 }
 #endif
 
-static String& mediaDirectory()
+// What downloads leave free on a disk.
+static constexpr uint64_t minimumFreeSpace = 64 * MB;
+
+struct MediaDirectories {
+    String onSystemDrive;
+    String onLargeDrive;
+};
+
+static MediaDirectories& mediaDirectories()
 {
-    static NeverDestroyed<String> directory;
-    return directory;
+    static NeverDestroyed<MediaDirectories> directories;
+    return directories;
+}
+
+// The phone's large drive is away while a computer uses it, and some phones have none.
+static const String& directoryForDownload()
+{
+    auto& directories = mediaDirectories();
+    FileSystem::makeAllDirectories(directories.onLargeDrive);
+    FileSystem::makeAllDirectories(directories.onSystemDrive);
+    auto space = FileSystem::volumeFreeSpace(directories.onLargeDrive).value_or(0);
+    if (space >= 8 * minimumFreeSpace || space > FileSystem::volumeFreeSpace(directories.onSystemDrive).value_or(0))
+        return directories.onLargeDrive;
+    return directories.onSystemDrive;
 }
 
 static HashSet<MediaPlayerPrivateSymbian*>& players()
@@ -214,12 +234,17 @@ private:
 
 void MediaPlayerPrivateSymbian::registerMediaEngine(const String& directory)
 {
-    mediaDirectory() = FileSystem::pathByAppendingComponent(directory, "MediaCache"_s);
+    mediaDirectories() = {
+        FileSystem::pathByAppendingComponent(directory, "MediaCache"_s),
+        makeString("E:/private/E1A5C003/MediaCache/"_s, FileSystem::pathFileName(directory))
+    };
     // Clean only files owned by this download cache. A folder named Media
     // may contain local source files and must never be swept at startup.
-    for (auto& name : FileSystem::listDirectory(mediaDirectory())) {
-        if (name.startsWith("webkit-media-"_s))
-            FileSystem::deleteFile(FileSystem::pathByAppendingComponent(mediaDirectory(), name));
+    for (auto& path : { mediaDirectories().onSystemDrive, mediaDirectories().onLargeDrive }) {
+        for (auto& name : FileSystem::listDirectory(path)) {
+            if (name.startsWith("webkit-media-"_s))
+                FileSystem::deleteFile(FileSystem::pathByAppendingComponent(path, name));
+        }
     }
     MediaPlayerFactorySupport::callRegisterMediaEngine([](MediaEngineRegistrar registrar) {
         registrar(makeUnique<MediaPlayerFactorySymbian>());
@@ -427,8 +452,7 @@ void MediaPlayerPrivateSymbian::startLoading()
     size_t dot = lastComponent.reverseFind('.');
     if (dot != notFound && lastComponent.length() - dot <= 5)
         name = makeString(name, lastComponent.substring(dot));
-    FileSystem::makeAllDirectories(mediaDirectory());
-    m_path = FileSystem::pathByAppendingComponent(mediaDirectory(), name);
+    m_path = FileSystem::pathByAppendingComponent(directoryForDownload(), name);
     m_isDownload = true;
     if (m_backend->createFile(m_path.utf8().data())) {
         setNetworkState(WebCore::MediaPlayer::NetworkState::NetworkError);
@@ -453,12 +477,22 @@ void MediaPlayerPrivateSymbian::startLoading()
 void MediaPlayerPrivateSymbian::didReceiveResponse(long long expectedContentLength)
 {
     m_expectedLength = std::max(expectedContentLength, 0LL);
+    if (!hasDiskSpaceFor(m_expectedLength))
+        didFailLoading();
+}
+
+bool MediaPlayerPrivateSymbian::hasDiskSpaceFor(unsigned long long length) const
+{
+    auto space = FileSystem::volumeFreeSpace(m_path);
+    return !space || *space >= length + minimumFreeSpace;
 }
 
 void MediaPlayerPrivateSymbian::didReceiveData(std::span<const uint8_t> data)
 {
     WTF::MainThreadProfile::Scope profileScope(WTF::MainThreadProfile::Category::Media);
-    if (!m_backend || data.size() > std::numeric_limits<unsigned>::max()
+    static constexpr unsigned long long checkedStep = 1 * MB;
+    bool isDiskFull = m_bytesReceived / checkedStep != (m_bytesReceived + data.size()) / checkedStep && !hasDiskSpaceFor(0);
+    if (!m_backend || isDiskFull || data.size() > std::numeric_limits<unsigned>::max()
         || m_backend->appendToFile(reinterpret_cast<const char*>(data.data()), data.size())) {
         didFailLoading();
         return;

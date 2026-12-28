@@ -4,6 +4,8 @@ The phone's `browserng.exe` keeps its windows, bookmarks, settings and downloads
 
 This works on phones whose `BrowserEngine.dll` has the 86 exports of the Nokia 808's. **Replace system browser** in the menu of `browser.exe` compares the exports of the phone's library first. By hand, extract `BrowserEngine.zip` to `C:\`, install `symbian-webkit-engine.sis` and restart the phone. Remove `C:\sys\bin\BrowserEngine.dll` and restart to get the ROM's engine back; an empty file `C:\Data\BrowserEngine\stock-engine` does the same without removing it.
 
+**Settings > Privacy** works on the engine's data: cookies can be refused, and **Clear privacy data** clears its cache, cookies and history, and with **All** also local storage and databases. The engine saves no form data or passwords, and asks for no permission to store data, so **Form data saving** and the lists of allowed sites have no effect.
+
 ## Building
 
 The library needs headers and import libraries of Nokia's Symbian Belle SDK, so `prebuilt/BrowserEngine.dll` is committed. After a change in `client/` or `facade/`:

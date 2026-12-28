@@ -28,7 +28,9 @@ namespace WebCore::SymbianHTTPCache {
 
 static constexpr uint32_t fileMagic = 0x31434857;
 static constexpr uint32_t indexMagic = 0x31494857;
-static constexpr uint64_t maximumCacheSize = 64 * 1024 * 1024;
+// That of the phone's own browser.
+static constexpr uint64_t defaultMaximumSize = 32 * 1024 * 1024;
+static constexpr unsigned clusterSize = 4096;
 static constexpr size_t maximumPendingSize = 4 * 1024 * 1024;
 static constexpr size_t maximumMetadataSize = 64 * 1024;
 static constexpr Seconds quietPeriod = 2_s;
@@ -45,7 +47,7 @@ struct IndexEntry {
     double expiry { 0 };
     double birth { 0 };
     double lastUse { 0 };
-    uint32_t size { 0 };
+    uint32_t size { 0 }; // On the disk.
     uint32_t hasOldHeaders { 0 };
 };
 
@@ -61,12 +63,13 @@ struct State {
     HashMap<uint32_t, IndexEntry> index WTF_GUARDED_BY_LOCK(lock);
     HashMap<uint32_t, std::pair<Key, std::unique_ptr<Entry>>> pending WTF_GUARDED_BY_LOCK(lock);
     uint64_t totalSize WTF_GUARDED_BY_LOCK(lock) { 0 };
-    uint64_t sizeLimit WTF_GUARDED_BY_LOCK(lock) { 0 };
+    uint64_t maximumSize WTF_GUARDED_BY_LOCK(lock) { defaultMaximumSize };
     size_t pendingSize WTF_GUARDED_BY_LOCK(lock) { 0 };
     MonotonicTime lastNetworkUse WTF_GUARDED_BY_LOCK(lock);
     bool isReady WTF_GUARDED_BY_LOCK(lock) { false };
     bool isFlushScheduled WTF_GUARDED_BY_LOCK(lock) { false };
     bool isIndexChanged WTF_GUARDED_BY_LOCK(lock) { false };
+    bool isSwept WTF_GUARDED_BY_LOCK(lock) { false };
     unsigned pendingLookups WTF_GUARDED_BY_LOCK(lock) { 0 };
     int thread WTF_GUARDED_BY_LOCK(lock) { 0 }; // The queue's, once it runs.
 };
@@ -314,12 +317,10 @@ static void readIndex()
         FileSystem::deleteNonEmptyDirectory(directory);
     for (unsigned i = 0; i < directoryCount && !isValid; ++i)
         FileSystem::makeAllDirectories(makeString(directory, '/', hex(i, 1)));
-    auto freeSpace = FileSystem::volumeFreeSpace(directory).value_or(0);
 
     Locker locker { state.lock };
     state.index = WTF::move(index);
     state.totalSize = totalSize;
-    state.sizeLimit = std::min(maximumCacheSize, (freeSpace + totalSize) / 4);
     state.isReady = true;
 }
 
@@ -347,17 +348,24 @@ static void writeIndex()
 static void evict()
 {
     auto& state = SymbianHTTPCache::state();
+    String directory;
+    {
+        Locker locker { state.lock };
+        directory = state.directory.isolatedCopy();
+    }
+    auto freeSpace = FileSystem::volumeFreeSpace(directory).value_or(0);
     Vector<String> paths;
     {
         Locker locker { state.lock };
-        if (state.totalSize <= state.sizeLimit)
+        uint64_t limit = std::min(state.maximumSize, (freeSpace + state.totalSize) / 4);
+        if (state.totalSize <= limit)
             return;
         Vector<std::pair<double, uint32_t>> entries;
         for (auto& [name, entry] : state.index)
             entries.append({ entry.lastUse, name });
         std::ranges::sort(entries);
         for (auto& entry : entries) {
-            if (state.totalSize <= state.sizeLimit / 10 * 9)
+            if (state.totalSize <= limit / 10 * 9)
                 break;
             removeFromIndex(state, entry.second);
             paths.append(pathFor(state.directory, entry.second));
@@ -365,6 +373,31 @@ static void evict()
     }
     for (auto& path : paths)
         FileSystem::deleteFile(path);
+}
+
+// Deletes what is not in the index: files written shortly before the process was killed.
+static void sweep()
+{
+    auto& state = SymbianHTTPCache::state();
+    String directory;
+    {
+        Locker locker { state.lock };
+        if (!state.isReady || std::exchange(state.isSwept, true))
+            return;
+        directory = state.directory.isolatedCopy();
+    }
+    for (unsigned i = 0; i < directoryCount; ++i) {
+        for (auto& file : FileSystem::listDirectory(makeString(directory, '/', hex(i, 1)))) {
+            auto quotient = parseInteger<uint32_t>(file, 16);
+            uint32_t name = quotient.value_or(0) * directoryCount + i;
+            if (quotient) {
+                Locker locker { state.lock };
+                if (state.index.contains(name))
+                    continue;
+            }
+            FileSystem::deleteFile(makeString(directory, '/', hex(i, 1), '/', file));
+        }
+    }
 }
 
 static void appendLine(Vector<uint8_t>& data, std::span<const char> line)
@@ -392,7 +425,7 @@ static bool writeEntry(const String& path, const Key& key, const Entry& entry, u
     auto file = FileSystem::openFile(path, FileSystem::FileOpenMode::Truncate);
     if (!file)
         return false;
-    size = data.size() + entry.body->size();
+    size = roundUpToMultipleOf<clusterSize>(data.size() + entry.body->size());
     Ref body = entry.body->makeContiguous();
     return file.write(data.span()) == data.size() && (body->isEmpty() || file.write(body->span()) == body->size());
 }
@@ -438,6 +471,24 @@ static std::unique_ptr<Entry> readEntry(const String& path, const Key& key)
 
 static void scheduleFlush(State&, Seconds) WTF_REQUIRES_LOCK(state().lock);
 
+static void didWrite(const Key& key, const Entry* pendingEntry, uint32_t size)
+{
+    auto& state = SymbianHTTPCache::state();
+    Locker locker { state.lock };
+    auto name = nameFor(key);
+    removeFromIndex(state, name);
+    if (auto iterator = state.pending.find(name); iterator != state.pending.end() && iterator->value.second.get() == pendingEntry) {
+        auto& written = *iterator->value.second;
+        if (size) {
+            state.index.set(name, IndexEntry { written.expiry.secondsSinceEpoch().value(), written.birth.secondsSinceEpoch().value(), WallTime::now().secondsSinceEpoch().value(), size, written.hasOldHeaders });
+            state.totalSize += size;
+            state.isIndexChanged = true;
+        }
+        state.pendingSize -= written.body->size();
+        state.pending.remove(iterator);
+    }
+}
+
 static void flush()
 {
     auto& state = SymbianHTTPCache::state();
@@ -464,6 +515,7 @@ static void flush()
     if (!entry) {
         evict();
         writeIndex();
+        sweep();
         return;
     }
 
@@ -472,19 +524,9 @@ static void flush()
     if (!isWritten)
         FileSystem::deleteFile(path);
 
+    didWrite(key, pendingEntry, isWritten ? size : 0);
+    evict();
     Locker locker { state.lock };
-    auto name = nameFor(key);
-    removeFromIndex(state, name);
-    if (auto iterator = state.pending.find(name); iterator != state.pending.end() && iterator->value.second.get() == pendingEntry) {
-        auto& written = *iterator->value.second;
-        if (isWritten) {
-            state.index.set(name, IndexEntry { written.expiry.secondsSinceEpoch().value(), written.birth.secondsSinceEpoch().value(), WallTime::now().secondsSinceEpoch().value(), size, written.hasOldHeaders });
-            state.totalSize += size;
-            state.isIndexChanged = true;
-        }
-        state.pendingSize -= written.body->size();
-        state.pending.remove(iterator);
-    }
     scheduleFlush(state, 0_s);
 }
 
@@ -545,6 +587,14 @@ void clear()
     });
 }
 
+void setMaximumSize(uint64_t size)
+{
+    auto& state = SymbianHTTPCache::state();
+    Locker locker { state.lock };
+    if (std::exchange(state.maximumSize, size) != size)
+        scheduleFlush(state, quietPeriod);
+}
+
 bool mayContain(const Key& key)
 {
     auto& state = SymbianHTTPCache::state();
@@ -582,8 +632,11 @@ void lookup(const Key& key, Function<void(std::unique_ptr<Entry>&&)>&& completio
                 entry->birth = WallTime::fromRawSeconds(indexEntry.birth);
                 entry->hasOldHeaders = indexEntry.hasOldHeaders;
             } else {
-                Locker locker { state.lock };
-                removeFromIndex(state, name);
+                {
+                    Locker locker { state.lock };
+                    removeFromIndex(state, name);
+                }
+                FileSystem::deleteFile(path);
             }
         }
         completion(WTF::move(entry));
@@ -636,7 +689,20 @@ void remove(const Key& key)
         state.pendingSize -= iterator->value.second->body->size();
         state.pending.remove(iterator);
     }
+    if (!state.index.contains(name))
+        return;
     removeFromIndex(state, name);
+    queue().dispatch([name] {
+        auto& state = SymbianHTTPCache::state();
+        String path;
+        {
+            Locker locker { state.lock };
+            if (state.index.contains(name))
+                return;
+            path = pathFor(state.directory, name);
+        }
+        FileSystem::deleteFile(path);
+    });
 }
 
 void didUseNetwork()

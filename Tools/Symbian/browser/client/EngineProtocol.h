@@ -14,7 +14,7 @@
 namespace EngineProtocol {
 
 // Also the minor version of brwebkit.exe, by which a browser knows it.
-const TInt KVersion = 8;
+const TInt KVersion = 9;
 const TInt KQueueSlots = 64;
 const TInt KMessageTextLength = 108;
 const TInt KMessageArguments = 8;
@@ -78,6 +78,9 @@ enum TCommand {
     ECancelDownload,
     EDownloadTaken, // the buffer after the state is free
     EDownloadStop, // download
+    EClearHistory,
+    ESetCookies, // enabled
+    ESetCacheSize, // bytes
     ESync, // sequence
     EExit
 };

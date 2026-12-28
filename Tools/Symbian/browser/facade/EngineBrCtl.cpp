@@ -108,6 +108,8 @@ void CEngineBrCtl::CreateView()
     Channel().Send(ECreateView, iView, iSentRect.iTl.iX, iSentRect.iTl.iY, iSentRect.iBr.iX, iSentRect.iBr.iY);
     if (!iSettings[TBrCtlDefs::ESettingsAutoLoadImages])
         Channel().Send(ESetImages, iView, EFalse);
+    if (!iSettings[TBrCtlDefs::ESettingsCookiesEnabled])
+        Channel().Send(ESetCookies, iView, EFalse);
     if (IsFocused())
         Channel().Send(EFocus, iView, ETrue);
     SetVisible();
@@ -224,6 +226,10 @@ void CEngineBrCtl::RemoveCommandObserver(MBrCtlCommandObserver* aObserver)
 
 // Commands
 
+// Of the browser's Clear privacy data; no public header has them.
+const TInt KCommandClearStorage = 82;
+const TInt KCommandClearCookies = 85;
+
 void CEngineBrCtl::HandleCommandL(TInt aCommand)
     {
     const TInt command = aCommand - iCommandBase;
@@ -266,6 +272,15 @@ void CEngineBrCtl::HandleCommandL(TInt aCommand)
         iDownloads->PrepareToExit(iSettings[TBrCtlDefs::ESettingsLaunchAppUid],
             iSettings[TBrCtlDefs::ESettingsLaunchViewId], iSettings[TBrCtlDefs::ESettingsLaunchCustomMessageId]);
         break;
+    case TBrCtlDefs::ECommandClearHistory:
+        Channel().Send(EClearHistory, iView);
+        break;
+    case KCommandClearCookies:
+        Channel().Send(EClearCookies, iView);
+        break;
+    case KCommandClearStorage:
+        Channel().Send(EClearStorage, iView);
+        break;
     case TBrCtlDefs::ECommandClearFind:
         Channel().Send(EClearFind, iView);
         break;
@@ -291,6 +306,8 @@ void CEngineBrCtl::SetBrowserSettingL(TUint aSetting, TUint aValue)
     iSettings[aSetting] = aValue;
     if (aSetting == TBrCtlDefs::ESettingsAutoLoadImages && !before != !aValue)
         Channel().Send(ESetImages, iView, aValue != 0);
+    if (aSetting == TBrCtlDefs::ESettingsCookiesEnabled && !before != !aValue)
+        Channel().Send(ESetCookies, iView, aValue != 0);
     }
 
 TUint CEngineBrCtl::BrowserSettingL(TUint aSetting)
@@ -574,6 +591,11 @@ void CEngineBrCtl::SetHistoryObserver(MHistoryObserver* aObserver)
     }
 
 // The browser has already moved in its list.
+void CEngineBrCtl::SetCacheSize(TInt aBytes)
+    {
+    Channel().Send(ESetCacheSize, iView, aBytes);
+    }
+
 void CEngineBrCtl::LoadHistoryUrl(const TDesC8& aUrl)
     {
     HBufC* url = HBufC::New(aUrl.Length());

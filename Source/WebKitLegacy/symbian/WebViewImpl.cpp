@@ -180,6 +180,12 @@ class SymbianVisitedLinkStore final : public VisitedLinkStore {
 public:
     static Ref<SymbianVisitedLinkStore> create() { return adoptRef(*new SymbianVisitedLinkStore); }
 
+    void clear()
+    {
+        m_hashes.clear();
+        invalidateStylesForAllLinks();
+    }
+
 private:
     bool isLinkVisited(Page&, SharedStringHash hash, const URL&, const AtomString&) final { return m_hashes.contains(hash); }
     void addVisitedLink(Page&, SharedStringHash hash) final
@@ -286,6 +292,11 @@ void WebView::initializeProcess(const char* directory)
     // A phone's worth of caches.
     MemoryCache::singleton().setCapacities(0, 8 * MB, 16 * MB);
     BackForwardCache::singleton().setMaxSize(1);
+}
+
+void WebView::setDiskCacheSize(unsigned bytes)
+{
+    SymbianHTTPCache::setMaximumSize(bytes);
 }
 
 void WebView::setNetworkConnection(const unsigned short* name, int length)
@@ -1175,9 +1186,28 @@ void WebViewImpl::clearCache()
     SymbianHTTPCache::clear();
 }
 
-void WebViewImpl::clearLocalStorage()
+void WebViewImpl::clearSiteStorage()
 {
     WebKit::WebStorageNamespaceProvider::clearLocalStorageForAllOrigins();
+    // Starts the server, which knows the databases of earlier sessions.
+    auto& databases = WebDatabaseProvider::singleton();
+    databases.idbConnectionToServerForSession(m_page->sessionID());
+    databases.deleteAllDatabases();
+    NetworkStorageSessionMap::defaultStorageSession().credentialStorage().clearCredentials();
+}
+
+void WebViewImpl::clearHistory()
+{
+    static_cast<BackForwardList&>(m_page->backForward().client()).removeOtherItems();
+    static_cast<SymbianVisitedLinkStore&>(m_page->visitedLinkStore()).clear();
+}
+
+void WebViewImpl::setCookiesEnabled(bool enabled)
+{
+    NetworkStorageSessionMap::defaultStorageSession().setCookieAcceptPolicy(enabled ? CookieAcceptPolicy::Always : CookieAcceptPolicy::Never);
+    Page::forEachPage([enabled](Page& page) {
+        page.settings().setCookieEnabled(enabled);
+    });
 }
 
 void WebViewImpl::setDesktopUserAgent(bool desktop)

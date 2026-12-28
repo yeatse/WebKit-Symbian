@@ -32,13 +32,64 @@
 #include <WebCore/StorageMap.h>
 #include <WebCore/StorageType.h>
 #include <wtf/CheckedPtr.h>
+#include <wtf/CrossThreadCopier.h>
 #include <wtf/MainThread.h>
 #include <wtf/NeverDestroyed.h>
 #include <wtf/text/StringHash.h>
 
+#if OS(SYMBIAN)
+#include <WebCore/SQLiteFileSystem.h>
+#include <wtf/FileSystem.h>
+#endif
+
 using namespace WebCore;
 
 namespace WebKit {
+
+#if OS(SYMBIAN)
+static constexpr uint64_t maximumLocalStorageSize = 32 * 1024 * 1024;
+
+// These run on the storage thread, where no database of a file they delete is open.
+static HashSet<String> localStorageFiles(const String& directory)
+{
+    HashSet<String> files;
+    for (auto& name : FileSystem::listDirectory(directory)) {
+        // Of a journal or a lock, the database may be gone.
+        if (auto end = name.find(".localstorage"_s); end != notFound)
+            files.add(name.left(end + ".localstorage"_s.length()));
+    }
+    return files;
+}
+
+// The sites that have not written for the longest time go first.
+static void trimLocalStorage(const String& directory)
+{
+    struct File {
+        WallTime time;
+        uint64_t size;
+        String path;
+    };
+    Vector<File> files;
+    uint64_t totalSize = 0;
+    for (auto& name : localStorageFiles(directory)) {
+        auto path = FileSystem::pathByAppendingComponent(directory, name);
+        auto size = FileSystem::fileSize(path).value_or(0);
+        totalSize += size;
+        files.append({ { }, size, WTF::move(path) });
+    }
+    if (totalSize <= maximumLocalStorageSize)
+        return;
+    for (auto& file : files)
+        file.time = FileSystem::fileModificationTime(file.path).value_or(WallTime());
+    std::ranges::sort(files, { }, &File::time);
+    for (auto& file : files) {
+        if (totalSize <= maximumLocalStorageSize / 4 * 3)
+            break;
+        SQLiteFileSystem::deleteDatabaseFile(file.path);
+        totalSize -= file.size;
+    }
+}
+#endif
 
 static HashMap<String, WeakRef<StorageNamespaceImpl>>& NODELETE localStorageNamespaceMap()
 {
@@ -74,6 +125,10 @@ StorageNamespaceImpl::StorageNamespaceImpl(StorageType storageType, const String
 {
     if (isLocalStorage(m_storageType) && !m_path.isEmpty())
         m_syncManager = StorageSyncManager::create(m_path);
+#if OS(SYMBIAN)
+    if (m_syncManager)
+        m_syncManager->dispatch([directory = m_path.isolatedCopy()] { trimLocalStorage(directory); });
+#endif
 }
 
 StorageNamespaceImpl::~StorageNamespaceImpl()
@@ -151,6 +206,20 @@ void StorageNamespaceImpl::clearAllOriginsForDeletion()
     StorageAreaMap::iterator end = m_storageAreaMap.end();
     for (StorageAreaMap::iterator it = m_storageAreaMap.begin(); it != end; ++it)
         it->value->clearForOriginDeletion();
+
+#if OS(SYMBIAN)
+    if (!m_syncManager)
+        return;
+    HashSet<String> openFiles;
+    for (auto& origin : m_storageAreaMap.keys())
+        openFiles.add(makeString(origin.databaseIdentifier(), ".localstorage"_s));
+    m_syncManager->dispatch([directory = m_path.isolatedCopy(), openFiles = crossThreadCopy(WTF::move(openFiles))] {
+        for (auto& name : localStorageFiles(directory)) {
+            if (!openFiles.contains(name))
+                SQLiteFileSystem::deleteDatabaseFile(FileSystem::pathByAppendingComponent(directory, name));
+        }
+    });
+#endif
 }
     
 void StorageNamespaceImpl::sync()
