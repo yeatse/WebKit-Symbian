@@ -113,6 +113,8 @@ private:
     void SetVisible();
     TRect PageRect() const;
     void ReportLoadEvent(TBrCtlDefs::TBrCtlLoadEvent aEvent, TUint aSize = 0);
+    void ReportTitle();
+    HBufC* PaneTitleLC();
     void UpdateSoftkeys();
     TInt SelectL(const CEngineTexts& aItems, TInt aSelected);
     void ReportHistoryL(TBool aAdded);
@@ -190,6 +192,7 @@ private:
 
     HBufC* iUrl;
     HBufC* iTitle;
+    TBool iReportingTitle;
     HBufC* iFind;
     enum { KSettings = TBrCtlDefs::ESettingsMaxEnum };
     TUint iSettings[KSettings];

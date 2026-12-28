@@ -12,6 +12,8 @@
 #include <barsread.h>
 #include <bitdev.h>
 #include <eikenv.h>
+#include <eikspane.h>
+#include <avkon.hrh>
 #include <eikon.hrh>
 #include <fbs.h>
 #include <gulicon.h>
@@ -454,7 +456,7 @@ HBufC* CEngineBrCtl::PageInfoLC(TBrCtlDefs::TBrCtlPageInfo aInfo)
     switch (aInfo)
         {
     case TBrCtlDefs::EPageInfoTitle:
-        return iTitle->AllocLC();
+        return iReportingTitle && iLoading ? PaneTitleLC() : iTitle->AllocLC();
     case TBrCtlDefs::EPageInfoUrl:
     case TBrCtlDefs::EPageInfoHistoryUrl:
         return iUrl->AllocLC();
@@ -463,6 +465,36 @@ HBufC* CEngineBrCtl::PageInfoLC(TBrCtlDefs::TBrCtlPageInfo aInfo)
     default:
         return KNullDesC().AllocLC();
         }
+    }
+
+// The title pane scrolls a title that does not fit, redrawing it 20 times a second
+// and starting again at each change, so while a page loads it gets one that fits.
+HBufC* CEngineBrCtl::PaneTitleLC()
+    {
+    const CFont* font = AknLayoutUtils::FontFromId(EAknLogicalFontTitleFont);
+    CEikStatusPane* pane = iEikonEnv->AppUiFactory()->StatusPane();
+    const TUid title = TUid::Uid(EEikStatusPaneUidTitle);
+    if (!font || !pane || !pane->PaneCapabilities(title).IsPresent())
+        return iTitle->AllocLC();
+    const TInt width = pane->PaneRectL(title).Width() * 9 / 10;
+    const TInt fitting = font->TextCount(*iTitle, width);
+    if (fitting >= iTitle->Length())
+        return iTitle->AllocLC();
+    // The pane takes the character U+2026 for its own mark of a cut title.
+    _LIT(KDots, "...");
+    HBufC* text = HBufC::NewLC(fitting + 3);
+    TPtr target = text->Des();
+    target = iTitle->Left(font->TextCount(*iTitle, width - font->TextWidthInPixels(KDots)));
+    target.TrimRight();
+    target.Append(KDots);
+    return text;
+    }
+
+void CEngineBrCtl::ReportTitle()
+    {
+    iReportingTitle = ETrue;
+    ReportLoadEvent(TBrCtlDefs::EEventTitleAvailable);
+    iReportingTitle = EFalse;
     }
 
 TBool CEngineBrCtl::NavigationAvailable(TBrCtlDefs::TBrCtlNavigationDirection aDirection)
@@ -712,7 +744,7 @@ void CEngineBrCtl::HandleEngineEventL(const TMessage& aMessage, const CEngineTex
         SetText(iTitle, aTexts.At(0));
         if (iHistory)
             iHistory->SetTitle(*iTitle);
-        ReportLoadEvent(TBrCtlDefs::EEventTitleAvailable);
+        ReportTitle();
         break;
     case EUrl:
         SetText(iUrl, aTexts.At(0));
