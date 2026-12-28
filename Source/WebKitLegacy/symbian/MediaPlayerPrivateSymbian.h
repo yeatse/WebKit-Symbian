@@ -118,6 +118,8 @@ private:
 
     WebCore::MediaPlayer::NetworkState networkState() const final { return m_networkState; }
     WebCore::MediaPlayer::ReadyState readyState() const final { return m_readyState; }
+    // Before the first picture, the background or the poster has to be painted.
+    bool hasAvailableVideoFrame() const final { return m_hasPicture; }
     MediaTime maxTimeSeekable() const final;
     const WebCore::PlatformTimeRanges& buffered() const final;
     double rate() const final { return 1; }

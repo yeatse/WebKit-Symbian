@@ -785,8 +785,11 @@ bool MediaPlayerPrivateSymbian::startPlaying()
     if (!m_hasPicture) {
         m_hasPicture = true;
         holeChanged();
-        if (RefPtr player = m_player.get())
+        if (RefPtr player = m_player.get()) {
+            // The size of the video replaces the one of the poster.
+            player->sizeChanged();
             player->repaint();
+        }
     }
     return true;
 }
