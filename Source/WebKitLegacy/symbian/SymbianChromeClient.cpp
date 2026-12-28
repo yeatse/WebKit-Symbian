@@ -163,7 +163,19 @@ void SymbianChromeClient::focusedElementChanged(Element*, LocalFrame*, FocusOpti
 
 void SymbianChromeClient::addMessageToConsole(JSC::MessageSource, JSC::MessageLevel, const String& message, unsigned lineNumber, unsigned, const String& sourceID)
 {
-    WTFLogAlways("console: %s:%u: %s", sourceID.utf8().data(), lineNumber, message.utf8().data());
+    // The log is on the phone's C: drive; a page must not fill it.
+    static constexpr unsigned maximumLength = 1000;
+    static unsigned remaining = 256 * 1024;
+    if (!remaining)
+        return;
+    auto line = makeString(sourceID.left(maximumLength), ':', lineNumber, ": "_s, message.left(maximumLength)).utf8();
+    if (line.length() > remaining) {
+        remaining = 0;
+        WTFLogAlways("console: the rest is left out");
+        return;
+    }
+    remaining -= line.length();
+    WTFLogAlways("console: %s", line.data());
 }
 
 bool SymbianChromeClient::runBeforeUnloadConfirmPanel(String&& message, LocalFrame&)
