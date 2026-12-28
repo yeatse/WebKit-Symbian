@@ -342,7 +342,6 @@ static constexpr double secondsToResume = 5;
 MediaPlayerPrivateSymbian::MediaPlayerPrivateSymbian(WebCore::MediaPlayer& player)
     : m_player(player)
     , m_page(pageOf(player))
-    , m_frameTimer(RunLoop::mainSingleton(), "MediaPlayerPrivateSymbian::FrameTimer"_s, [this] { frameTimerFired(); })
 {
     players().add(this);
 }
@@ -596,8 +595,6 @@ void MediaPlayerPrivateSymbian::cancelLoad()
     m_loadDeferred = false;
     m_opened = false;
     m_hasPicture = false;
-    m_frameTimer.stop();
-    m_heldPosition = std::nullopt;
     m_hasAudio = false;
     m_seekPromise.reset();
     m_buffered = { };
@@ -618,7 +615,6 @@ void MediaPlayerPrivateSymbian::open()
         return;
     }
     m_opening = true;
-    m_pictureIsStale = true;
     m_bytesAtOpen = m_bytesReceived;
     m_openedPartly = !m_complete;
     m_playing = false;
@@ -708,8 +704,6 @@ void MediaPlayerPrivateSymbian::mediaPlayerOpened(int error, double duration, in
         }
         if (auto seekPromise = std::exchange(player.m_seekPromise, std::nullopt))
             seekPromise->resolve(MediaTime::createWithDouble(player.m_lastPosition));
-        if (player.isCurrentLoad(generation))
-            player.fetchFrameIfNeeded();
     });
 }
 
@@ -723,19 +717,6 @@ void MediaPlayerPrivateSymbian::mediaPlayerEnded(int error)
         RefPtr corePlayer = player.m_player.get();
         if (!corePlayer)
             return;
-        if (player.m_heldPosition && !player.m_playing) {
-            // Only the fetching of a frame ended.
-            player.m_frameTimer.stop();
-            player.updateVolume();
-            if (!player.isCurrentLoad(generation) || !player.m_openedPartly)
-                return;
-            // Wait until about the position has arrived.
-            player.m_stalled = true;
-            player.m_resumePosition = *std::exchange(player.m_heldPosition, std::nullopt);
-            player.m_stallBytes = std::max(player.m_bytesReceived, static_cast<unsigned long long>(player.m_expectedLength * (player.m_resumePosition / player.m_duration)));
-            player.openIfReady();
-            return;
-        }
         player.m_playing = false;
         // A file opened before it was complete ends where it ended then:
         // wait for more and go on from there.
@@ -765,78 +746,15 @@ void MediaPlayerPrivateSymbian::mediaPlayerEnded(int error)
 
 bool MediaPlayerPrivateSymbian::startPlaying()
 {
-    if (auto position = m_heldPosition) {
-        stopFetchingFrame();
-        m_heldPosition = std::nullopt;
-        if (!handleNativeError(m_backend->setPosition(*position)))
-            return false;
-    }
     if (!handleNativeError(m_backend->play()))
         return false;
-    pictureAppeared();
+    if (!m_hasPicture) {
+        m_hasPicture = true;
+        holeChanged();
+        if (RefPtr player = m_player.get())
+            player->repaint();
+    }
     return true;
-}
-
-void MediaPlayerPrivateSymbian::pictureAppeared()
-{
-    m_pictureIsStale = false;
-    if (m_hasPicture)
-        return;
-    m_hasPicture = true;
-    holeChanged();
-    if (RefPtr player = m_player.get())
-        player->repaint();
-}
-
-// A page can load a video and leave it paused, as YouTube does when it is shown
-// again. Play without sound until there is a frame. The backend
-// is then past the position, which startPlaying() returns to.
-void MediaPlayerPrivateSymbian::fetchFrameIfNeeded()
-{
-    double position = m_heldPosition.value_or(m_lastPosition);
-    if (!m_opened || m_stalled || m_opening || !m_paused || m_playing || (m_hasPicture && !m_pictureIsStale) || !m_pageVisible || !hasVideo()
-        || m_frameTimer.isActive() || (m_preload != WebCore::MediaPlayer::Preload::Auto && !position && !m_hasPicture))
-        return;
-    // Only one video shows at a time.
-    for (auto* other : players()) {
-        if (other != this && other->m_pageVisible && (other->m_hasPicture || other->m_frameTimer.isActive()))
-            return;
-    }
-    if (m_backend->setVolume(0) || m_backend->play()) {
-        m_backend->setVolume(m_muted ? 0 : m_volume);
-        return;
-    }
-    m_heldPosition = position;
-    m_frameStart = std::nullopt;
-    m_frameDeadline = MonotonicTime::now() + 5_s;
-    m_frameTimer.startRepeating(50_ms);
-}
-
-void MediaPlayerPrivateSymbian::frameTimerFired()
-{
-    double position;
-    if (!m_backend->position(position)) {
-        if (!m_frameStart)
-            m_frameStart = position;
-        // Some frames' time: the clock may start before the first one shows.
-        if (position >= *m_frameStart + 0.15) {
-            stopFetchingFrame();
-            pictureAppeared();
-            return;
-        }
-    }
-    if (MonotonicTime::now() > m_frameDeadline)
-        stopFetchingFrame();
-}
-
-void MediaPlayerPrivateSymbian::stopFetchingFrame()
-{
-    if (!m_frameTimer.isActive())
-        return;
-    m_frameTimer.stop();
-    // Playing reports what fails here; the callers still need the backend.
-    m_backend->pause();
-    m_backend->setVolume(m_muted ? 0 : m_volume);
 }
 
 void MediaPlayerPrivateSymbian::play()
@@ -874,8 +792,6 @@ MediaTime MediaPlayerPrivateSymbian::currentTime() const
         return MediaTime::zeroTime();
     if (m_ended)
         return duration();
-    if (m_heldPosition)
-        return MediaTime::createWithDouble(*m_heldPosition);
     if (m_stalled || m_opening)
         return MediaTime::createWithDouble(m_resumePosition ? m_resumePosition : m_lastPosition);
     double position = m_lastPosition;
@@ -900,14 +816,11 @@ Ref<MediaTimePromise> MediaPlayerPrivateSymbian::seekToTarget(const SeekTarget& 
     m_seekPromise.emplace(PlatformMediaError::Cancelled);
     Ref promise = m_seekPromise->promise();
     m_ended = false;
-    m_pictureIsStale = true;
     double position = std::clamp(target.time.toDouble(), 0.0, m_duration);
     if (m_stalled || m_opening) {
         m_resumePosition = position;
         return promise;
     }
-    stopFetchingFrame();
-    m_heldPosition = std::nullopt;
     if (!handleNativeError(m_backend->setPosition(position)))
         return promise;
     m_lastPosition = position;
@@ -918,7 +831,6 @@ Ref<MediaTimePromise> MediaPlayerPrivateSymbian::seekToTarget(const SeekTarget& 
     }
     if (auto seekPromise = std::exchange(m_seekPromise, std::nullopt))
         seekPromise->resolve(MediaTime::createWithDouble(position));
-    fetchFrameIfNeeded();
     return promise;
 }
 
@@ -936,7 +848,7 @@ void MediaPlayerPrivateSymbian::setMuted(bool muted)
 
 void MediaPlayerPrivateSymbian::updateVolume()
 {
-    if (m_opened && !m_frameTimer.isActive())
+    if (m_opened)
         handleNativeError(m_backend->setVolume(m_muted ? 0 : m_volume));
 }
 
@@ -1039,11 +951,8 @@ void MediaPlayerPrivateSymbian::setPageIsVisible(bool visible)
 {
     m_pageVisible = visible;
     holeChanged();
-    if (!visible) {
-        stopFetchingFrame();
+    if (!visible)
         setVideoRect({ });
-    } else
-        fetchFrameIfNeeded();
     if (RefPtr player = m_player.get())
         player->repaint();
 }

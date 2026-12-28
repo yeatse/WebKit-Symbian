@@ -150,10 +150,6 @@ private:
     void setVideoRect(const WebCore::IntRect&, const WebCore::IntRect& = { });
     bool handleNativeError(int);
     bool startPlaying();
-    void pictureAppeared();
-    void fetchFrameIfNeeded();
-    void frameTimerFired();
-    void stopFetchingFrame();
 
     ThreadSafeWeakPtr<WebCore::MediaPlayer> m_player;
     std::optional<WebCore::PageIdentifier> m_page;
@@ -177,14 +173,6 @@ private:
     bool m_openedPartly { false };
     // MMF shows no frame before it first plays.
     bool m_hasPicture { false };
-    // The picture is not the one at the position.
-    bool m_pictureIsStale { false };
-    // Plays a paused video up to its first frame; m_heldPosition is where the
-    // video is for the page meanwhile, and until it plays.
-    RunLoop::Timer m_frameTimer;
-    std::optional<double> m_heldPosition;
-    std::optional<double> m_frameStart;
-    MonotonicTime m_frameDeadline;
     bool m_opening { false };
     // The backend ended early, at m_stallBytes, and opens again when more has
     // arrived; it then goes on from m_resumePosition.
