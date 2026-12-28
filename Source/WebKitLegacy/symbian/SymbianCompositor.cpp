@@ -1115,6 +1115,7 @@ auto SymbianCompositor::presentOnThread() -> ThreadResult
     }
     if (!giveWindowToThread())
         return ThreadResult::NotPresented;
+    downcast<GraphicsLayerTextureMapper>(*m_root).layer().dropSkiaDamage();
 #if ENABLE(VIDEO)
     m_view.setVideoUnderlayVisible(false);
 #endif

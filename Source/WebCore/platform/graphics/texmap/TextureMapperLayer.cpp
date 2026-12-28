@@ -294,6 +294,19 @@ SkiaCompositingLayer& TextureMapperLayer::syncSkiaLayer(TextureMapper& mapper)
 #endif
 
 #if OS(SYMBIAN) && USE(SKIA)
+void TextureMapperLayer::dropSkiaDamage()
+{
+    if (m_backingStore)
+        m_backingStore->takeSkiaDamage();
+    m_damageInLayerCoordinateSpace = std::nullopt;
+    if (m_state.maskLayer)
+        m_state.maskLayer->dropSkiaDamage();
+    if (m_state.replicaLayer)
+        m_state.replicaLayer->dropSkiaDamage();
+    for (auto* child : m_children)
+        child->dropSkiaDamage();
+}
+
 void TextureMapperLayer::addToScene(PageSceneBuilder& builder, TextureMapper& mapper)
 {
     addToScene(builder, mapper, { }, 1);
@@ -301,10 +314,6 @@ void TextureMapperLayer::addToScene(PageSceneBuilder& builder, TextureMapper& ma
 
 void TextureMapperLayer::addToScene(PageSceneBuilder& builder, TextureMapper& mapper, PageSceneBuilder::Place place, float opacity)
 {
-    // Frames that Skia composes start from full damage again.
-    if (m_backingStore)
-        m_backingStore->takeSkiaDamage();
-    m_damageInLayerCoordinateSpace = std::nullopt;
     if (!isVisible())
         return;
     place.group = builder.groupFor(*this, place.group);
@@ -315,10 +324,8 @@ void TextureMapperLayer::addToScene(PageSceneBuilder& builder, TextureMapper& ma
         auto& mask = *m_state.maskLayer;
         Vector<TextureMapperPlatformLayer::SceneTile> tiles;
         FloatRect maskBounds = mask.layerRect();
-        if (mask.m_backingStore) {
-            mask.m_backingStore->takeSkiaDamage();
+        if (mask.m_backingStore)
             mask.m_backingStore->sceneTiles(mapper, tiles);
-        }
         if (tiles.size() != 1 || !builder.addMask(tiles[0].texture, mask.m_layerTransforms.combined, maskBounds, place))
             builder.lacks("a mask"_s, transform, bounds);
         auto shape = builder.addClip(mask.m_layerTransforms.combined, FloatRoundedRect(maskBounds), place.group, place.clip);

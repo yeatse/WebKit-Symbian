@@ -129,6 +129,8 @@ public:
 
 #if OS(SYMBIAN) && USE(SKIA)
     WEBCORE_EXPORT SkiaCompositingLayer& syncSkiaLayer(TextureMapper&);
+    // For frames that Skia does not compose. Its next one must have full damage.
+    WEBCORE_EXPORT void dropSkiaDamage();
     WEBCORE_EXPORT SkiaCompositingLayer& skiaLayer();
     // After prepareForPainting and the update of the backing stores.
     WEBCORE_EXPORT void addToScene(PageSceneBuilder&, TextureMapper&);
