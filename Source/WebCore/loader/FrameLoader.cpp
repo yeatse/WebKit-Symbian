@@ -2435,6 +2435,10 @@ void FrameLoader::commitProvisionalLoad()
     RefPtr pdl = m_provisionalDocumentLoader;
     Ref frame = m_frame.get();
 
+#if OS(SYMBIAN)
+    m_client->dispatchWillCommitProvisionalLoad();
+#endif
+
     // Clear prefetch resources for URLs other than the one being navigated to.
     // This ensures that prefetches are only used for the immediate next navigation,
     // not for subsequent navigations to the same URL.

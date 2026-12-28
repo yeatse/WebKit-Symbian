@@ -255,6 +255,9 @@ public:
     virtual void provisionalLoadStarted() = 0;
     virtual void didFinishLoad() = 0;
     virtual void prepareForDataSourceReplacement() = 0;
+#if OS(SYMBIAN)
+    virtual void dispatchWillCommitProvisionalLoad() { }
+#endif
 
     virtual Ref<DocumentLoader> createDocumentLoader(ResourceRequest&&, SubstituteData&&, ResourceRequest&&) = 0;
     virtual Ref<DocumentLoader> createDocumentLoader(ResourceRequest&&, SubstituteData&&) = 0;

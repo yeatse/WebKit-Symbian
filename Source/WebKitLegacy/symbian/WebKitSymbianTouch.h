@@ -24,7 +24,9 @@ constexpr unsigned maximumSupportedTouchPoints = 32;
 
 // A touch as the embedding got it, ahead of handleTouch() with the same.
 struct TouchSample {
-    enum class Type { Down, Move, Up, Cancel };
+    // Leave is no touch: the user wants to leave the page, for which
+    // WebView::leaveArrived() follows on the main thread.
+    enum class Type { Down, Move, Up, Cancel, Leave };
     Type type { Type::Down };
     int view { 0 }; // of WebView::setTouchView()
     unsigned pointer { 0 }; // 0 is the first finger

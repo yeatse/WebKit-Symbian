@@ -6,6 +6,9 @@
 #if USE(GRAPHICS_LAYER_TEXTURE_MAPPER)
 #include "WebKitSymbianFrameStats.h"
 #include <GLES2/gl2.h>
+#include <JavaScriptCore/JSCInlines.h>
+#include <JavaScriptCore/TopExceptionScope.h>
+#include <WebCore/CommonVM.h>
 #include <cmath>
 #include <wtf/MainThread.h>
 #include <wtf/symbian/SymbianSystem.h>
@@ -27,6 +30,9 @@ static constexpr Seconds decisionTimeout = 100_ms;
 static constexpr Seconds decisionTimeoutWhileBusy = 40_ms;
 static constexpr Seconds decisionTimeoutOnScroller = 350_ms;
 static constexpr Seconds busyTime = 3_s;
+// How long a script may keep the user from leaving its page.
+static constexpr Seconds leaveTimeout = 500_ms;
+static constexpr Seconds interruptInterval = 200_ms;
 static constexpr int slop = 8;
 static constexpr float flingTimeConstant = 0.45; // s
 static constexpr float minimumFlingVelocity = 60; // pixels a second
@@ -224,6 +230,35 @@ FloatSize PresentationThread::gestureVelocity(unsigned identifier)
     return gesture ? gesture->velocity : FloatSize();
 }
 
+bool PresentationThread::leaveArrived()
+{
+    Locker locker { m_lock };
+    --m_leaves;
+    if (!std::exchange(m_interrupted, false))
+        return false;
+    // Until here, the pending exception refused all scripts.
+    Ref vm = commonVM();
+    vm->traps().clearTrap(JSC::VMTraps::NeedTermination);
+    if (!vm->isEntered()) {
+        JSC::JSLockHolder lock(vm);
+        vm->clearHasTerminationRequest();
+        auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+        scope.clearException();
+    }
+    return true;
+}
+
+void PresentationThread::interruptScripts(MonotonicTime now)
+{
+    if (m_leaves <= 0 || now < m_nextInterrupt)
+        return;
+    m_nextInterrupt = now + interruptInterval;
+    if (auto* vm = commonVMOrNull(); vm && vm->isEntered()) {
+        vm->notifyNeedTermination();
+        m_interrupted = true;
+    }
+}
+
 // The thread's part: motion.
 
 bool PresentationThread::scrolling() const
@@ -321,6 +356,11 @@ void PresentationThread::release()
 
 void PresentationThread::handleTouch(const TouchSample& sample)
 {
+    if (sample.type == TouchSample::Type::Leave) {
+        if (++m_leaves == 1)
+            m_nextInterrupt = MonotonicTime::now() + leaveTimeout;
+        return;
+    }
     if (!m_client || sample.view != m_view)
         return;
     const IntPoint point(sample.x, sample.y);
@@ -405,6 +445,8 @@ void PresentationThread::handleTouch(const TouchSample& sample)
             release();
         }
         break;
+    case TouchSample::Type::Leave:
+        break;
     }
 }
 
@@ -476,6 +518,7 @@ void PresentationThread::run()
                 continue;
             }
             advance(now);
+            interruptScripts(now);
             position = roundedIntPoint(m_position);
             if (m_client && position != m_pagePosition && !m_commitQueued && now >= m_nextCommit)
                 queueCommit(now);
@@ -499,6 +542,8 @@ void PresentationThread::run()
             };
             if (m_waiting)
                 wakeAt(m_waitDeadline);
+            if (m_leaves > 0)
+                wakeAt(m_nextInterrupt);
             if (m_flinging)
                 scene ? wakeAt(now) : wakeAt(now + frameInterval);
             if (m_client && position != m_pagePosition && !m_commitQueued)

@@ -73,6 +73,7 @@ private:
     // MEngineChannelObserver
     void HandleMessageL(const EngineProtocol::TMessage& aMessage, const CEngineTexts& aTexts);
     TBool CanHandleMessage(const EngineProtocol::TMessage& aMessage) const;
+    void MessageSent(const EngineProtocol::TMessage& aMessage);
 
     MEngineEventFilter* iFilter;
     CVolumeKeys* iVolumeKeys;

@@ -74,6 +74,10 @@ public:
     // Pixels a second as the finger left.
     WebCore::FloatSize gestureVelocity(unsigned gesture);
 
+    // The main thread is about to carry out a command to leave the page.
+    // Whether scripts had to be stopped for it.
+    bool leaveArrived();
+
     // How a fling goes on, shared with scrolling on the main thread.
     static WebCore::FloatSize flingDistance(const WebCore::FloatSize& velocity, Seconds elapsed);
     static bool flingEnds(const WebCore::FloatSize& velocity, Seconds elapsed);
@@ -107,6 +111,7 @@ private:
     Gesture* findGesture(unsigned) WTF_REQUIRES_LOCK(m_lock);
     Gesture& currentGesture() WTF_REQUIRES_LOCK(m_lock) { return m_gestures[m_lastGesture]; }
     void queueCommit(MonotonicTime) WTF_REQUIRES_LOCK(m_lock);
+    void interruptScripts(MonotonicTime) WTF_REQUIRES_LOCK(m_lock);
 
     void updateWindow();
     bool bindWindow(EGLSurface);
@@ -163,6 +168,10 @@ private:
     unsigned m_tracked WTF_GUARDED_BY_LOCK(m_lock) { 0 };
     std::array<Gesture, 8> m_gestures WTF_GUARDED_BY_LOCK(m_lock);
     unsigned m_lastGesture WTF_GUARDED_BY_LOCK(m_lock) { 0 };
+    // Commands to leave the page that the main thread has not come to.
+    int m_leaves WTF_GUARDED_BY_LOCK(m_lock) { 0 };
+    MonotonicTime m_nextInterrupt WTF_GUARDED_BY_LOCK(m_lock);
+    bool m_interrupted WTF_GUARDED_BY_LOCK(m_lock) { false };
     bool m_commitQueued WTF_GUARDED_BY_LOCK(m_lock) { false };
     MonotonicTime m_nextCommit WTF_GUARDED_BY_LOCK(m_lock);
 

@@ -124,6 +124,7 @@ private:
     void provisionalLoadStarted() final { }
     void didFinishLoad() final { }
     void prepareForDataSourceReplacement() final { }
+    void dispatchWillCommitProvisionalLoad() final;
 
     void updateCachedDocumentLoader(WebCore::DocumentLoader&) final { }
     void setTitle(const WebCore::StringWithDirection&, const URL&) final { }

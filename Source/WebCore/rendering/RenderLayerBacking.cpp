@@ -58,6 +58,7 @@
 #include "HTMLPlugInElement.h"
 #include "HTMLVideoElement.h"
 #include "InspectorInstrumentation.h"
+#include "KeyframeEffectStack.h"
 #include "LayerAncestorClippingStack.h"
 #include "LocalFrame.h"
 #include "LocalFrameView.h"
@@ -871,16 +872,21 @@ void RenderLayerBacking::updateChildrenTransformAndAnchorPoint(const LayoutRect&
 
 #if OS(SYMBIAN)
 // Composited, a filter costs a surface in every frame and keeps the page from
-// the presentation thread. Painted into a small layer, it runs once.
+// the presentation thread. Painted into the layer, it runs once.
 bool RenderLayerBacking::shouldPaintFilters(const Style::ComputedStyle& style) const
 {
     CheckedPtr box = dynamicDowncast<RenderBox>(renderer());
-    if (!box || style.filter().isNone() || !style.animations().isInitial() || !style.transitions().isInitial() || m_owningLayer.hasCompositingDescendant())
+    if (!box || style.filter().isNone() || m_owningLayer.hasCompositingDescendant())
         return false;
+    if (auto styleable = Styleable::fromRenderer(*box)) {
+        auto* effects = styleable->keyframeEffectStack();
+        if (effects && effects->isCurrentlyAffectingProperty(CSSPropertyFilter))
+            return false;
+    }
     // Pictures of these have a layer of their own, which painting does not reach.
     if (box->isRenderReplaced() && !box->isRenderImage())
         return false;
-    constexpr float maximumArea = 128 * 128;
+    constexpr float maximumArea = 512 * 512;
     return FloatSize(box->borderBoxRect().size()).area() <= maximumArea;
 }
 #endif
@@ -4830,6 +4836,12 @@ bool RenderLayerBacking::startAnimation(double timeOffset, const GraphicsLayerAn
 
     if (!hasOpacity && !hasRotate && !hasScale && !hasTranslate && !hasTransform && !hasFilter && !hasBackdropFilter)
         return false;
+
+#if OS(SYMBIAN)
+    // The layer already holds the filter: animate on the main thread, which repaints it.
+    if (hasFilter && shouldPaintFilters(renderer().style()))
+        return false;
+#endif
 
     auto referenceBoxRect = renderer().transformReferenceBoxRect(renderer().style());
     if (!renderer().isSVGLayerAwareRenderer())

@@ -304,6 +304,8 @@ TBool CEngineProcess::CanHandleMessage(const TMessage& aMessage) const
 void CEngineProcess::HandleMessageL(const TMessage& aMessage, const CEngineTexts& aTexts)
 {
     const TInt32* args = aMessage.iArgs;
+    if (LeavesPage(aMessage.iType))
+        WebView::leaveArrived();
     switch (aMessage.iType) {
     case EExit:
         if (iDialog)

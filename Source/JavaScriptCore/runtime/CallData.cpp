@@ -78,6 +78,11 @@ JSValue call(JSGlobalObject* globalObject, JSValue functionObject, const CallDat
     if (scope.exception()) [[unlikely]] {
         returnedException = scope.exception();
         scope.clearException();
+#if OS(SYMBIAN)
+        // The scripts that this call is nested in have to end as well.
+        if (vm.isTerminationException(returnedException) && vm.isEntered())
+            vm.notifyNeedTermination();
+#endif
         return jsUndefined();
     }
     RELEASE_ASSERT(result);

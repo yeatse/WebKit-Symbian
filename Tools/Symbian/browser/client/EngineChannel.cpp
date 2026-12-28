@@ -182,6 +182,7 @@ void CEngineChannel::Send(TInt aType, TInt aView, TInt a0, TInt a1, TInt a2, TIn
     message.iArgs[6] = a6;
     message.iArgs[7] = a7;
     Post(message);
+    iObserver.MessageSent(message);
 }
 
 void CEngineChannel::SendText(TInt aView, const TDesC& aText)

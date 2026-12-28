@@ -85,6 +85,7 @@
 #include "ScriptTrackingPrivacyCategory.h"
 #include "StereoPannerNode.h"
 #include "StereoPannerOptions.h"
+#include "Timer.h"
 #include "WaveShaperNode.h"
 #include <JavaScriptCore/ArrayBuffer.h>
 #include <JavaScriptCore/ScriptCallStack.h>
@@ -957,26 +958,54 @@ void BaseAudioContext::addConsoleMessage(MessageSource source, MessageLevel leve
         context->addConsoleMessage(source, level, message);
 }
 
+#if OS(SYMBIAN)
+// The tables of a waveform take dozens of transforms, and some pages make one
+// context after the other. Contexts of the same rate share them for a while.
+static RefPtr<PeriodicWave>& sharedPeriodicWave(OscillatorType type, float sampleRate)
+{
+    ASSERT(isMainThread());
+    static NeverDestroyed<std::array<RefPtr<PeriodicWave>, 4>> waves;
+    static NeverDestroyed<Timer> releaseTimer([] {
+        waves->fill(nullptr);
+    });
+    releaseTimer->startOneShot(60_s);
+    auto& wave = waves.get()[type == OscillatorType::Sine ? 0 : type == OscillatorType::Square ? 1 : type == OscillatorType::Sawtooth ? 2 : 3];
+    if (wave && wave->sampleRate() != sampleRate)
+        wave = nullptr;
+    return wave;
+}
+#endif
+
 PeriodicWave& BaseAudioContext::periodicWave(OscillatorType type)
 {
+    auto create = [&](auto&& createWave) -> Ref<PeriodicWave> {
+#if OS(SYMBIAN)
+        auto& shared = sharedPeriodicWave(type, sampleRate());
+        if (!shared)
+            shared = createWave(sampleRate());
+        return *shared;
+#else
+        return createWave(sampleRate());
+#endif
+    };
     switch (type) {
     case OscillatorType::Square:
         if (!m_cachedPeriodicWaveSquare)
-            m_cachedPeriodicWaveSquare = PeriodicWave::createSquare(sampleRate());
+            m_cachedPeriodicWaveSquare = create(PeriodicWave::createSquare);
         return *m_cachedPeriodicWaveSquare;
     case OscillatorType::Sawtooth:
         if (!m_cachedPeriodicWaveSawtooth)
-            m_cachedPeriodicWaveSawtooth = PeriodicWave::createSawtooth(sampleRate());
+            m_cachedPeriodicWaveSawtooth = create(PeriodicWave::createSawtooth);
         return *m_cachedPeriodicWaveSawtooth;
     case OscillatorType::Triangle:
         if (!m_cachedPeriodicWaveTriangle)
-            m_cachedPeriodicWaveTriangle = PeriodicWave::createTriangle(sampleRate());
+            m_cachedPeriodicWaveTriangle = create(PeriodicWave::createTriangle);
         return *m_cachedPeriodicWaveTriangle;
     case OscillatorType::Custom:
         RELEASE_ASSERT_NOT_REACHED();
     case OscillatorType::Sine:
         if (!m_cachedPeriodicWaveSine)
-            m_cachedPeriodicWaveSine = PeriodicWave::createSine(sampleRate());
+            m_cachedPeriodicWaveSine = create(PeriodicWave::createSine);
         return *m_cachedPeriodicWaveSine;
     }
     RELEASE_ASSERT_NOT_REACHED();

@@ -84,6 +84,12 @@ JSC::VM& commonVMSlow()
 
     JSVMClientData::initNormalWorld(&vm, WorkerThreadType::Main);
 
+#if OS(SYMBIAN)
+    // PresentationThread::interruptScripts() terminates scripts.
+    JSC::JSLockHolder lock(vm);
+    vm.ensureTerminationException();
+#endif
+
     return vm;
 }
 

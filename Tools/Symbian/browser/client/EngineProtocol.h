@@ -166,13 +166,32 @@ struct TDrag {
 // the engine that scrolls. The semaphore counts them; iWritten is of the
 // browser, and a reader that falls behind loses the oldest.
 struct TTouch {
-    TInt32 iType; // TPointerEvent::TType
+    TInt32 iType; // TPointerEvent::TType or KLeaveTouch
     TInt32 iView;
     TInt32 iPointer;
     TInt32 iGesture;
     TInt32 iPosition;
     TUint32 iTime; // Milliseconds
 };
+// Stands for a command that LeavesPage(): that thread stops a script that
+// keeps the engine from carrying it out.
+const TInt KLeaveTouch = -1;
+inline TBool LeavesPage(TInt aCommand)
+{
+    switch (aCommand) {
+    case EDestroyView:
+    case ELoadUrl:
+    case ELoadHtml:
+    case EPostUrl:
+    case EReload:
+    case EStop:
+    case EGoBack:
+    case EGoForward:
+    case EExit:
+        return ETrue;
+    }
+    return EFalse;
+}
 struct TTouches {
     volatile TUint32 iWritten;
     TTouch iTouches[KTouchSlots];

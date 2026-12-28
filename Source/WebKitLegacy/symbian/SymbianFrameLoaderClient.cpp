@@ -204,6 +204,12 @@ void SymbianFrameLoaderClient::dispatchDidReceiveTitle(const StringWithDirection
         m_view.titleChanged(title.string);
 }
 
+void SymbianFrameLoaderClient::dispatchWillCommitProvisionalLoad()
+{
+    if (isMainFrame())
+        m_view.releaseScripts();
+}
+
 void SymbianFrameLoaderClient::dispatchDidCommitLoad(std::optional<HasInsecureContent>, std::optional<UsedLegacyTLS>, std::optional<WasPrivateRelayed>)
 {
     if (isMainFrame())

@@ -49,6 +49,7 @@ public:
     virtual void HandleMessageL(const EngineProtocol::TMessage& aMessage, const CEngineTexts& aTexts) = 0;
     // Whether the message can be handled now, during a nested scheduler loop.
     virtual TBool CanHandleMessage(const EngineProtocol::TMessage& aMessage) const = 0;
+    virtual void MessageSent(const EngineProtocol::TMessage&) { }
 };
 
 class CEngineChannel : public CBase {

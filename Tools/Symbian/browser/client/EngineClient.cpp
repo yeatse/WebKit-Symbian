@@ -277,6 +277,17 @@ TBool CEngineClient::CanHandleMessage(const TMessage&) const
     return ETrue;
     }
 
+void CEngineClient::MessageSent(const TMessage& aMessage)
+    {
+    if (!LeavesPage(aMessage.iType))
+        return;
+    TTouch touch;
+    Mem::FillZ(&touch, sizeof(touch));
+    touch.iType = KLeaveTouch;
+    touch.iView = aMessage.iView;
+    AddTouch(touch);
+    }
+
 void CEngineClient::HandleMessageL(const TMessage& aMessage, const CEngineTexts& aTexts)
     {
     if (aMessage.iType == EReady)

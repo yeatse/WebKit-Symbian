@@ -418,6 +418,41 @@ void WebView::setSharedGLContextEnabled(bool enabled)
     SymbianCompositor::setSharedGLContextEnabled(enabled);
 }
 
+static bool scriptsInterrupted;
+
+void WebView::leaveArrived()
+{
+    scriptsInterrupted = PresentationThread::singleton().leaveArrived();
+}
+
+static bool navigates(Page& page)
+{
+    auto& loader = page.localMainFrame()->loader();
+    return loader.provisionalDocumentLoader() || loader.policyDocumentLoader();
+}
+
+void WebViewImpl::holdScriptsIfInterrupted()
+{
+    if (!std::exchange(scriptsInterrupted, false) || m_heldScriptsTimer.isActive() || !navigates(*m_page))
+        return;
+    m_page->suspendActiveDOMObjectsAndAnimations();
+    m_heldScriptsTimer.startRepeating(500_ms);
+}
+
+void WebViewImpl::releaseScripts()
+{
+    if (!m_heldScriptsTimer.isActive())
+        return;
+    m_heldScriptsTimer.stop();
+    m_page->resumeActiveDOMObjectsAndAnimations();
+}
+
+void WebViewImpl::heldScriptsTimerFired()
+{
+    if (!navigates(*m_page))
+        releaseScripts();
+}
+
 void WebView::setBackdropFiltersEnabled(bool enabled)
 {
     WebCore::TextureMapperLayer::setBackdropFiltersEnabled(enabled);
@@ -471,6 +506,7 @@ WebViewImpl::WebViewImpl(WebViewClient& client, int width, int height)
     , m_compositorIdleTimer([this] { requestCompositedDisplay(); })
 #endif
     , m_scaleTimer([this] { updateScale(); })
+    , m_heldScriptsTimer([this] { heldScriptsTimerFired(); })
     , m_renderingUpdateTimer([this] {
 #if USE(GRAPHICS_LAYER_TEXTURE_MAPPER)
         if (m_compositor) {
@@ -1102,12 +1138,14 @@ void WebViewImpl::load(const char* url)
     m_client.cancelAuthenticationChallenge(0);
     LocalFrame& frame = *m_page->localMainFrame();
     frame.loader().load(FrameLoadRequest(frame, ResourceRequest(WTF::move(parsed))));
+    holdScriptsIfInterrupted();
 }
 
 void WebViewImpl::reload()
 {
     m_client.cancelAuthenticationChallenge(0);
     m_page->localMainFrame()->loader().reload();
+    holdScriptsIfInterrupted();
 }
 
 void WebViewImpl::stop()
@@ -1219,12 +1257,14 @@ void WebViewImpl::goBack()
 {
     m_client.cancelAuthenticationChallenge(0);
     m_page->backForward().goBack();
+    holdScriptsIfInterrupted();
 }
 
 void WebViewImpl::goForward()
 {
     m_client.cancelAuthenticationChallenge(0);
     m_page->backForward().goForward();
+    holdScriptsIfInterrupted();
 }
 
 bool WebViewImpl::canGoBack() const
@@ -1258,6 +1298,7 @@ bool WebViewImpl::goToHistoryURL(const char* url)
                 continue;
             m_client.cancelAuthenticationChallenge(0);
             m_page->goToItem(frame, *item, FrameLoadType::IndexedBackForward, ShouldTreatAsContinuingLoad::No);
+            holdScriptsIfInterrupted();
             return true;
         }
     }

@@ -88,6 +88,9 @@ public:
     bool handleEditingKeyboardEvent(WebCore::KeyboardEvent&);
     void titleChanged(const String&);
     void urlChanged();
+    // The scripts of a page that had to be interrupted wait until the page is
+    // replaced or the load fails.
+    void releaseScripts();
     void progressChanged(bool isLoading);
     void loadErrorPage(const WebCore::ResourceError&);
     void viewportChanged(const WebCore::ViewportArguments&);
@@ -106,6 +109,9 @@ public:
     bool takeNewDocument();
 
 private:
+    void holdScriptsIfInterrupted();
+    void heldScriptsTimerFired();
+
     // WebView
     bool hasActiveDownload() const final { return m_downloads->hasActiveDownload(); }
     void cancelDownload(uint64_t identifier) final { m_downloads->cancel(identifier); }
@@ -192,6 +198,7 @@ private:
     // those without one, and start scaled to fit the view.
     WebCore::ViewportArguments m_viewportArguments;
     WebCore::Timer m_scaleTimer;
+    WebCore::Timer m_heldScriptsTimer;
     // What the reader looks at while the page gets another width.
     WeakPtr<WebCore::Element, WebCore::WeakPtrImplWithEventTargetData> m_readingElement;
     float m_readingFraction { 0 };

@@ -40,6 +40,9 @@ bool TEngineTouches::next(TouchSample& aSample)
         case TPointerEvent::EOutOfRange:
             aSample.type = TouchSample::Type::Cancel;
             break;
+        case KLeaveTouch:
+            aSample.type = TouchSample::Type::Leave;
+            break;
         default:
             continue;
         }
