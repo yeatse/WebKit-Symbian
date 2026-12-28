@@ -571,6 +571,11 @@ static void overrideDefaults()
 #endif
 #if ENABLE(DFG_JIT)
     Options::useDFGJIT() = true;
+    // One core compiles and runs. Most of what a page calls a few thousand
+    // times while it loads never pays for its compilation; loops soon get here.
+    Options::thresholdForOptimizeAfterWarmUp() = 32000;
+    Options::thresholdForOptimizeAfterLongWarmUp() = 32000;
+    Options::thresholdForOptimizeSoon() = 8000;
 #endif
 #if ENABLE(YARR_JIT)
     Options::useRegExpJIT() = true;
