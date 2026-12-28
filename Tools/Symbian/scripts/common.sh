@@ -31,7 +31,8 @@ ICU_LOCALES=${ICU_LOCALES:-"en zh ja ko es fr de ru pt it ar hi tr vi id th nl p
 # CMake's Release default, -O3, made browser.exe's code 34 MB.
 # PROFILE=<file>.profdata instead builds what the profile found hot for speed
 # and the rest for size; <file>.order beside it gives the linker's order. The
-# default is the one in profile/, if any; PROFILE=none builds without.
+# default is the one in profile/, if any; PROFILE=none builds without, and
+# PROFILE=generate builds an engine that counts (profile/README.md).
 if [ -z "${PROFILE:-}" ] && [ -f "$REPO/profile/browser.profdata.xz" ]; then
   PROFILE=$WORK/profile/browser.profdata
   if [ ! -f "$PROFILE" ] || [ "$REPO/profile/browser.profdata.xz" -nt "$PROFILE" ]; then
@@ -39,9 +40,18 @@ if [ -z "${PROFILE:-}" ] && [ -f "$REPO/profile/browser.profdata.xz" ]; then
     for kind in order profdata; do xz -dc "$REPO/profile/browser.$kind.xz" > "$WORK/profile/browser.$kind"; done
   fi
 fi
-if [ "${PROFILE:=none}" = none ]; then PROFILE=; fi
+PROFILE_RUNTIME=
+if [ "${PROFILE:=none}" = generate ]; then
+  OPTIMIZE="-O2 -mtune=arm1176jzf-s -fprofile-generate -mllvm -disable-vp -mllvm -static-func-full-module-prefix=false"
+  JSC_OPTIMIZE=
+  PROFILE_RUNTIME=$WORK/profile/libprofile.a
+  export SYMBIAN_PROFILE_RUNTIME=$PROFILE_RUNTIME
+  PROFILE=
+elif [ "$PROFILE" = none ]; then
+  PROFILE=
+fi
 if [ -n "$PROFILE" ]; then
-  OPTIMIZE="-O2 -mtune=arm1176jzf-s -fprofile-use=$PROFILE -mllvm -pgo-cold-func-opt=minsize -Wno-profile-instr-out-of-date -Wno-backend-plugin"
+  OPTIMIZE="-O2 -mtune=arm1176jzf-s -fprofile-use=$PROFILE -mllvm -static-func-full-module-prefix=false -mllvm -pgo-cold-func-opt=minsize -Wno-profile-instr-out-of-date -Wno-backend-plugin"
   JSC_OPTIMIZE=
 fi
 OPTIMIZE=${OPTIMIZE:--Os}

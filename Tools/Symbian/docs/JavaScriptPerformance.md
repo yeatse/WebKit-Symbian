@@ -17,6 +17,11 @@ and [DFG lowering](../../../Source/JavaScriptCore/dfg/DFGSpeculativeJIT.cpp) use
 VFPv2 conversion for nonzero int32 results of either sign. Guards retain signed
 zero, subunit fractions, int32 endpoints, large values, NaNs and infinities.
 
+A function enters the DFG after 32000 counts, not 1000: while a page loads, the
+compiler took more time on this one core than its code saved. Closure variables
+keep a fast path in LLInt and Baseline
+[after a sloppy eval](../tests/sloppy-eval-scopes.js).
+
 ## Native workloads
 
 Use the emulator environment in [Testing](TESTING.md#emulator-setup). Set

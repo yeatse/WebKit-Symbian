@@ -247,6 +247,13 @@ if (BROWSER_SYMBOL_ORDER)
   target_link_options(brwebkit PRIVATE --symbol-ordering-file=${BROWSER_SYMBOL_ORDER} --no-warn-symbol-ordering)
 endif ()
 
+# Counters for profile/: without debug information, or the image is too large
+# for the converter.
+if (BROWSER_PROFILE_RUNTIME)
+  target_link_options(brwebkit PRIVATE --undefined=__llvm_profile_runtime --strip-debug)
+  target_link_libraries(brwebkit PRIVATE "${BROWSER_PROFILE_RUNTIME}")
+endif ()
+
 # The SDK replaces an exception-enabled executable's layout with its own
 # exe_unwind_image.ld once the target is complete; put the engine's layout,
 # which keeps the same unwind sections, back afterwards.

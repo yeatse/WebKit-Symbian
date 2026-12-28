@@ -14,7 +14,8 @@ build=$BROWSER_BUILD
   -DDEPS_DIR="$DEPS_DIR/install" -DICU_LIBRARY_DIR="$ICU_DIR/install/lib" \
   -DJPEG_LIBRARY="${SYMBIAN_JPEG_PREFIX:-$DEPS_DIR/install}/lib/libjpeg.a" \
   -DBROWSER_ENGINE="$([ -n "${SHELL_ONLY:-}" ] && echo OFF || echo ON)" \
-  -DBROWSER_SYMBOL_ORDER="${PROFILE:+${PROFILE%.profdata}.order}" > "$WORK/browser-configure.log"
+  -DBROWSER_SYMBOL_ORDER="${PROFILE:+${PROFILE%.profdata}.order}" \
+  -DBROWSER_PROFILE_RUNTIME="$PROFILE_RUNTIME" > "$WORK/browser-configure.log"
 "$SDK/bin/ninja" -j"$JOBS" -C "$build" > "$WORK/browser-build.log"
 
 header() { python3 "$REPO/scripts/e32-header.py" "$build/e32/$1.exe" "${@:2}"; }
