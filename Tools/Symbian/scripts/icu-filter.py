@@ -7,7 +7,8 @@ LIST is the output of `icupkg -l`. Charset converters, character names,
 transliterators, spell-out rules, spoof checking and legacy StringPrep data
 are always dropped. Keep uts46.nrm: WTF URLParser uses ICU UTS #46 for domain
 names, independently of the selected UI/Intl languages. With LANG arguments,
-locale data for every other language is dropped as well; build-icu.sh then
+locale data for every other language is dropped as well, and the word
+dictionaries of scripts that only such languages use; build-icu.sh then
 rewrites each tree's res_index to match.
 """
 import sys
@@ -15,6 +16,11 @@ import sys
 TREES = ("", "brkitr/", "coll/", "curr/", "lang/", "region/", "unit/", "zone/")
 # Lowercase items in the root tree that are tables rather than locales.
 NOT_LOCALES = {"root", "pool", "res_index", "plurals", "metadata", "icustd", "icuver", "zoneinfo64"}
+
+# Without its dictionary, ICU breaks a run of such text only at spaces.
+DICTIONARIES = {"brkitr/burmesedict.dict": {"my"}, "brkitr/cjdict.dict": {"zh", "ja"},
+                "brkitr/khmerdict.dict": {"km"}, "brkitr/laodict.dict": {"lo"},
+                "brkitr/thaidict.dict": {"th"}}
 
 
 def unused(name):
@@ -40,6 +46,9 @@ def main():
         if not name:
             continue
         if unused(name):
+            print(name)
+            continue
+        if keep and not keep & DICTIONARIES.get(name, keep):
             print(name)
             continue
         tree, locale = locale_of(name)

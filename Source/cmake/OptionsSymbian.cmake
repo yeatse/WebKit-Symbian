@@ -82,6 +82,9 @@ set(ENABLE_WEBKIT_LEGACY ${ENABLE_WEBCORE})
 set(ENABLE_WEBKIT OFF)
 set(ENABLE_WEBINSPECTORUI OFF)
 
+# A failed check of libc++ stops the engine without a message.
+add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-D_LIBCPP_VERBOSE_ABORT(...)=__builtin_trap()>")
+
 set(bmalloc_LIBRARY_TYPE STATIC)
 set(WTF_LIBRARY_TYPE STATIC)
 set(JavaScriptCore_LIBRARY_TYPE STATIC)

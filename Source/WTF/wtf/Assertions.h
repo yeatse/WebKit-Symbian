@@ -1085,6 +1085,15 @@ inline void compilerFenceForCrash()
     asm volatile("" ::: "memory");
 }
 
+#if OS(SYMBIAN) && !ASSERT_ENABLED && !defined(CRASH_WITH_INFO)
+// Nothing reads the place and the values here, and passing them took 1 MB of code.
+#define CRASH_WITH_INFO(...) do { \
+        if (false) \
+            WTF::isIntegralOrPointerType(__VA_ARGS__); \
+        __builtin_trap(); \
+    } while (false)
+#endif
+
 #ifndef CRASH_WITH_INFO
 
 #define PP_THIRD_ARG(a,b,c,...) c

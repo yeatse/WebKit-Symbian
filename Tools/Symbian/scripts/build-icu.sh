@@ -62,7 +62,13 @@ full=$host/data/out/tmp/icudt70l.dat
 "$host/bin/icupkg" -l "$full" > "$data/items.txt"
 locales=$([ "$ICU_LOCALES" = all ] || echo "$ICU_LOCALES")
 python3 "$REPO/scripts/icu-filter.py" "$data/items.txt" $locales > "$data/remove.txt"
-"$host/bin/icupkg" -r "$data/remove.txt" "$full" "$data/trimmed.dat"
+# brkitr/root names the dictionaries, and icupkg wants all that it names.
+mkdir -p "$data/index/icudt70l/brkitr" "$data/brkitr"
+sed -n 's/^brkitr\/\(.*\.dict\)$/"\1"/p' "$data/remove.txt" > "$data/dictionaries.txt"
+grep -vFf "$data/dictionaries.txt" "$src/icu4c/source/data/brkitr/root.txt" > "$data/brkitr/root.txt"
+"$host/bin/genrb" -q -s "$data/brkitr" -d "$data/index/icudt70l/brkitr" root.txt
+echo brkitr/root.res > "$data/changed.txt"
+"$host/bin/icupkg" -r "$data/remove.txt" -a "$data/changed.txt" -s "$data/index/icudt70l" "$full" "$data/trimmed.dat"
 if [ -n "$locales" ]; then
   # Each tree's res_index lists its installed locales; keep it true.
   mkdir -p "$data/original"
