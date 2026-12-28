@@ -123,15 +123,18 @@ public:
             return 0;
         auto id = ++nextIdentifier;
         ledger.addDatabase(id, originEntry->value, *size);
-        databases.add(identifier, Database { id, path, 0, false });
+        databases.add(identifier, Database { id, path, 0, false, 0 });
         return id;
     }
 
-    uint64_t ensureTransaction(const IDBResourceIdentifier& transaction, uint64_t database)
+    uint64_t ensureTransaction(const IDBResourceIdentifier& transaction, const IDBDatabaseIdentifier& identifier)
     {
         return transactions.ensure(transaction, [&] {
             auto id = ++nextIdentifier;
-            if (!ledger.addTransaction(id, database))
+            auto database = databases.find(identifier);
+            if (database != databases.end() && ledger.addTransaction(id, database->value.identifier))
+                ++database->value.unfinishedTransactions;
+            else
                 valid = false;
             return id;
         }).iterator->value;
@@ -140,6 +143,9 @@ public:
     void refresh(IDBServer& server)
     {
         for (auto& [identifier, database] : databases) {
+            // Its files are as the last reconcile() found them.
+            if (!database.unfinishedTransactions && !database.openingNewDatabase)
+                continue;
             auto active = server.m_uniqueIDBDatabaseMap.find(identifier);
             auto usage = active == server.m_uniqueIDBDatabaseMap.end() ? std::nullopt : active->value->quotaUsage();
             if (!usage && active != server.m_uniqueIDBDatabaseMap.end() && !active->value->filePath().isEmpty()) {
@@ -179,17 +185,17 @@ public:
         auto database = databases.find(identifier);
         if (database == databases.end())
             return;
+        if (transaction && !transactions.contains(*transaction))
+            return;
         auto size = FileSystem::directorySizeIfExists(database->value.path);
         if (!size) {
             valid = false;
             return;
         }
         if (transaction) {
-            auto entry = transactions.find(*transaction);
-            if (entry == transactions.end())
-                return;
-            valid &= ledger.finishTransaction(entry->value, *size);
-            transactions.remove(entry);
+            valid &= ledger.finishTransaction(transactions.take(*transaction), *size);
+            if (database->value.unfinishedTransactions)
+                --database->value.unfinishedTransactions;
         } else
             valid &= ledger.updateCommittedSize(database->value.identifier, *size);
         database->value.pendingDiskSpace = 0;
@@ -200,6 +206,7 @@ public:
         String path;
         uint64_t pendingDiskSpace;
         bool openingNewDatabase;
+        unsigned unfinishedTransactions;
     };
     String root;
     IDBStorageQuota ledger;
@@ -996,7 +1003,7 @@ void IDBServer::requestSpaceForTransaction(const IDBDatabaseIdentifier& identifi
     auto database = m_quota->ensureDatabase(identifier, upgradedDatabaseDirectory(identifier));
     if (!database)
         return completion(false);
-    auto quotaTransaction = m_quota->ensureTransaction(transaction, database);
+    auto quotaTransaction = m_quota->ensureTransaction(transaction, identifier);
     m_quota->refresh(*this);
     auto pending = m_quota->pendingDiskSpace(size);
     completion(m_quota->valid && pending && m_quota->ledger.reserve(quotaTransaction, size, FileSystem::volumeFreeSpace(m_databaseDirectoryPath), *pending));
@@ -1011,7 +1018,7 @@ IDBError IDBServer::checkQuotaBeforeCommit(UniqueIDBDatabaseTransaction& transac
     auto database = m_quota->ensureDatabase(identifier, upgradedDatabaseDirectory(identifier));
     if (!database)
         return IDBError { ExceptionCode::QuotaExceededError, "Unable to determine IndexedDB storage usage"_s };
-    auto quotaTransaction = m_quota->ensureTransaction(transaction.info().identifier(), database);
+    auto quotaTransaction = m_quota->ensureTransaction(transaction.info().identifier(), identifier);
     m_quota->refresh(*this);
     // Do not replace a failed active-store usage query with its smaller on-disk
     // size: uncommitted pages or a missing staged Blob would then evade quota.
