@@ -20,6 +20,7 @@
 #include <wtf/NeverDestroyed.h>
 #include <wtf/SHA1.h>
 #include <wtf/WorkQueue.h>
+#include <wtf/symbian/SymbianSystem.h>
 #include <wtf/text/MakeString.h>
 #include <wtf/text/StringToIntegerConversion.h>
 
@@ -66,6 +67,8 @@ struct State {
     bool isReady WTF_GUARDED_BY_LOCK(lock) { false };
     bool isFlushScheduled WTF_GUARDED_BY_LOCK(lock) { false };
     bool isIndexChanged WTF_GUARDED_BY_LOCK(lock) { false };
+    unsigned pendingLookups WTF_GUARDED_BY_LOCK(lock) { 0 };
+    int thread WTF_GUARDED_BY_LOCK(lock) { 0 }; // The queue's, once it runs.
 };
 
 static State& state()
@@ -502,7 +505,25 @@ void initialize(const String& directory)
         Locker locker { state.lock };
         state.directory = directory.isolatedCopy();
     }
-    queue().dispatch(readIndex);
+    queue().dispatch([] {
+        {
+            auto& state = SymbianHTTPCache::state();
+            Locker locker { state.lock };
+            state.thread = WTF::SymbianSystem::openCurrentThread();
+            if (state.pendingLookups)
+                WTF::SymbianSystem::setThreadSharesUIPriority(state.thread, true);
+        }
+        readIndex();
+    });
+}
+
+// The queue writes behind the page's back, but the page waits for what it reads.
+static void setLookupIsPending(bool pending)
+{
+    auto& state = SymbianHTTPCache::state();
+    Locker locker { state.lock };
+    if (pending ? !state.pendingLookups++ : !--state.pendingLookups)
+        WTF::SymbianSystem::setThreadSharesUIPriority(state.thread, pending);
 }
 
 void clear()
@@ -536,6 +557,7 @@ bool mayContain(const Key& key)
 
 void lookup(const Key& key, Function<void(std::unique_ptr<Entry>&&)>&& completion)
 {
+    setLookupIsPending(true);
     queue().dispatch([key, completion = WTF::move(completion)] {
         auto& state = SymbianHTTPCache::state();
         auto name = nameFor(key);
@@ -565,6 +587,7 @@ void lookup(const Key& key, Function<void(std::unique_ptr<Entry>&&)>&& completio
             }
         }
         completion(WTF::move(entry));
+        setLookupIsPending(false);
     });
 }
 

@@ -14,6 +14,7 @@
 #include <wtf/NeverDestroyed.h>
 #include <wtf/Threading.h>
 #include <wtf/Vector.h>
+#include <wtf/symbian/SymbianSystem.h>
 
 namespace WebCore::SymbianNetworkThread {
 
@@ -41,6 +42,11 @@ void dispatch(Function<void()>&& task)
     static std::once_flag once;
     std::call_once(once, [] {
         Thread::create("Network"_s, [] {
+            // Below the UI thread, it would send requests only once the page
+            // has nothing to do: up to 0.8 s late.
+            int thread = WTF::SymbianSystem::openCurrentThread();
+            WTF::SymbianSystem::setThreadSharesUIPriority(thread, true);
+            WTF::SymbianSystem::closeThread(thread);
             int error = SymbianNetwork::run(performTasks, nullptr);
             RELEASE_ASSERT_WITH_MESSAGE(!error, "The network thread did not start: %d", error);
         })->detach();

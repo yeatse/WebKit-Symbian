@@ -512,7 +512,7 @@ void Thread::initializeCurrentThreadInternal(const char* threadName)
 #endif
 #if OS(SYMBIAN)
     // Below the UI thread: EKA2 gives lower priorities no time while a higher
-    // one is busy, and curl's thread is busy for long in a TLS handshake.
+    // one is busy.
     // Not the JIT compiler threads, though: the UI thread runs slower code
     // until they finish. A thread that lowered itself here and raised itself
     // later got no time in between: the first JIT compilation waited 3.9 s
