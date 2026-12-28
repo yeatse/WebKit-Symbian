@@ -348,6 +348,7 @@ void CEngineView::SetRect(const TRect& aRect)
 {
     const TSize size = aRect.Size();
     const TBool resized = size != iRect.Size();
+    const TBool wasEmpty = iRect.IsEmpty();
     iRect = aRect;
     if (!resized)
         return;
@@ -355,7 +356,17 @@ void CEngineView::SetRect(const TRect& aRect)
         iSurface->SetSize(size);
     iDirty.Reset(TRect(size));
     iWebView->setSize(size.iWidth, size.iHeight);
+    if (wasEmpty && iVisible)
+        SetNativeWindow();
     ScheduleFrame();
+}
+
+void CEngineView::SetNativeWindow()
+{
+    // The phone's browser shows its first view before it has a size. EGL refuses
+    // such a window, and the page would stay with software painting.
+    if (iSurface && !iRect.IsEmpty())
+        iWebView->setNativeWindow(iSurface->NativeWindow());
 }
 
 void CEngineView::SetVisible(TBool aVisible)
@@ -364,8 +375,7 @@ void CEngineView::SetVisible(TBool aVisible)
         return;
     iVisible = aVisible;
     if (aVisible) {
-        if (iSurface)
-            iWebView->setNativeWindow(iSurface->NativeWindow());
+        SetNativeWindow();
         iDirty.Reset(TRect(iRect.Size()));
         iWebView->setVisible(true);
         ScheduleFrame();

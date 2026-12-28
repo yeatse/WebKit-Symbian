@@ -42,6 +42,7 @@ private:
 
     void SetRect(const TRect& aRect);
     void SetVisible(TBool aVisible);
+    void SetNativeWindow();
     void ScheduleFrame();
     void DrawFrame();
     void HandlePointer(const TInt32* aArguments);
