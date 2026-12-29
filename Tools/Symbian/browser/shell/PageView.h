@@ -5,6 +5,7 @@
 #include "client/PageInput.h"
 #include "client/PageWindow.h"
 
+class CContextMenu;
 class CPageQueryDialog;
 
 class MPageViewObserver {
@@ -84,6 +85,7 @@ private:
     CEngineClient* iClient { nullptr };
     CPageWindow* iPage { nullptr };
     CPageInput* iInput { nullptr };
+    CContextMenu* iContextMenu { nullptr };
     TInt iView { 0 };
     TBool iForeground { ETrue };
     // For an engine that starts again.

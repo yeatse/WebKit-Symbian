@@ -203,6 +203,12 @@ void CEngineView::HandleMessageL(const TMessage& aMessage, const CEngineTexts& a
     case EEditCommand:
         iWebView->executeEditCommand(static_cast<EditCommand>(args[0]));
         break;
+    case ELinkCommand:
+        if (args[0] == EOpenLinkInNewWindow)
+            iWebView->openPressedLink();
+        else if (args[0] == ECopyLink)
+            iWebView->copyPressedLink();
+        break;
     case EFindText:
         iProcess.Channel().Send(EFindResult, iIdentifier, iWebView->findText(ToText(text), args[0]));
         break;
@@ -710,6 +716,39 @@ int CEngineView::runSelectPopup(const Text* aItems, int aCount, int aSelected)
     CDialogReply reply;
     // The reply is the index plus one, so that zero is a cancelled choice.
     return iProcess.RunDialog(iIdentifier, ESelect, aItems, aCount, aSelected, 0, reply) - 1;
+}
+
+void CEngineView::didPressLink(int aX, int aY, Text aUrl)
+{
+    if (iClosing)
+        return;
+    iProcess.Channel().SendText(iIdentifier, ToDesC(aUrl));
+    if (iProcess.Client() == EOwnBrowser) {
+        HBufC* label = nullptr;
+        TRAP_IGNORE(label = CopyLinkLabelL());
+        _LIT(KCopyLink, "Copy link");
+        iProcess.Channel().SendText(iIdentifier, label ? static_cast<const TDesC&>(*label) : KCopyLink());
+        delete label;
+    }
+    iProcess.Channel().Send(EContextMenu, iIdentifier, ELinkMenu, aX, aY);
+}
+
+void CEngineView::didPressEditableText(int aX, int aY, unsigned aCommands)
+{
+    if (iClosing)
+        return;
+    if (iProcess.Client() == EOwnBrowser) {
+        static const TText* const defaults[] = { _S("Cut"), _S("Copy"), _S("Paste"), _S("Select all") };
+        for (TInt i = 0; i < 4; ++i) {
+            if (!(aCommands & 1 << i))
+                continue;
+            HBufC* label = nullptr;
+            TRAP_IGNORE(label = EditCommandLabelL(static_cast<EditCommand>(i)));
+            iProcess.Channel().SendText(iIdentifier, label ? TPtrC(*label) : TPtrC(defaults[i]));
+            delete label;
+        }
+    }
+    iProcess.Channel().Send(EContextMenu, iIdentifier, EFieldMenu, aX, aY, aCommands);
 }
 
 bool CEngineView::editCommandLabel(EditCommand aCommand, TextResult& aResult)

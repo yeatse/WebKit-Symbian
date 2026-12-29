@@ -162,6 +162,8 @@ private:
     bool handleKey(bool isDown, int windowsKeyCode, Text, unsigned modifiers) final;
     bool canExecuteEditCommand(EditCommand) const final;
     bool executeEditCommand(EditCommand) final;
+    void openPressedLink() final;
+    void copyPressedLink() final;
     InputType focusedInputType() const final;
     int editableTextLength() const final;
     int maximumEditableTextLength() const final;

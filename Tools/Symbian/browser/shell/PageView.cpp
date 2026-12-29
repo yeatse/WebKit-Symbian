@@ -1,5 +1,6 @@
 #include "PageView.h"
 
+#include "ContextMenu.h"
 #include "Localized.h"
 #include "browser_ui.rsg"
 
@@ -101,6 +102,7 @@ void CPageView::ConstructL()
     iInput = CPageInput::NewL(*this, *iClient);
     iView = iClient->AddViewL(*this);
     iInput->SetView(iView);
+    iContextMenu = new (ELeave) CContextMenu(Channel(), iView);
     CreateView();
     ActivateL();
 }
@@ -113,6 +115,7 @@ CPageView::~CPageView()
         Channel().Send(EDestroyView, iView);
         iClient->RemoveView(iView);
     }
+    delete iContextMenu;
     delete iInput;
     delete iPage;
     if (iClient)
@@ -200,6 +203,7 @@ TBool CPageView::CanEdit(TInt aCommand) const
 void CPageView::EngineRestarted()
 {
     iInput->Reset();
+    iContextMenu->Hide();
     iPage->Clear();
     CreateView();
     iObserver.PageProgressChanged(EFalse, 100);
@@ -211,6 +215,7 @@ void CPageView::EngineRestarted()
 void CPageView::EngineFailed()
 {
     iInput->Reset();
+    iContextMenu->Hide();
     iPage->Clear();
     iObserver.PageProgressChanged(EFalse, 100);
     iObserver.PageDownloadChanged(EFalse, 0, -1);
@@ -260,6 +265,9 @@ void CPageView::HandleEngineEventL(const TMessage& aMessage, const CEngineTexts&
             if (iQuery)
                 iQuery->CancelL();
         }
+        break;
+    case EContextMenu:
+        iContextMenu->ShowL(iPage->PositionRelativeToScreen() + TPoint(args[1], args[2]), args[0], args[3], aTexts);
         break;
     case EDownloadStarted:
         iObserver.PageDownloadChanged(ETrue, 0, -1);

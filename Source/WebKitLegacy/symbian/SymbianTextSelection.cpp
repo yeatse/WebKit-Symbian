@@ -26,10 +26,13 @@
 
 #include "PresentationThread.h"
 #include "WebViewImpl.h"
+#include <WebCore/Chrome.h>
+#include <WebCore/ContainerNodeInlines.h>
 #include <WebCore/DocumentPage.h>
 #include <WebCore/DocumentView.h>
 #include <WebCore/Editing.h>
 #include <WebCore/Editor.h>
+#include <WebCore/ElementInlines.h>
 #include <WebCore/Event.h>
 #include <WebCore/EventHandler.h>
 #include <WebCore/EventNames.h>
@@ -39,6 +42,8 @@
 #include <WebCore/FontCascadeDescription.h>
 #include <WebCore/FontCascadeInlines.h>
 #include <WebCore/FrameDestructionObserverInlines.h>
+#include <WebCore/FrameLoadRequest.h>
+#include <WebCore/FrameLoader.h>
 #include <WebCore/FrameSelection.h>
 #include <WebCore/GraphicsContext.h>
 #include <WebCore/GraphicsLayer.h>
@@ -48,6 +53,7 @@
 #include <WebCore/LocalFrame.h>
 #include <WebCore/LocalFrameInlines.h>
 #include <WebCore/LocalFrameView.h>
+#include <WebCore/NavigationAction.h>
 #include <WebCore/NodeDocument.h>
 #include <WebCore/Page.h>
 #include <WebCore/PageOverlayController.h>
@@ -60,7 +66,9 @@
 #include <WebCore/StyleComputedStyle+GettersInlines.h>
 #include <WebCore/TextIterator.h>
 #include <WebCore/TextRun.h>
+#include <WebCore/UserGestureIndicator.h>
 #include <WebCore/VisibleUnits.h>
+#include <WebCore/WindowFeatures.h>
 
 namespace WebKitSymbian {
 using namespace WebCore;
@@ -243,7 +251,9 @@ void TextSelection::pressTimerFired()
         return;
     auto hit = mainFrame->eventHandler().hitTestResultAtPoint(mainView->windowToContents(m_pressPoint), { HitTestRequest::Type::ReadOnly, HitTestRequest::Type::Active, HitTestRequest::Type::AllowChildFrameContent });
     RefPtr node = hit.innerNode();
-    if (!node || !node->renderer() || node->renderer()->style().usedUserSelect() == UserSelect::None)
+    if (!node || !node->renderer() || pressLink(node->hasEditableStyle() ? nullptr : hit.URLElement()))
+        return;
+    if (node->renderer()->style().usedUserSelect() == UserSelect::None)
         return;
     RefPtr frame = node->document().frame();
     if (!frame || !frame->view())
@@ -269,7 +279,8 @@ void TextSelection::pressTimerFired()
         if (!position.deepEquivalent().rootEditableElement())
             return;
         selection = VisibleSelection(position);
-    }
+    } else if (RefPtr word = selection.start().anchorNode(); word && !word->hasEditableStyle() && pressLink(word->enclosingLinkEventParentOrSelf()))
+        return;
 
     WeakPtr weakFrame { *frame };
     Ref document = node->document();
@@ -286,6 +297,51 @@ void TextSelection::pressTimerFired()
     m_view.page().focusController().setFocusedFrame(frame.get());
     select(selection);
     show();
+}
+
+bool TextSelection::pressLink(Element* element)
+{
+    RefPtr link = element;
+    URL url = link ? link->absoluteLinkURL() : URL { };
+    if (!url.protocolIsInHTTPFamily())
+        return false;
+    WeakPtr frame { link->document().frame() };
+    if (!m_view.takeTouch(m_gesture))
+        return true;
+    // What was selected before.
+    dismiss();
+    m_drag = Drag::Ended;
+    m_linkFrame = frame;
+    m_link = WTF::move(url);
+    StringView address = m_link.string();
+    auto characters = address.upconvertedCharacters();
+    m_view.client().didPressLink(m_pressPoint.x(), m_pressPoint.y(), { reinterpret_cast<const uint16_t*>(characters.get()), static_cast<int>(address.length()) });
+    return true;
+}
+
+void TextSelection::openLink()
+{
+    // Later, as the client's nested loop can close this view.
+    callOnMainThread([frame = RefPtr { m_linkFrame.get() }, url = m_link.isolatedCopy()] {
+        RefPtr document = frame ? frame->document() : nullptr;
+        RefPtr page = frame ? frame->page() : nullptr;
+        if (!document || !page || url.isEmpty())
+            return;
+        UserGestureIndicator gesture(IsProcessingUserGesture::Yes, document.get());
+        FrameLoadRequest request { *document, protect(document->securityOrigin()), ResourceRequest(URL { url }, frame->loader().outgoingReferrer()), { }, InitiatedByMainFrame::Unknown };
+        request.setNewFrameOpenerPolicy(NewFrameOpenerPolicy::Suppress);
+        WindowFeatures features;
+        features.noopener = true;
+        RefPtr newPage = page->chrome().createWindow(*frame, { }, features, { *document, request.resourceRequest(), request.initiatedByMainFrame(), request.isRequestFromClientOrUserInput() });
+        if (RefPtr newFrame = newPage ? newPage->localMainFrame() : nullptr)
+            newFrame->loader().loadFrameRequest(WTF::move(request), nullptr, { });
+    });
+}
+
+void TextSelection::copyLink()
+{
+    if (RefPtr frame = m_linkFrame.get(); frame && frame->document() && !m_link.isEmpty())
+        frame->editor().copyURL(m_link, { });
 }
 
 VisiblePosition TextSelection::positionAt(const IntPoint& point) const
@@ -367,11 +423,33 @@ void TextSelection::finishDrag()
     if (!m_selecting)
         return;
     if (drag == Drag::Bar && item && *item < m_items.size()) {
-        perform(m_items[*item].command);
+        static_cast<WebView&>(m_view).executeEditCommand(m_items[*item].command);
         return;
     }
     m_bar->setNeedsDisplay();
     m_view.scheduleRenderingUpdate();
+    if (drag != Drag::Ended)
+        showMenu();
+}
+
+void TextSelection::showMenu()
+{
+    if (!m_selecting || !m_selection.isContentEditable() || !m_frame || !m_frame->view())
+        return;
+    WebView& view = m_view;
+    unsigned commands = 1 << static_cast<unsigned>(EditCommand::Paste);
+    for (auto command : { EditCommand::Cut, EditCommand::Copy }) {
+        if (view.canExecuteEditCommand(command))
+            commands |= 1 << static_cast<unsigned>(command);
+    }
+    RefPtr root = m_selection.rootEditableElement();
+    if (root && hasAnyPlainText(makeRangeSelectingNodeContents(*root)))
+        commands |= 1 << static_cast<unsigned>(EditCommand::SelectAll);
+    // Under the handles.
+    bool visible = false;
+    IntRect caret = caretRect(m_selection.visibleEnd(), visible);
+    IntPoint point = visible ? m_view.page().localMainFrame()->view()->contentsToWindow(endKnob(caret) + IntSize(0, knobRadius)) : m_touchPoint;
+    m_view.client().didPressEditableText(point.x(), point.y(), commands);
 }
 
 bool TextSelection::dismiss()
@@ -400,23 +478,21 @@ void TextSelection::select(const VisibleSelection& selection)
     m_view.scheduleRenderingUpdate();
 }
 
-void TextSelection::perform(EditCommand command)
+void TextSelection::didExecute(EditCommand command)
 {
-    WebView& view = m_view;
     RefPtr frame = m_frame.get();
-    bool editable = m_selection.isContentEditable();
+    if (!m_selecting || !frame)
+        return;
     if (command == EditCommand::SelectAll) {
-        view.executeEditCommand(command);
-        if (!m_selecting || !frame)
-            return;
         m_selection = frame->selection().selection();
         m_items.clear();
         m_view.scheduleRenderingUpdate();
+        showMenu();
         return;
     }
+    bool editable = m_selection.isContentEditable();
     hide();
-    view.executeEditCommand(command);
-    if (!editable && frame)
+    if (!editable)
         frame->selection().clear();
 }
 
@@ -484,14 +560,10 @@ void TextSelection::updateItems(int visibleWidth)
             return;
         m_items.append({ command, commandLabel(m_view.client(), command), 0 });
     };
-    if (m_selection.isContentEditable())
-        add(EditCommand::Cut);
-    add(EditCommand::Copy);
-    if (m_selection.isContentEditable())
-        add(EditCommand::Paste);
-    RefPtr root = m_selection.rootEditableElement();
-    if (!root || hasAnyPlainText(makeRangeSelectingNodeContents(*root)))
+    if (!m_selection.isContentEditable()) {
+        add(EditCommand::Copy);
         add(EditCommand::SelectAll);
+    }
     m_barVisible = false;
     m_itemsVisibleWidth = visibleWidth;
     if (m_items.isEmpty())

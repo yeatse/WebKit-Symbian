@@ -56,6 +56,7 @@ endfunction()
 
 set(shell_sources
   shell/BrowserApp.cpp
+  shell/ContextMenu.cpp
   shell/PageList.cpp
   shell/PageView.cpp
   shell/SystemBrowser.cpp

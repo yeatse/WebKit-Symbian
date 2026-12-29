@@ -2006,6 +2006,16 @@ String editCommandName(EditCommand command)
 }
 }
 
+void WebViewImpl::openPressedLink()
+{
+    m_textSelection->openLink();
+}
+
+void WebViewImpl::copyPressedLink()
+{
+    m_textSelection->copyLink();
+}
+
 bool WebViewImpl::canExecuteEditCommand(EditCommand command) const
 {
     auto name = editCommandName(command);
@@ -2019,7 +2029,9 @@ bool WebViewImpl::executeEditCommand(EditCommand command)
         return false;
     Ref frame = focusedFrame();
     UserGestureIndicator gesture(IsProcessingUserGesture::Yes, frame->document());
-    return frame->editor().command(name).execute();
+    bool done = frame->editor().command(name).execute();
+    m_textSelection->didExecute(command);
+    return done;
 }
 
 // Editing for the input method. Offsets count characters of the root

@@ -23,6 +23,23 @@ public:
     virtual void SetTitle(const TDesC& aTitle) = 0;
     };
 
+// The browser window's popup menus. No public header has it; the order is that
+// of its virtual function table.
+class MContextMenuObserver
+    {
+public:
+    enum TMenu
+        {
+        ELink = 1,
+        EFieldCutCopy,
+        EFieldCutCopyPaste,
+        EFieldPaste
+        };
+    virtual void ShowMenuL(TInt aMenu, const TPoint& aPosition, const TDesC& aText) = 0;
+    virtual void Reserved(TInt) = 0;
+    virtual void SendL(TInt aType, const TDesC& aUrl) = 0;
+    };
+
 class CEngineBrCtl : public CBrCtlInterface, public MEngineView, public MPageWindowObserver
     {
 public:
@@ -46,6 +63,7 @@ public:
     void SendRect();
     void SetActive(TBool aActive);
     void SetHistoryObserver(MHistoryObserver* aObserver);
+    void SetContextMenuObserver(MContextMenuObserver* aObserver);
     void LoadHistoryUrl(const TDesC8& aUrl);
     void SetCacheSize(TInt aBytes);
 
@@ -124,6 +142,7 @@ private:
     void ReportContentDisplayed();
     TBool RunDialogL(TInt aDialog, TInt aKind, TInt aArgument, const CEngineTexts& aTexts);
     void AlertL(const TDesC& aMessage);
+    void ShowContextMenuL(const TInt32* aArguments, const CEngineTexts& aTexts);
     void HandleDownloadFinishedL(TInt aIdentifier, TInt aFailure, TInt aError);
 
     // MEngineView
@@ -163,6 +182,7 @@ private:
 
     HBufC* iUrl;
     HBufC* iTitle;
+    HBufC* iLink; // of the menu that opened last
     TBool iReportingTitle;
     HBufC* iFind;
     enum { KSettings = TBrCtlDefs::ESettingsMaxEnum };
@@ -170,6 +190,7 @@ private:
     TBool iLoading;
     TBool iAwaitingContent;
     MHistoryObserver* iHistory;
+    MContextMenuObserver* iContextMenus;
     CAknPopupList* iPopup;
     TBool iHistoryLoad; // of an entry the browser already has
     TInt iPercent;

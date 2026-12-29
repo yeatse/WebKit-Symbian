@@ -90,6 +90,8 @@ private:
     void showWindow() final;
     void closeWindow() final;
     int runSelectPopup(const WebKitSymbian::Text*, int, int) final;
+    void didPressLink(int, int, WebKitSymbian::Text) final;
+    void didPressEditableText(int, int, unsigned) final;
     bool editCommandLabel(WebKitSymbian::EditCommand, WebKitSymbian::TextResult&) final;
 #if SYMBIAN_BROWSER_MEDIA
     void setVideoUnderlayVisible(bool) final;

@@ -144,7 +144,6 @@ typedef TInt (*TExtensionFunction)(CEngineExtension*, TInt, TInt, TInt);
         }
 
 IGNORED(54, 54) // SetGestureObserver
-IGNORED(58, 58) // SetContextMenuObserver
 IGNORED(61, 61)
 IGNORED(62, 62)
 IGNORED(68, 68)
@@ -153,6 +152,15 @@ IGNORED(70, 70)
 IGNORED(75, 75)
 IGNORED(77, 77)
 IGNORED(78, 78)
+
+// SetContextMenuObserver
+extern "C" EXPORT_C TInt ord58(CEngineExtension* aThis, TInt a1, TInt a2, TInt a3)
+    {
+    if (gMode == ERom)
+        return reinterpret_cast<TExtensionFunction>(RomExport(58))(aThis, a1, a2, a3);
+    aThis->iControl.SetContextMenuObserver(reinterpret_cast<MContextMenuObserver*>(a1));
+    return 0;
+    }
 
 // SetCacheSize, in bytes
 extern "C" EXPORT_C TInt ord59(CEngineExtension* aThis, TInt a1, TInt a2, TInt a3)

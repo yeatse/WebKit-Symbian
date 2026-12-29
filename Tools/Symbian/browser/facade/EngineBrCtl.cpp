@@ -94,6 +94,7 @@ CEngineBrCtl::~CEngineBrCtl()
         }
     delete iUrl;
     delete iTitle;
+    User::Free(iLink);
     delete iFind;
     iZoomLevels.Close();
     iSubscribeTo.Close();
@@ -226,7 +227,9 @@ void CEngineBrCtl::RemoveCommandObserver(MBrCtlCommandObserver* aObserver)
 
 // Commands
 
-// Of the browser's Clear privacy data; no public header has them.
+// Of the browser's link menu and Clear privacy data; the public header lacks them.
+const TInt KCommandOpenUrlInNewWindow = 71;
+const TInt KCommandCopyUrl = 72;
 const TInt KCommandClearStorage = 82;
 const TInt KCommandClearCookies = 85;
 
@@ -283,6 +286,16 @@ void CEngineBrCtl::HandleCommandL(TInt aCommand)
         break;
     case TBrCtlDefs::ECommandClearFind:
         Channel().Send(EClearFind, iView);
+        break;
+    case KCommandOpenUrlInNewWindow:
+        Channel().Send(ELinkCommand, iView, EOpenLinkInNewWindow);
+        break;
+    case KCommandCopyUrl:
+        Channel().Send(ELinkCommand, iView, ECopyLink);
+        break;
+    case TBrCtlDefs::ECommandSmartLinkSendMessage:
+        if (iContextMenus && iLink)
+            iContextMenus->SendL(0, *iLink);
         break;
     case TBrCtlDefs::ECommandCopyText:
         Channel().Send(EEditCommand, iView, EEditCopy);
@@ -411,7 +424,9 @@ HBufC* CEngineBrCtl::PageInfoLC(TBrCtlDefs::TBrCtlPageInfo aInfo)
     case TBrCtlDefs::EPageInfoHistoryUrl:
         return iUrl->AllocLC();
     case TBrCtlDefs::EPageInfoFocusedNodeUrl:
-        User::Leave(KErrNotFound);
+        if (!iLink)
+            User::Leave(KErrNotFound);
+        return iLink->AllocLC();
     default:
         return KNullDesC().AllocLC();
         }
@@ -585,6 +600,11 @@ void CEngineBrCtl::TakeSnapshotL(CFbsBitmap& aSnapshot)
     CleanupStack::PopAndDestroy(3, page);
     }
 
+void CEngineBrCtl::SetContextMenuObserver(MContextMenuObserver* aObserver)
+    {
+    iContextMenus = aObserver;
+    }
+
 void CEngineBrCtl::SetHistoryObserver(MHistoryObserver* aObserver)
     {
     iHistory = aObserver;
@@ -733,6 +753,9 @@ void CEngineBrCtl::HandleEngineEventL(const TMessage& aMessage, const CEngineTex
             iCoeEnv->SimulateKeyEventL(escape, EEventKey);
             }
         break;
+    case EContextMenu:
+        ShowContextMenuL(args, aTexts);
+        break;
     case EDownloadStarted:
         iDownload = args[0];
         break;
@@ -836,6 +859,21 @@ static HBufC* SoftkeyTextLC(TInt aCba, TInt aIndex)
         }
     CleanupStack::PopAndDestroy();
     return text;
+    }
+
+// The browser has the menus. Their commands come back to HandleCommandL().
+void CEngineBrCtl::ShowContextMenuL(const TInt32* aArguments, const CEngineTexts& aTexts)
+    {
+    if (!iContextMenus)
+        return;
+    TInt menu = MContextMenuObserver::ELink;
+    if (aArguments[0] == ELinkMenu)
+        SetText(iLink, aTexts.At(0));
+    else if (!(aArguments[3] & 1 << EEditCopy))
+        menu = MContextMenuObserver::EFieldPaste;
+    else
+        menu = MContextMenuObserver::EFieldCutCopyPaste;
+    iContextMenus->ShowMenuL(menu, iPage->PositionRelativeToScreen() + TPoint(aArguments[1], aArguments[2]), KNullDesC);
     }
 
 // Shows a dialog the engine waits for, and replies whatever happens.

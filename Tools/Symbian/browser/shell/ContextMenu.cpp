@@ -1,0 +1,44 @@
+#include "ContextMenu.h"
+
+// aknstyluspopupmenu.h (eikcoctl.dll) is missing from the public SDK.
+class CAknStylusPopUpMenu : public CBase, public MCoeControlObserver {
+public:
+    ENGINE_CHANNEL_DELETE
+    IMPORT_C static CAknStylusPopUpMenu* NewL(MEikMenuObserver* aObserver, const TPoint& aPoint);
+    ~CAknStylusPopUpMenu();
+    IMPORT_C void AddMenuItemL(const TDesC& aItem, const TInt aCommandId);
+    IMPORT_C void ShowMenu();
+    IMPORT_C void HandleControlEventL(CCoeControl* aControl, TCoeEvent aEventType) override;
+};
+
+using namespace EngineProtocol;
+
+void CContextMenu::ShowL(const TPoint& aPosition, TInt aMenu, TInt aCommands, const CEngineTexts& aTexts)
+{
+    Hide();
+    iMenu = CAknStylusPopUpMenu::NewL(this, aPosition);
+    if (aMenu == ELinkMenu) {
+        iCommand = ELinkCommand;
+        iMenu->AddMenuItemL(aTexts.At(1), ECopyLink);
+    } else {
+        iCommand = EEditCommand;
+        for (TInt command = 0, text = 0; aCommands >> command; ++command) {
+            if (aCommands & 1 << command)
+                iMenu->AddMenuItemL(aTexts.At(text++), command);
+        }
+    }
+    iMenu->ShowMenu();
+}
+
+void CContextMenu::Hide()
+{
+    delete iMenu;
+    iMenu = nullptr;
+}
+
+// KErrCancel if it was closed.
+void CContextMenu::ProcessCommandL(TInt aCommand)
+{
+    if (aCommand >= 0)
+        iChannel.Send(iCommand, iView, aCommand);
+}

@@ -11,6 +11,7 @@ namespace {
 
 _LIT(KAvkonResources, "z:\\resource\\avkon.rsc");
 _LIT(KInputResources, "z:\\resource\\fep\\aknfep.rsc");
+_LIT(KBrowserResources, "z:\\resource\\apps\\browserng.rsc");
 
 // avkon.rsg, whose numbers are the same in every release since S60 1st Edition
 constexpr TInt KEditTextMenu = 0x8cc0009; // R_AVKON_EDIT_TEXT_MENU
@@ -22,6 +23,9 @@ constexpr TInt KCommandPaste = 0x122; // EEikCmdEditPaste
 constexpr TInt KCommandMarkAll = 0xfa1; // EAknMarkAll
 // "Select all" of the input method, which has it since Symbian Belle
 constexpr TInt KSelectAllText = 0x6ce8086;
+// The menu of a link in the phone's browser, which has it since Symbian Belle
+constexpr TInt KLinkMenu = 0x5c512291;
+constexpr TInt KCommandCopyLink = 0x6020;
 
 HBufC8* ReadResourceLC(RFs& aFs, const TDesC& aFile, TInt aResource)
 {
@@ -76,6 +80,32 @@ HBufC* SelectAllTextL(RFs& aFs)
     return label;
 }
 
+// The text of a command in a STYLUS_POPUP_MENU (eikon.rh). Another release can
+// have something else under the number, so nothing is read unchecked.
+HBufC* PopupMenuTextL(RFs& aFs, TInt aMenu, TInt aCommand)
+{
+    HBufC8* data = ReadResourceLC(aFs, KBrowserResources, aMenu);
+    const TUint8* end = data->Ptr() + data->Length();
+    TResourceReader reader;
+    reader.SetBuffer(data);
+    for (TInt count = data->Length() < 2 ? 0 : reader.ReadInt16(); count > 0; --count) {
+        const TUint8* item = static_cast<const TUint8*>(reader.Ptr());
+        // The length, padding, the characters, command and extension
+        if (item >= end || end - item < 2 + 2 * item[0] + 2 * TInt(sizeof(TInt32)))
+            break;
+        TPtrC text = reader.ReadTPtrC();
+        TInt command = reader.ReadInt32();
+        reader.Advance(sizeof(TInt32));
+        if (command == aCommand && text.Length()) {
+            HBufC* label = text.AllocL();
+            CleanupStack::PopAndDestroy(data);
+            return label;
+        }
+    }
+    User::Leave(KErrNotFound);
+    return nullptr;
+}
+
 } // namespace
 
 HBufC* EditCommandLabelL(EditCommand aCommand)
@@ -100,6 +130,16 @@ HBufC* EditCommandLabelL(EditCommand aCommand)
             label = MenuTextL(fs, KMarkableListMenu, KCommandMarkAll);
         break;
     }
+    CleanupStack::PopAndDestroy(&fs);
+    return label;
+}
+
+HBufC* CopyLinkLabelL()
+{
+    RFs fs;
+    User::LeaveIfError(fs.Connect());
+    CleanupClosePushL(fs);
+    HBufC* label = PopupMenuTextL(fs, KLinkMenu, KCommandCopyLink);
     CleanupStack::PopAndDestroy(&fs);
     return label;
 }

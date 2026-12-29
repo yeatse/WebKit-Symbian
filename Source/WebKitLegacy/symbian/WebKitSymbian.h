@@ -167,6 +167,12 @@ public:
     // A <select> was tapped: show the items and return the chosen index, or
     // -1 if the choice was cancelled.
     virtual int runSelectPopup(const Text* /* items */, int /* count */, int /* selectedIndex */) { return -1; }
+    // A finger rested on a link of the web, at a point of the view. The client
+    // can offer WebView::openPressedLink() and copyPressedLink().
+    virtual void didPressLink(int /* x */, int /* y */, Text /* url */) { }
+    // A finger selected text or put the caret in a field: a menu of the
+    // commands in the mask can open at a point of the view.
+    virtual void didPressEditableText(int /* x */, int /* y */, unsigned /* 1 << EditCommand */) { }
     // The system's name of a command, for the bar over selected text. Without
     // one it has an English name.
     virtual bool editCommandLabel(EditCommand, TextResult&) { return false; }
@@ -343,6 +349,10 @@ public:
     // password and selection rules and dispatch normal DOM clipboard events.
     virtual bool canExecuteEditCommand(EditCommand) const { return false; }
     virtual bool executeEditCommand(EditCommand) { return false; }
+
+    // The link of the last didPressLink().
+    virtual void openPressedLink() { }
+    virtual void copyPressedLink() { }
 
     // Editing in the focused field, for the input method. Offsets are UTF-16
     // positions in the field's text, which includes the composition.

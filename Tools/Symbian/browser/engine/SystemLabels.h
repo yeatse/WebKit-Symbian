@@ -5,3 +5,4 @@
 #include <e32base.h>
 
 HBufC* EditCommandLabelL(WebKitSymbian::EditCommand);
+HBufC* CopyLinkLabelL();

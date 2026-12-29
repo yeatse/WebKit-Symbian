@@ -32,11 +32,13 @@
 #include <WebCore/Timer.h>
 #include <WebCore/VisibleSelection.h>
 #include <optional>
+#include <wtf/URL.h>
 #include <wtf/Vector.h>
 #include <wtf/text/WTFString.h>
 
 namespace WebCore {
 class Document;
+class Element;
 class LocalFrame;
 }
 
@@ -45,7 +47,7 @@ class WebViewImpl;
 
 // Selecting text with a finger: a long press takes a word, handles move the
 // ends and a bar offers what to do with it. They are layers of the page, so
-// they scroll with it.
+// they scroll with it. The client has the menus of links and of fields.
 class TextSelection final : public WebCore::PageOverlayClient {
     WTF_DEPRECATED_MAKE_FAST_ALLOCATED(TextSelection);
     WTF_MAKE_NONCOPYABLE(TextSelection);
@@ -67,6 +69,13 @@ public:
     void hide();
     // The page was laid out.
     void update();
+
+    void didExecute(EditCommand);
+
+    // That was pressed last.
+    void openLink();
+    void copyLink();
+
     void appendTouchRects(Function<void(const WebCore::IntRect&)>&&) const;
 
 private:
@@ -84,13 +93,15 @@ private:
     bool mouseEvent(WebCore::PageOverlay&, const WebCore::PlatformMouseEvent&) final { return false; }
 
     void pressTimerFired();
+    // Whether the press is on a link of the web.
+    bool pressLink(WebCore::Element*);
     void autoScrollTimerFired();
     void dragTo(const WebCore::IntPoint&);
     void finishDrag();
     void select(const WebCore::VisibleSelection&);
     void show();
     void updateItems(int visibleWidth);
-    void perform(EditCommand);
+    void showMenu();
     void placeOverlay(WebCore::PageOverlay&, const WebCore::IntRect&, bool redraw = false);
     WebCore::VisiblePosition positionAt(const WebCore::IntPoint&) const;
     // In the main frame's contents; empty where the page hides it.
@@ -109,6 +120,8 @@ private:
     WebCore::VisibleSelection m_selection;
     WebCore::VisibleSelection m_word; // that a long press began with
     bool m_selecting { false };
+    WeakPtr<WebCore::LocalFrame> m_linkFrame;
+    URL m_link;
 
     Drag m_drag { Drag::None };
     unsigned m_touchIdentifier { 0 };
