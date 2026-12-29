@@ -101,6 +101,7 @@ SymbianCompositor::SymbianCompositor(WebViewImpl& view, void* window)
     , m_nativeWindow(window)
     , m_flushTimer([this] { m_view.requestCompositedDisplay(); })
     , m_glCheckTimer([this] { checkGLAfterFrames(); })
+    , m_quietTimer([this] { scheduleRenderingUpdate(); })
     , m_stats("egl", { "render", "flush", "backing", "compose", "swap" }, 5)
 {
 }
@@ -505,6 +506,7 @@ void SymbianCompositor::prepareForDestruction()
 {
     m_flushTimer.stop();
     m_glCheckTimer.stop();
+    m_quietTimer.stop();
     if (m_ownedContext && !m_ownedContext->makeContextCurrent())
         m_ownedContext->abandonResources();
 }
@@ -753,6 +755,10 @@ bool SymbianCompositor::render()
         WTFLogAlways("Symbian compositor: backing upload failed, using software painting");
         return false;
     }
+    if (TextureMapperTiledBackingStore::wantsQuietFrame())
+        m_quietTimer.startOneShot(TextureMapperTiledBackingStore::coverageQuietTime);
+    else
+        m_quietTimer.stop();
     // A canvas preparation can use an ANGLE context during layer flushing.
     if (!m_context->makeContextCurrent())
         return false;
@@ -995,6 +1001,7 @@ void SymbianCompositor::updateScrollPosition()
     if (wanted != current) {
         view->setLastUserScrollType(LocalFrameView::UserScrollType::Explicit);
         view->setScrollPosition(wanted);
+        TextureMapperTiledBackingStore::noteMotion();
         thread.pageDidScroll(view->scrollPosition());
     }
     auto* areas = view->scrollableAreas();
@@ -1009,6 +1016,7 @@ void SymbianCompositor::updateScrollPosition()
         IntPoint wantedOffset = thread.scrollPositionForScroller(scroller, offset);
         if (wantedOffset == offset)
             continue;
+        TextureMapperTiledBackingStore::noteMotion();
         ScrollTypeScope scope(*layerArea, ScrollType::User);
         layerArea->scrollToPositionWithoutAnimation(layerArea->scrollPositionFromOffset(wantedOffset));
         thread.scrollerDidScroll(scroller, layerArea->scrollOffset());

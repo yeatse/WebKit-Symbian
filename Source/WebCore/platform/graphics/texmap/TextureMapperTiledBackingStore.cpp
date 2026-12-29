@@ -67,6 +67,8 @@ static constexpr unsigned coveragePrefetchPerFrame = 2;
 static constexpr Seconds coveragePrefetchSkipAfter = 16_ms;
 static unsigned s_prefetchLeft = coveragePrefetchPerFrame;
 static Seconds s_frameVisibleTime;
+static MonotonicTime s_lastChange;
+static bool s_wantsQuietFrame;
 static bool s_frameSkippedPrefetch;
 // Frames in a row that skipped margins: a page that repaints slowly every
 // frame still gets them, after a short wait.
@@ -100,6 +102,7 @@ void TextureMapperTiledBackingStore::beginCoverageFrame()
 {
     ++coverageStats().frames;
     s_prefetchLeft = coveragePrefetchPerFrame;
+    s_wantsQuietFrame = false;
     s_skippedFrameRun = s_frameSkippedPrefetch ? s_skippedFrameRun + 1 : 0;
     s_frameVisibleTime = { };
     s_frameSkippedPrefetch = false;
@@ -128,6 +131,16 @@ void TextureMapperTiledBackingStore::setContentsToImage(Image* image)
     auto nativeImage = image ? image->currentNativeImage() : nullptr;
     m_skiaContentsImage = nativeImage ? nativeImage->platformImage() : nullptr;
 #endif
+}
+
+bool TextureMapperTiledBackingStore::wantsQuietFrame()
+{
+    return s_wantsQuietFrame;
+}
+
+void TextureMapperTiledBackingStore::noteMotion()
+{
+    s_lastChange = MonotonicTime::now();
 }
 
 size_t TextureMapperTiledBackingStore::coverageBytes()
@@ -565,15 +578,15 @@ bool TextureMapperTiledBackingStore::updateContentsWithCoverage(TextureMapper& t
 
     IntRect bounds = enclosingIntRect(rect());
     IntRect visible = intersection(visibleRect, bounds);
-    // Painted ahead: half a screen sideways, a screen above and below. Tiles
-    // already painted are kept out to twice that, for scrolling back.
+    // Painted ahead: half a screen sideways, a screen above and below, and four
+    // once the page is quiet. Tiles already painted are kept for scrolling back.
     IntRect cover = visible;
     IntRect keep = visible;
     if (!visible.isEmpty()) {
         cover.inflateX(visible.width() / 2);
         cover.inflateY(visible.height());
         keep.inflateX(visible.width());
-        keep.inflateY(visible.height() * 2);
+        keep.inflateY(visible.height() * 6);
 #if OS(SYMBIAN)
         // Boxes scroll while scripts keep the main thread, and are mostly short.
         if (sourceLayer->type() == GraphicsLayer::Type::ScrolledContents) {
@@ -585,6 +598,11 @@ bool TextureMapperTiledBackingStore::updateContentsWithCoverage(TextureMapper& t
     }
     cover.intersect(bounds);
     keep.intersect(bounds);
+    IntRect farCover = cover;
+    if (!visible.isEmpty()) {
+        farCover.unite(IntRect(cover.x(), visible.y() - visible.height() * 4, cover.width(), visible.height() * 9));
+        farCover.intersect(bounds);
+    }
 
     for (size_t i = m_coverageTiles.size(); i--;) {
         if (!keep.intersects(enclosingIntRect(m_coverageTiles[i].tile.rect())))
@@ -601,6 +619,7 @@ bool TextureMapperTiledBackingStore::updateContentsWithCoverage(TextureMapper& t
             continue;
         if (!tileRect.intersects(visible)) {
             coverageTile.valid = false;
+            s_lastChange = MonotonicTime::now();
             continue;
         }
         paints.append({ index, intersection(tileRect, dirtyRect) });
@@ -613,8 +632,8 @@ bool TextureMapperTiledBackingStore::updateContentsWithCoverage(TextureMapper& t
         int columns = std::max(1, (bounds.width() + maxTileWidth - 1) / maxTileWidth);
         int tileWidth = std::max(1, (bounds.width() + columns - 1) / columns);
         int firstX = bounds.x() + (cover.x() - bounds.x()) / tileWidth * tileWidth;
-        int firstY = cover.y() / coverageTileSize * coverageTileSize;
-        for (int y = firstY; y < cover.maxY(); y += coverageTileSize) {
+        int firstY = farCover.y() / coverageTileSize * coverageTileSize;
+        for (int y = firstY; y < farCover.maxY(); y += coverageTileSize) {
             for (int x = firstX; x < cover.maxX(); x += tileWidth) {
                 IntRect tileRect = intersection(IntRect(x, y, tileWidth, coverageTileSize), bounds);
                 if (tileRect.isEmpty())
@@ -674,6 +693,9 @@ bool TextureMapperTiledBackingStore::updateContentsWithCoverage(TextureMapper& t
 #endif
         }
     }
+    if (!paints.isEmpty())
+        s_lastChange = MonotonicTime::now();
+    const bool quiet = MonotonicTime::now() - s_lastChange >= coverageQuietTime;
     static bool loggedOverBudget;
     if (s_coverageBytes > coverageBudgetBytes && !loggedOverBudget) {
         loggedOverBudget = true;
@@ -688,8 +710,12 @@ bool TextureMapperTiledBackingStore::updateContentsWithCoverage(TextureMapper& t
         for (size_t i = 0; i < m_coverageTiles.size(); ++i) {
             auto& coverageTile = m_coverageTiles[i];
             IntRect tileRect = enclosingIntRect(coverageTile.tile.rect());
-            if (coverageTile.valid || !tileRect.intersects(cover))
+            if (coverageTile.valid || !tileRect.intersects(farCover))
                 continue;
+            if (!quiet && !tileRect.intersects(cover)) {
+                s_wantsQuietFrame = true;
+                continue;
+            }
             int distance = coverageDistance(tileRect, visible);
             if (best == notFound || distance < bestDistance) {
                 best = i;

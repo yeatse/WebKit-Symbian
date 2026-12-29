@@ -62,8 +62,14 @@ public:
     // update (morePending asks for another one). Textures kept for margins
     // stay within coverageBudgetBytes across all coverage stores.
     bool updateContentsWithCoverage(TextureMapper&, GraphicsLayer*, const FloatSize&, const IntRect& dirtyRect, const IntRect& visibleRect, bool& morePending);
-    static constexpr size_t coverageBudgetBytes = 32 * 1024 * 1024;
+    static constexpr size_t coverageBudgetBytes = 64 * 1024 * 1024;
     WEBCORE_EXPORT static size_t coverageBytes();
+    // Tiles farther away are painted only when nothing was for this long.
+    static constexpr Seconds coverageQuietTime = 500_ms;
+    // Whether the last frame left some of those.
+    WEBCORE_EXPORT static bool wantsQuietFrame();
+    // Something moves, so they have to wait.
+    WEBCORE_EXPORT static void noteMotion();
 
     // Painting done by coverage stores, summed until reset. The margin tile
     // allowance is shared by all stores and given back by beginCoverageFrame,

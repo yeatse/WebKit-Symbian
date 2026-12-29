@@ -88,6 +88,7 @@ private:
     RefPtr<WebCore::GraphicsLayer> m_overlay;
     WebCore::Timer m_flushTimer;
     WebCore::Timer m_glCheckTimer;
+    WebCore::Timer m_quietTimer; // paints tiles far from the view
     bool m_rendering { false };
     bool m_logNextPresentation { true };
     bool glStageFailed(const char* stage);
