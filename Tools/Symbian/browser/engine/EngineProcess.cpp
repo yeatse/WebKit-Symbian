@@ -51,17 +51,6 @@ const TDirectories& Directories()
     return directories;
 }
 
-TBool IsNetworkUrl(const TDesC& aUrl)
-{
-    if (aUrl.Length() >= 2 && aUrl[1] == ':')
-        return EFalse; // A drive path, C:/Data/...
-    for (const TDesC& scheme : { TPtrC(_S("file:")), TPtrC(_S("about:")), TPtrC(_S("data:")), TPtrC(_S("javascript:")) }) {
-        if (!aUrl.Left(scheme.Length()).CompareF(scheme))
-            return EFalse;
-    }
-    return ETrue;
-}
-
 TInt TouchPoints()
 {
     TInt points = 0;
@@ -238,7 +227,7 @@ void CEngineProcess::ConstructL()
     iState->iVolume = MediaVolumeLevel();
 #endif
     iRunLoop = CRunLoopDriver::NewL();
-    iNetwork = CNetworkConnection::NewL(*this);
+    iNetwork = CNetworkConnection::NewL();
     iChannel->StartReceiving();
     iChannel->Send(EReady, 0, KVersion);
 }
@@ -256,9 +245,6 @@ CEngineProcess::~CEngineProcess()
     delete iDownloads;
     delete iRunLoop;
     delete iNetwork;
-    for (TInt i = 0; i < iPendingLoads.Count(); ++i)
-        User::Free(iPendingLoads[i].iUrl);
-    iPendingLoads.Close();
     delete iChannel;
     delete iWindows;
     iStateChunk.Close();
@@ -345,18 +331,12 @@ void CEngineProcess::HandleMessageL(const TMessage& aMessage, const CEngineTexts
     case EDestroyView:
         if (iFocused == view)
             iFocused = nullptr;
-        for (TInt i = iPendingLoads.Count() - 1; i >= 0; --i) {
-            if (iPendingLoads[i].iView == aMessage.iView) {
-                User::Free(iPendingLoads[i].iUrl);
-                iPendingLoads.Remove(i);
-            }
-        }
         iViews.Remove(iViews.Find(view));
         delete view;
         return;
     case ELoadUrl:
         if (!aMessage.iArgs[0] || !view->GoToHistoryL(aTexts.At(0)))
-            LoadL(*view, aTexts.At(0));
+            view->LoadL(aTexts.At(0));
         return;
     case EFocus:
         if (args[0])
@@ -369,32 +349,6 @@ void CEngineProcess::HandleMessageL(const TMessage& aMessage, const CEngineTexts
     // A touch reports what it changes.
     if (aMessage.iType != EPointer)
         UpdateState(*view);
-}
-
-void CEngineProcess::LoadL(CEngineView& aView, const TDesC& aUrl)
-{
-    if (!IsNetworkUrl(aUrl) || iNetwork->IsReady()) {
-        aView.LoadL(aUrl);
-        return;
-    }
-    TPendingLoad load { aView.Identifier(), aUrl.AllocLC() };
-    iPendingLoads.AppendL(load);
-    CleanupStack::Pop(load.iUrl);
-    TRAPD(error, iNetwork->StartL());
-    if (error != KErrNone)
-        NetworkConnectionReady(error);
-}
-
-void CEngineProcess::NetworkConnectionReady(TInt)
-{
-    // Without a connection the load fails and the page says why.
-    while (iPendingLoads.Count()) {
-        TPendingLoad load = iPendingLoads[0];
-        iPendingLoads.Remove(0);
-        if (CEngineView* view = View(load.iView))
-            TRAP_IGNORE(view->LoadL(*load.iUrl));
-        User::Free(load.iUrl);
-    }
 }
 
 TInt CEngineProcess::RunDialog(TInt aView, TDialog aKind, const Text* aTexts, TInt aCount, TInt a0, TInt a1, CDialogReply& aReply)

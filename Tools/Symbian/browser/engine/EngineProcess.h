@@ -27,7 +27,7 @@ private:
     RPointerArray<HBufC> iTexts;
 };
 
-class CEngineProcess final : public CBase, private MEngineChannelObserver, private MNetworkConnectionObserver {
+class CEngineProcess final : public CBase, private MEngineChannelObserver {
 public:
     SYMBIAN_BROWSER_NATIVE_DELETE
     static CEngineProcess* NewL();
@@ -66,12 +66,10 @@ private:
 
     CEngineProcess() = default;
     void ConstructL();
-    void LoadL(CEngineView& aView, const TDesC& aUrl);
     void FinishDialog(TInt aDialog, TInt aResult, const CEngineTexts* aTexts);
 
     void HandleMessageL(const EngineProtocol::TMessage& aMessage, const CEngineTexts& aTexts) final;
     TBool CanHandleMessage(const EngineProtocol::TMessage& aMessage) const final;
-    void NetworkConnectionReady(TInt aError) final;
 
     EngineProtocol::TClient iClient { EngineProtocol::EPhoneBrowser };
     CEngineChannel* iChannel { nullptr };
@@ -86,12 +84,6 @@ private:
     CNetworkConnection* iNetwork { nullptr };
     RPointerArray<CEngineView> iViews;
     CEngineView* iFocused { nullptr };
-    // Loads that wait for the connection.
-    struct TPendingLoad {
-        TInt iView;
-        HBufC* iUrl;
-    };
-    RArray<TPendingLoad> iPendingLoads;
     TPendingDialog* iDialog { nullptr };
     TInt iLastDialog { 0 };
 };

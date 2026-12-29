@@ -12,6 +12,7 @@
 #include <wtf/Deque.h>
 #include <wtf/Lock.h>
 #include <wtf/NeverDestroyed.h>
+#include <wtf/MainThread.h>
 #include <wtf/Threading.h>
 #include <wtf/Vector.h>
 #include <wtf/symbian/SymbianSystem.h>
@@ -58,11 +59,83 @@ void dispatch(Function<void()>&& task)
     SymbianNetwork::wake();
 }
 
-void setConnectionName(std::span<const char16_t> name)
+// Main thread.
+static Function<void()>& connectionStarter()
+{
+    static NeverDestroyed<Function<void()>> starter;
+    return starter;
+}
+
+// Network thread, but for the first value of the state.
+enum class ConnectionState : uint8_t { NotManaged, Closed, Failed, Starting, Open };
+static ConnectionState connectionState { ConnectionState::NotManaged };
+
+static Deque<Function<void(int)>>& waitingTasks()
+{
+    static NeverDestroyed<Deque<Function<void(int)>>> tasks;
+    return tasks;
+}
+
+static void setConnectionState(ConnectionState state, int error)
+{
+    connectionState = state;
+    auto tasks = std::exchange(waitingTasks(), { });
+    while (!tasks.isEmpty())
+        tasks.takeFirst()(error);
+}
+
+void setConnectionStarter(Function<void()>&& starter)
+{
+    connectionStarter() = WTF::move(starter);
+    connectionState = ConnectionState::Closed;
+}
+
+void connectionDidStart(std::span<const char16_t> name)
 {
     dispatch([name = Vector<char16_t> { name }] {
         SymbianNetwork::setConnectionName(reinterpret_cast<const uint16_t*>(name.span().data()), name.size());
+        setConnectionState(ConnectionState::Open, 0);
     });
+}
+
+void connectionDidFail()
+{
+    dispatch([] {
+        setConnectionState(ConnectionState::Failed, SymbianNetwork::ErrorNotReady);
+    });
+}
+
+void connectionDidClose()
+{
+    dispatch([] {
+        SymbianNetwork::setConnectionName(nullptr, 0);
+        connectionState = ConnectionState::Closed;
+    });
+}
+
+void whenConnected(bool isUserRequest, Function<void(int)>&& task)
+{
+    switch (connectionState) {
+    case ConnectionState::NotManaged:
+    case ConnectionState::Open:
+        task(0);
+        return;
+    case ConnectionState::Failed:
+        if (!isUserRequest) {
+            task(SymbianNetwork::ErrorNotReady);
+            return;
+        }
+        [[fallthrough]];
+    case ConnectionState::Closed:
+        connectionState = ConnectionState::Starting;
+        callOnMainThread([] {
+            connectionStarter()();
+        });
+        break;
+    case ConnectionState::Starting:
+        break;
+    }
+    waitingTasks().append(WTF::move(task));
 }
 
 } // namespace WebCore::SymbianNetworkThread

@@ -123,7 +123,8 @@ public:
     void cancel(Transaction*);
     void collect();
     void checkTimeouts();
-    void closeIdleConnections();
+    // The network is gone, though not every socket may know yet.
+    void networkDidClose();
     bool hasTransactions() const { return !m_transactions.empty(); }
     bool hasConnections() const { return !m_connections.empty(); }
 

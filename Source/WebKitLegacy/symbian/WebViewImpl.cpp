@@ -299,9 +299,26 @@ void WebView::setDiskCacheSize(unsigned bytes)
     SymbianHTTPCache::setMaximumSize(bytes);
 }
 
-void WebView::setNetworkConnection(const unsigned short* name, int length)
+void WebView::setNetworkConnectionStarter(void (*start)(void*), void* context)
 {
-    SymbianNetworkThread::setConnectionName({ reinterpret_cast<const char16_t*>(name), static_cast<size_t>(length) });
+    SymbianNetworkThread::setConnectionStarter([start, context] {
+        start(context);
+    });
+}
+
+void WebView::networkConnectionDidStart(const unsigned short* name, int length)
+{
+    SymbianNetworkThread::connectionDidStart({ reinterpret_cast<const char16_t*>(name), static_cast<size_t>(length) });
+}
+
+void WebView::networkConnectionDidFail()
+{
+    SymbianNetworkThread::connectionDidFail();
+}
+
+void WebView::networkConnectionDidClose()
+{
+    SymbianNetworkThread::connectionDidClose();
 }
 
 void WebView::setWakeUpCallback(void (*wakeUp)(void*), void* context)

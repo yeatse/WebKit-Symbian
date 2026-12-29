@@ -95,7 +95,8 @@ int run(void (*work)(void*), void* context);
 // Any thread. Calls before run() is ready are not lost.
 void wake();
 
-// The connection that sockets use, by the name RConnection::Name() gives.
+// The connection that sockets use, by the name RConnection::Name() gives; none
+// when it closed.
 void setConnectionName(const uint16_t*, size_t);
 
 Transaction* startTransaction(const Request&, TransactionClient&, int& error);

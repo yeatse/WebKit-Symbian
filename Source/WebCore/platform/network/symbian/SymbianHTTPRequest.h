@@ -75,6 +75,7 @@ private:
     void didConsumeDownloadData(size_t);
 
     // The network thread from here on.
+    void startWhenConnected(PreparedRequest&&);
     void start(PreparedRequest&&);
     void start(PreparedRequest&&, std::unique_ptr<SymbianHTTPCache::Entry>&&);
     void respondFromCache();

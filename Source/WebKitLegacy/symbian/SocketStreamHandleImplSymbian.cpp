@@ -28,14 +28,16 @@ public:
         bool isSecure = url.protocolIs("wss"_s) || url.protocolIs("https"_s);
         uint16_t port = url.port().value_or(isSecure ? 443 : 80);
         SymbianNetworkThread::dispatch([this, protectedThis = Ref { *this }, host = url.host().toString().latin1(), port, isSecure] {
-            if (m_isClosed)
-                return;
-            int error = 0;
-            m_stream = SymbianNetwork::openStream(host.data(), host.length(), port, isSecure, *this, error);
-            if (m_stream)
-                m_protectedThis = this;
-            else
-                report([error](auto& handle) { handle.didFinish(error); });
+            SymbianNetworkThread::whenConnected(false, [this, protectedThis = Ref { *this }, host, port, isSecure](int error) {
+                if (m_isClosed)
+                    return;
+                if (!error)
+                    m_stream = SymbianNetwork::openStream(host.data(), host.length(), port, isSecure, *this, error);
+                if (m_stream)
+                    m_protectedThis = this;
+                else
+                    report([error](auto& handle) { handle.didFinish(error); });
+            });
         });
     }
 

@@ -179,7 +179,7 @@ void SymbianHTTPRequest::resume()
     } else if (m_request.httpMethod() != "HEAD"_s && m_request.httpMethod() != "OPTIONS"_s)
         SymbianHTTPCache::remove(SymbianHTTPCache::keyFor(m_request));
     SymbianNetworkThread::dispatch([protectedThis = Ref { *this }, prepared = WTF::move(prepared)]() mutable {
-        protectedThis->start(WTF::move(prepared));
+        protectedThis->startWhenConnected(WTF::move(prepared));
     });
 }
 
@@ -287,7 +287,25 @@ void SymbianHTTPRequest::start(PreparedRequest&& prepared, std::unique_ptr<Symbi
         if (!tag.isEmpty() || !lastModified.isEmpty())
             m_cachedEntry = WTF::move(entry);
     }
-    start(WTF::move(prepared));
+    startWhenConnected(WTF::move(prepared));
+}
+
+void SymbianHTTPRequest::startWhenConnected(PreparedRequest&& prepared)
+{
+    // The main thread, which starts the connection, waits for a synchronous load.
+    if (m_messageQueue) {
+        start(WTF::move(prepared));
+        return;
+    }
+    bool isUserRequest = m_request.requester() == ResourceRequestRequester::Main;
+    SymbianNetworkThread::whenConnected(isUserRequest, [protectedThis = Ref { *this }, prepared = WTF::move(prepared)](int error) mutable {
+        if (protectedThis->m_isCancelled)
+            return;
+        if (error)
+            protectedThis->fail(error);
+        else
+            protectedThis->start(WTF::move(prepared));
+    });
 }
 
 void SymbianHTTPRequest::respondFromCache()
@@ -630,6 +648,8 @@ void SymbianHTTPRequest::complete()
 
 void SymbianHTTPRequest::fail(int error)
 {
+    if (m_request.requester() == ResourceRequestRequester::Main)
+        WTFLogAlways("network: a page failed to load (%d)", error);
     m_isComplete = true;
     m_formDataStream.clean();
     callClient([error, url = m_url.isolatedCopy()](auto& request, auto& client) {

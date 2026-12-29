@@ -256,9 +256,15 @@ public:
     static void setBackdropFiltersEnabled(bool);
     // A command came of which TouchSample::Type::Leave told.
     static void leaveArrived();
-    // The connection every load uses, by the name RConnection::Name() gives.
-    // Without one, the system starts its default connection.
-    static void setNetworkConnection(const unsigned short* name, int length);
+    // Loads wait while the starter, called on the main thread, brings up a
+    // connection; it answers with one of the three below. Without a starter
+    // the system starts its default connection.
+    static void setNetworkConnectionStarter(void (*)(void*), void* context);
+    // By the name RConnection::Name() gives.
+    static void networkConnectionDidStart(const unsigned short* name, int length);
+    static void networkConnectionDidFail();
+    // The next load starts another one.
+    static void networkConnectionDidClose();
     // Hold page timers while the user touches or scrolls (default), so
     // their scripts do not run between the frames of a scroll.
     static void setTimersDeferredDuringInput(bool);

@@ -14,8 +14,16 @@ namespace WebCore::SymbianNetworkThread {
 
 WEBCORE_EXPORT void dispatch(Function<void()>&&);
 
-// The access point the system connected, by the name of its RConnection.
-WEBCORE_EXPORT void setConnectionName(std::span<const char16_t>);
+// Main thread. The starter answers with one of the three below.
+WEBCORE_EXPORT void setConnectionStarter(Function<void()>&&);
+// By the name of the RConnection.
+WEBCORE_EXPORT void connectionDidStart(std::span<const char16_t> name);
+WEBCORE_EXPORT void connectionDidFail();
+WEBCORE_EXPORT void connectionDidClose();
+
+// Network thread. Runs the task once there is a connection, or with an error.
+// After a failure, only what the user asked for starts one again.
+WEBCORE_EXPORT void whenConnected(bool isUserRequest, Function<void(int error)>&&);
 
 } // namespace WebCore::SymbianNetworkThread
 

@@ -1168,12 +1168,17 @@ void HTTPPool::checkTimeouts()
         connection->check(time);
 }
 
-void HTTPPool::closeIdleConnections()
+void HTTPPool::networkDidClose()
 {
-    for (auto& connection : m_connections) {
-        if (connection->isIdle())
-            connection->close(ErrorNone);
+    std::vector<Transaction*> unfinished;
+    for (auto& transaction : m_transactions) {
+        if (!transaction->isFinished() && !transaction->m_didReceiveEnd)
+            unfinished.push_back(transaction.get());
     }
+    for (auto* transaction : unfinished)
+        transaction->finish(ErrorDisconnected);
+    for (auto& connection : m_connections)
+        connection->close(ErrorNone);
     scheduleCollection();
 }
 
