@@ -57,7 +57,9 @@ DECLARE_ALIASES(ISO_8859_10, "csisolatin6"_s, "iso-ir-157"_s, "iso8859-10"_s, "i
 DECLARE_ALIASES(ISO_8859_13, "iso8859-13"_s, "iso885913"_s);
 DECLARE_ALIASES(ISO_8859_14, "iso8859-14"_s, "iso885914"_s, "isoceltic"_s, "iso8859141998"_s, "isoir199"_s, "latin8"_s, "l8"_s);
 DECLARE_ALIASES(ISO_8859_15, "csisolatin9"_s, "iso8859-15"_s, "iso885915"_s, "iso_8859-15"_s, "l9"_s);
+#if !OS(SYMBIAN)
 DECLARE_ALIASES(ISO_8859_16, "isoir226"_s, "iso8859162001"_s, "l10"_s, "latin10"_s);
+#endif
 DECLARE_ALIASES(KOI8_R, "cskoi8r"_s, "koi"_s, "koi8"_s, "koi8_r"_s);
 DECLARE_ALIASES(macintosh, "csmacintosh"_s, "mac"_s, "x-mac-roman"_s, "macroman"_s, "x-macroman"_s);
 DECLARE_ALIASES(windows_1250, "cp1250"_s, "x-cp1250"_s, "winlatin2"_s);
@@ -88,7 +90,9 @@ static const struct EncodingName {
     DECLARE_ENCODING_NAME("ISO-8859-13"_s, ISO_8859_13),
     DECLARE_ENCODING_NAME("ISO-8859-14"_s, ISO_8859_14),
     DECLARE_ENCODING_NAME("ISO-8859-15"_s, ISO_8859_15),
+#if !OS(SYMBIAN) // whose ICU has no such converter
     DECLARE_ENCODING_NAME("ISO-8859-16"_s, ISO_8859_16),
+#endif
     DECLARE_ENCODING_NAME("KOI8-R"_s, KOI8_R),
     DECLARE_ENCODING_NAME("macintosh"_s, macintosh),
     DECLARE_ENCODING_NAME("windows-1250"_s, windows_1250),
@@ -101,7 +105,9 @@ static const struct EncodingName {
     DECLARE_ENCODING_NAME("x-mac-greek"_s, x_mac_greek),
     DECLARE_ENCODING_NAME("x-mac-centraleurroman"_s, x_mac_centraleurroman),
     DECLARE_ENCODING_NAME("x-mac-turkish"_s, x_mac_turkish),
+#if !OS(SYMBIAN)
     DECLARE_ENCODING_NAME_NO_ALIASES("EUC-TW"_s),
+#endif
 };
 
 void TextCodecICU::registerEncodingNames(EncodingNameRegistrar registrar)
