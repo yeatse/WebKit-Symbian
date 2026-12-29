@@ -242,7 +242,7 @@ public:
     void schedule() override { m_waking.complete(KErrNone); }
 
 private:
-    enum class State { Starting, Resolving, ResolvingByLibrary, Connecting, Pausing, Connected };
+    enum class State { Starting, Resolving, ResolvingByLibrary, Connecting, Connected };
 
     void didConnectStep(TInt);
     void cancelConnectStep();
@@ -261,7 +261,6 @@ private:
     void resolveByLibrary();
     void connect(const TInetAddr&);
     void fail(TInt error);
-    void failOrTryAgain(TInt error);
 
     SocketClient& m_client;
     std::string m_host;
@@ -272,7 +271,6 @@ private:
     bool m_didEnd { false };
     TInt m_connectError { KErrNone };
     RHostResolver m_resolver;
-    RTimer m_timer;
     TNameEntry m_name;
     LibraryLookup* m_lookup { nullptr };
     size_t m_nextAddress { 0 };
@@ -353,7 +351,6 @@ public:
     RSocketServ m_socketServer;
     RConnection m_connection;
     bool m_connectionIsOpen { false };
-    uint32_t m_connectionTime { 0 };
 
 private:
     void collect(TInt = KErrNone);
@@ -389,7 +386,6 @@ NativeSocket::~NativeSocket()
     m_waking.Cancel();
     if (m_lookup)
         m_lookup->release();
-    m_timer.Close();
     if (m_resolverIsOpen)
         m_resolver.Close();
     if (m_socketIsOpen)
@@ -448,13 +444,13 @@ void NativeSocket::didConnectStep(TInt error)
             return;
         }
         if (m_connectError)
-            failOrTryAgain(m_connectError);
+            fail(m_connectError);
         else
             resolveByLibrary();
         return;
     case State::ResolvingByLibrary:
         if (error) {
-            failOrTryAgain(ErrorHostNotFound);
+            fail(ErrorHostNotFound);
             return;
         }
         s_prefersLibraryLookup = true;
@@ -476,11 +472,7 @@ void NativeSocket::didConnectStep(TInt error)
             m_resolver.Next(m_name, m_connecting.status());
             m_connecting.start();
         } else
-            failOrTryAgain(error);
-        return;
-    case State::Pausing:
-        m_connectError = KErrNone;
-        resolve();
+            fail(error);
         return;
     case State::Connected:
         return;
@@ -514,25 +506,6 @@ void NativeSocket::fail(TInt error)
     m_client.socketDidFail(error);
 }
 
-// A connection is reported before the network behind it answers for sure.
-void NativeSocket::failOrTryAgain(TInt error)
-{
-    constexpr uint32_t settlingTime = 10 * 1000;
-    if (!s_network->m_connectionIsOpen || s_network->milliseconds() - s_network->m_connectionTime > settlingTime
-        || (!m_timer.Handle() && m_timer.CreateLocal())) {
-        fail(error);
-        return;
-    }
-    if (m_lookup)
-        std::exchange(m_lookup, nullptr)->release();
-    m_nextAddress = 0;
-    if (std::exchange(m_resolverIsOpen, false))
-        m_resolver.Close();
-    m_state = State::Pausing;
-    m_timer.After(m_connecting.status(), TTimeIntervalMicroSeconds32(1000 * 1000));
-    m_connecting.start();
-}
-
 void NativeSocket::cancelConnectStep()
 {
     switch (m_state) {
@@ -544,9 +517,6 @@ void NativeSocket::cancelConnectStep()
         return;
     case State::Connecting:
         m_socket.CancelConnect();
-        return;
-    case State::Pausing:
-        m_timer.Cancel();
         return;
     case State::Starting:
     case State::Connected:
@@ -676,7 +646,6 @@ TInt Network::openConnection()
     if (TInt error = m_connection.Open(m_socketServer, m_connectionName))
         return error;
     m_connectionIsOpen = true;
-    m_connectionTime = milliseconds();
     m_proxyPort = 0;
     TRAP_IGNORE(readProxyL());
     useAccessPointInLibrary();

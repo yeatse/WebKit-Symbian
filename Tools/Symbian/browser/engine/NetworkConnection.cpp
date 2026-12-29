@@ -8,25 +8,9 @@
 
 using WebKitSymbian::WebView;
 
-namespace {
-
-// The first attempt after a while may come before WLAN has found its networks.
-const TInt KMaximumFailures = 3;
-const TInt KPauseBeforeRetry = 2 * 1000 * 1000;
-
-TBool IsWorthRetrying(TInt aError)
-{
-    return aError != KErrCancel && aError != KErrPermissionDenied && aError != KErrNoMemory;
-}
-
-} // namespace
-
 CNetworkConnection* CNetworkConnection::NewL()
 {
     CNetworkConnection* self = new (ELeave) CNetworkConnection;
-    CleanupStack::PushL(self);
-    User::LeaveIfError(self->iTimer.CreateLocal());
-    CleanupStack::Pop(self);
     WebView::setNetworkConnectionStarter(Start, self);
     return self;
 }
@@ -41,7 +25,6 @@ CNetworkConnection::~CNetworkConnection()
 {
     Cancel();
     Close();
-    iTimer.Close();
 }
 
 TInt CNetworkConnection::Open()
@@ -67,13 +50,11 @@ void CNetworkConnection::Close()
 void CNetworkConnection::Start(TAny* aSelf)
 {
     CNetworkConnection* self = static_cast<CNetworkConnection*>(aSelf);
-    if (self->iStage != EClosed)
-        return;
-    self->iFailures = 0;
-    self->StartOnce();
+    if (self->iStage == EClosed)
+        self->Start();
 }
 
-void CNetworkConnection::StartOnce()
+void CNetworkConnection::Start()
 {
     if (TInt error = Open()) {
         DidStart(error);
@@ -97,13 +78,7 @@ void CNetworkConnection::DidStart(TInt aError)
     }
     BrowserLog("network: no connection (%d)", aError);
     Close();
-    if (++iFailures == KMaximumFailures || !IsWorthRetrying(aError)) {
-        WebView::networkConnectionDidFail();
-        return;
-    }
-    iStage = EPausing;
-    iTimer.After(iStatus, KPauseBeforeRetry);
-    SetActive();
+    WebView::networkConnectionDidFail();
 }
 
 void CNetworkConnection::Watch()
@@ -119,9 +94,6 @@ void CNetworkConnection::RunL()
         break;
     case EStarting:
         DidStart(iStatus.Int());
-        break;
-    case EPausing:
-        StartOnce();
         break;
     case EOpen: {
         if (iStatus.Int()) {
@@ -167,9 +139,6 @@ void CNetworkConnection::DoCancel()
         break;
     case EStarting:
         iConnection.Stop();
-        break;
-    case EPausing:
-        iTimer.Cancel();
         break;
     case EOpen:
         iConnection.CancelProgressNotification();

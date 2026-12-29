@@ -16,13 +16,13 @@ public:
     const TDesC& Name() const { return iName; }
 
 private:
-    enum TStage { EClosed, EStarting, EPausing, EOpen };
+    enum TStage { EClosed, EStarting, EOpen };
 
     CNetworkConnection();
     static void Start(TAny* aSelf);
     TInt Open();
     void Close();
-    void StartOnce();
+    void Start();
     void DidStart(TInt aError);
     void UseConnectionL();
     void Watch();
@@ -32,9 +32,7 @@ private:
 
     RSocketServ iSocketServ;
     RConnection iConnection;
-    RTimer iTimer;
     TNifProgressBuf iProgress;
     TName iName;
     TStage iStage { EClosed };
-    TInt iFailures { 0 };
 };
