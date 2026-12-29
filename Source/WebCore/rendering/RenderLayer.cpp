@@ -6433,6 +6433,15 @@ RenderLayerFilters& RenderLayer::ensureLayerFilters()
     return *m_filters;
 }
 
+static bool overflowScrollingMayBeComposited(const RenderObject& renderer)
+{
+#if OS(SYMBIAN)
+    return renderer.settings().acceleratedCompositingForFixedPositionEnabled();
+#else
+    return renderer.settings().asyncOverflowScrollingEnabled();
+#endif
+}
+
 void RenderLayer::clearLayerFilters()
 {
     if (RefPtr filters = std::exchange(m_filters, nullptr))
@@ -6447,7 +6456,7 @@ RenderLayerScrollableArea* RenderLayer::ensureLayerScrollableArea()
         m_scrollableArea = makeUnique<RenderLayerScrollableArea>(*this);
 
     if (!hadScrollableArea) {
-        if (renderer().settings().asyncOverflowScrollingEnabled())
+        if (overflowScrollingMayBeComposited(renderer()))
             setNeedsCompositingConfigurationUpdate();
 
         m_scrollableArea->restoreScrollPosition();
@@ -6511,7 +6520,7 @@ void RenderLayer::updateLayerScrollableArea()
         ensureLayerScrollableArea();
     else {
         clearLayerScrollableArea();
-        if (renderer().settings().asyncOverflowScrollingEnabled())
+        if (overflowScrollingMayBeComposited(renderer()))
             setNeedsCompositingConfigurationUpdate();
     }
 

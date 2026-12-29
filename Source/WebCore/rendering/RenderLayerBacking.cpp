@@ -1920,7 +1920,7 @@ void RenderLayerBacking::updateScrollOffset(ScrollOffset scrollOffset)
     auto* scrollableArea = m_owningLayer.scrollableArea();
     ASSERT(scrollableArea);
 
-    if (scrollableArea->currentScrollType() == ScrollType::User) {
+    if (scrollableArea->currentScrollType() == ScrollType::User && renderer().page().scrollingCoordinator()) {
         // If scrolling is happening externally, we don't want to touch the layer bounds origin here because that will cause jitter.
         setLocationOfScrolledContents(scrollOffset, ScrollingLayerPositionAction::Sync);
         scrollableArea->setRequiresScrollPositionReconciliation(true);

@@ -39,6 +39,15 @@ static constexpr float minimumFlingVelocity = 60; // pixels a second
 static constexpr float maximumFlingVelocity = 6000;
 static constexpr float endingVelocity = 20;
 
+static FloatRect boundsOf(const std::array<FloatPoint, 4>& points)
+{
+    float left = std::min({ points[0].x(), points[1].x(), points[2].x(), points[3].x() });
+    float top = std::min({ points[0].y(), points[1].y(), points[2].y(), points[3].y() });
+    float right = std::max({ points[0].x(), points[1].x(), points[2].x(), points[3].x() });
+    float bottom = std::max({ points[0].y(), points[1].y(), points[2].y(), points[3].y() });
+    return { left, top, right - left, bottom - top };
+}
+
 PresentationThread& PresentationThread::singleton()
 {
     static NeverDestroyed<PresentationThread> thread;
@@ -149,6 +158,22 @@ void PresentationThread::setPage(PageState&& page)
 {
     Locker locker { m_lock };
     m_page = WTF::move(page);
+    Vector<Scroller> scrollers;
+    for (auto& state : m_page.scrollers) {
+        auto* known = findScroller(state.identifier);
+        Scroller scroller { state, state.position };
+        if (known) {
+            scroller = { state, known->position };
+            scroller.page.position = known->page.position;
+            followPage(scroller, state.position);
+        }
+        scrollers.append(scroller);
+    }
+    m_scrollers = WTF::move(scrollers);
+    if (m_target && !findScroller(m_target)) {
+        stopMotion();
+        m_target = 0;
+    }
     if (m_page.scale == m_pageScale)
         return;
     // The page changed its scale itself.
@@ -223,6 +248,58 @@ void PresentationThread::pageDidScroll(const IntPoint& position)
         m_position = position;
 }
 
+auto PresentationThread::findScroller(uint32_t identifier) -> Scroller*
+{
+    for (auto& scroller : m_scrollers) {
+        if (scroller.page.identifier == identifier)
+            return &scroller;
+    }
+    return nullptr;
+}
+
+bool PresentationThread::isMoving(const Scroller& scroller) const
+{
+    return ((m_panning || m_flinging) && m_target == scroller.page.identifier) || roundedIntPoint(scroller.position) != scroller.page.position;
+}
+
+void PresentationThread::followPage(Scroller& scroller, const IntPoint& current)
+{
+    const bool moving = isMoving(scroller);
+    const FloatSize change = current - std::exchange(scroller.page.position, current);
+    if (!moving)
+        scroller.position = current;
+    else if (!change.isZero()) {
+        // The page scrolled it itself.
+        scroller.position += change;
+        if (m_target == scroller.page.identifier) {
+            m_grabbedPosition += change;
+            m_flingOrigin += change;
+        }
+    }
+    scroller.position = scroller.position.constrainedBetween(FloatPoint(), scroller.page.maximum);
+}
+
+IntPoint PresentationThread::scrollPositionForScroller(uint32_t identifier, const IntPoint& current)
+{
+    Locker locker { m_lock };
+    auto* scroller = findScroller(identifier);
+    if (!scroller)
+        return current;
+    followPage(*scroller, current);
+    return roundedIntPoint(scroller->position);
+}
+
+void PresentationThread::scrollerDidScroll(uint32_t identifier, const IntPoint& position)
+{
+    Locker locker { m_lock };
+    auto* scroller = findScroller(identifier);
+    if (!scroller)
+        return;
+    scroller->page.position = position;
+    if (m_target != identifier || (!m_panning && !m_flinging))
+        scroller->position = position;
+}
+
 void PresentationThread::resetScroll(const IntPoint& position, float scale)
 {
     Locker locker { m_lock };
@@ -233,6 +310,8 @@ void PresentationThread::resetScroll(const IntPoint& position, float scale)
     m_scale = m_pageScale = m_page.scale = scale;
     m_pagePosition = position;
     m_position = position;
+    m_scrollers = { };
+    m_target = 0;
 }
 
 auto PresentationThread::findGesture(unsigned identifier) -> Gesture*
@@ -244,7 +323,7 @@ auto PresentationThread::findGesture(unsigned identifier) -> Gesture*
     return nullptr;
 }
 
-auto PresentationThread::resolveGesture(unsigned identifier, Owner wanted) -> Owner
+auto PresentationThread::resolveGesture(unsigned identifier, Owner wanted, std::optional<uint32_t> scroller) -> Owner
 {
     bool wake = false;
     Owner owner;
@@ -255,6 +334,8 @@ auto PresentationThread::resolveGesture(unsigned identifier, Owner wanted) -> Ow
             return wanted == Owner::Thread ? Owner::Main : wanted;
         if (gesture->owner == Owner::Undecided) {
             gesture->owner = wanted;
+            if (wanted == Owner::Thread && scroller)
+                gesture->scroller = scroller;
             wake = gesture == &currentGesture() && m_waiting;
         }
         owner = gesture->owner;
@@ -335,7 +416,7 @@ void PresentationThread::interruptScripts(MonotonicTime now)
 
 bool PresentationThread::scrolling() const
 {
-    return m_panning || m_flinging || roundedIntPoint(m_position) != m_pagePosition;
+    return ((m_panning || m_flinging) && !m_target) || roundedIntPoint(m_position) != m_pagePosition;
 }
 
 void PresentationThread::stopMotion()
@@ -358,6 +439,89 @@ void PresentationThread::setPosition(FloatPoint position)
     maximum.scale(ratio);
     maximum -= FloatSize(m_page.viewSize);
     m_position = position.constrainedBetween(minimum, maximum.expandedTo(minimum));
+}
+
+FloatPoint PresentationThread::targetPosition()
+{
+    auto* scroller = m_target ? findScroller(m_target) : nullptr;
+    return scroller ? scroller->position : m_position;
+}
+
+void PresentationThread::setTargetPosition(FloatPoint position)
+{
+    if (!m_target)
+        setPosition(position);
+    else if (auto* scroller = findScroller(m_target))
+        scroller->position = position.constrainedBetween(FloatPoint(), scroller->page.maximum);
+}
+
+Vector<PageScene::ScrollerPosition> PresentationThread::scrollerPositions() const
+{
+    return m_scrollers.map([](auto& scroller) {
+        return PageScene::ScrollerPosition { scroller.page.identifier, FloatPoint(roundedIntPoint(scroller.position)) };
+    });
+}
+
+// The scroller that shows at a point: none for the page, nothing when the
+// page has to be asked.
+std::optional<uint32_t> PresentationThread::scrollerAt(const IntPoint& point)
+{
+    if (!m_scene || m_scale != m_scene->scale)
+        return std::nullopt;
+    const auto offsets = m_scene->groupOffsets(roundedIntPoint(m_position), scrollerPositions().span());
+    auto shows = [&](const FloatRect& rect, unsigned group, int clip) {
+        FloatRect bounds = rect;
+        bounds.move(offsets[group]);
+        if (!bounds.contains(point))
+            return false;
+        for (int i = clip; i >= 0; i = m_scene->clips[i].parent) {
+            FloatRect clipRect = m_scene->clips[i].rect;
+            clipRect.move(offsets[m_scene->clips[i].group]);
+            if (!clipRect.contains(point))
+                return false;
+        }
+        return true;
+    };
+    std::optional<unsigned> group;
+    size_t box = m_scene->scrollerBoxes.size();
+    for (size_t index = m_scene->quads.size() + 1; index-- && !group;) {
+        // Parts of a box that are not painted yet are of the box too.
+        for (; box && m_scene->scrollerBoxes[box - 1].firstQuad >= index && !group; --box) {
+            auto& scrollerBox = m_scene->scrollerBoxes[box - 1];
+            if (shows(scrollerBox.rect, m_scene->groups[scrollerBox.group].parent, scrollerBox.clip))
+                group = scrollerBox.group;
+        }
+        if (group || !index)
+            break;
+        auto& quad = m_scene->quads[index - 1];
+        if (shows(boundsOf(quad.points), quad.group, quad.clip))
+            group = quad.group;
+    }
+    if (!group)
+        return 0;
+    while (m_scene->groups[*group].kind == PageScene::Group::Kind::Sticky)
+        group = m_scene->groups[*group].parent;
+    auto& holder = m_scene->groups[*group];
+    if (holder.scroller && (holder.pinned || !findScroller(holder.scroller)))
+        return std::nullopt;
+    return holder.scroller;
+}
+
+// What moves for a pan from the scroller: the first that is not at its end.
+uint32_t PresentationThread::chooseTarget(uint32_t identifier)
+{
+    const IntSize distance = m_touchStart - m_touchPosition;
+    auto moves = [](bool pans, int distance, float position, float maximum) {
+        return pans && ((distance > 0 && position < maximum) || (distance < 0 && position > 0));
+    };
+    while (auto* scroller = identifier ? findScroller(identifier) : nullptr) {
+        auto& page = scroller->page;
+        if (moves(m_panX, distance.width(), scroller->position.x(), page.maximum.x()) || moves(m_panY, distance.height(), scroller->position.y(), page.maximum.y())
+            || (m_panX && page.keepsX) || (m_panY && page.keepsY))
+            return identifier;
+        identifier = page.parent;
+    }
+    return 0;
 }
 
 FloatSize PresentationThread::velocityAt(uint32_t time) const
@@ -389,25 +553,51 @@ FloatSize PresentationThread::velocityAt(uint32_t time) const
 
 void PresentationThread::beginPan()
 {
+    m_target = chooseTarget(currentGesture().scroller.value_or(0));
     m_panning = true;
-    m_grabbedPosition = m_position;
+    m_grabbedPosition = targetPosition();
     m_stats = { };
     m_stats.start = MonotonicTime::now();
-    m_stats.from = m_position.y();
+    m_stats.from = m_grabbedPosition.y();
     if (m_waiting)
         m_stats.waited = m_stats.start - m_waitStart;
     m_waiting = false;
+}
+
+bool PresentationThread::snapFling(FloatSize& velocity)
+{
+    auto* scroller = m_target ? findScroller(m_target) : nullptr;
+    if (!scroller || scroller->page.snaps.isEmpty())
+        return false;
+    auto& snaps = scroller->page.snaps;
+    const FloatPoint position = scroller->position;
+    const FloatPoint end = (position + velocity * flingTimeConstant).constrainedBetween(FloatPoint(), scroller->page.maximum);
+    auto snapped = end;
+    if (m_panX && !snaps.horizontalSnapOffsets.isEmpty())
+        snapped.setX(snaps.closestSnapOffset(ScrollEventAxis::Horizontal, scroller->page.visibleSize, end, velocity.width(), m_grabbedPosition.x()).first);
+    if (m_panY && !snaps.verticalSnapOffsets.isEmpty())
+        snapped.setY(snaps.closestSnapOffset(ScrollEventAxis::Vertical, scroller->page.visibleSize, end, velocity.height(), m_grabbedPosition.y()).first);
+    if (snapped == end)
+        return false;
+    velocity = (snapped - position) * (1 / flingTimeConstant);
+    return true;
 }
 
 void PresentationThread::startFling(const FloatSize& velocity)
 {
     m_panning = false;
     FloatSize fling(m_panX ? velocity.width() : 0, m_panY ? velocity.height() : 0);
-    if (fling.diagonalLength() < minimumFlingVelocity)
+    const bool slow = fling.diagonalLength() < minimumFlingVelocity;
+    if (slow)
+        fling = { };
+    if (m_target)
+        fling.scale(1 / m_scale);
+    m_snapping = snapFling(fling);
+    if (slow && !m_snapping)
         return;
     m_flinging = true;
     m_flingVelocity = fling;
-    m_flingOrigin = m_position;
+    m_flingOrigin = targetPosition();
     m_flingStart = MonotonicTime::now();
 }
 
@@ -424,9 +614,18 @@ void PresentationThread::decide(Owner owner)
     beginPan();
     if (!m_touching) {
         // A flick that was over before the decision.
-        setPosition(m_position - (m_touchPosition - m_grabPoint));
+        dragTo(m_touchPosition);
         startFling(gesture.velocity);
     }
+}
+
+void PresentationThread::dragTo(const IntPoint& point)
+{
+    FloatSize distance(m_panX ? m_grabPoint.x() - point.x() : 0, m_panY ? m_grabPoint.y() - point.y() : 0);
+    // Boxes scroll in units of the page.
+    if (m_target)
+        distance.scale(1 / m_scale);
+    setTargetPosition(m_grabbedPosition + distance);
 }
 
 void PresentationThread::release()
@@ -434,6 +633,8 @@ void PresentationThread::release()
     m_touching = false;
     if (m_panning)
         startFling(currentGesture().velocity);
+    else if (m_snapping && currentGesture().scrolled)
+        startFling({ }); // a tap stopped it on its way
 }
 
 Seconds PresentationThread::timeToDecide() const
@@ -578,12 +779,7 @@ void PresentationThread::handleTouch(const TouchSample& sample)
         m_track[m_tracked++ % m_track.size()] = { sample.time, point };
         m_touchPosition = point;
         if (m_panning) {
-            FloatPoint position = m_grabbedPosition;
-            if (m_panX)
-                position.move(m_grabPoint.x() - point.x(), 0);
-            if (m_panY)
-                position.move(0, m_grabPoint.y() - point.y());
-            setPosition(position);
+            dragTo(point);
             break;
         }
         if (m_waiting || currentGesture().owner == Owner::Main || currentGesture().owner == Owner::Nobody)
@@ -599,14 +795,26 @@ void PresentationThread::handleTouch(const TouchSample& sample)
         // One sample can be far away when the browser gets several at once.
         m_grabPoint = m_touchStart + IntSize(clampTo(moved.width(), -slop, slop), clampTo(moved.height(), -slop, slop));
         IntPoint start = m_touchStart + (roundedIntPoint(m_position) - m_page.scrollPosition);
-        const bool onScroller = m_page.scrollers.containsIf([&](auto& rect) { return rect.contains(start); });
-        const bool ask = m_page.mainThreadDecides || onScroller || (pageLagsBehind() && !m_page.scrollers.isEmpty());
+        const auto scroller = scrollerAt(m_touchStart);
+        currentGesture().scroller = scroller;
+        // Something that the scene does not tell about.
+        bool onScroller = false;
+        bool onHandlers = m_page.mainThreadDecides;
+        for (auto& area : m_page.areas) {
+            if (!area.rect.contains(start) || !((m_panX && area.movesX) || (m_panY && area.movesY)))
+                continue;
+            if (area.onlyHandles)
+                onHandlers = true;
+            else
+                onScroller |= !area.scroller || !scroller || !*scroller;
+        }
+        const bool ask = onHandlers || onScroller || (pageLagsBehind() && !m_page.areas.isEmpty());
         if (!ask || currentGesture().owner == Owner::Thread)
             decide(Owner::Thread);
         else {
             m_waiting = true;
             m_waitStart = MonotonicTime::now();
-            const bool pageCanMove = m_panY || m_page.minimum.x() != m_page.maximum.x();
+            const bool pageCanMove = m_panY || chooseTarget(scroller.value_or(0)) || m_page.minimum.x() != m_page.maximum.x();
             if (!pageCanMove)
                 m_waitDeadline = m_waitStart + 2_s;
             else if (onScroller)
@@ -658,12 +866,20 @@ void PresentationThread::advance(MonotonicTime now)
     // Drawn a frame from now.
     Seconds elapsed = now + frameInterval - m_flingStart;
     FloatPoint target = m_flingOrigin + flingDistance(m_flingVelocity, elapsed);
-    setPosition(target);
-    bool stoppedX = !m_flingVelocity.width() || m_position.x() != target.x();
-    bool stoppedY = !m_flingVelocity.height() || m_position.y() != target.y();
-    if ((stoppedX && stoppedY) || flingEnds(m_flingVelocity, elapsed)) {
+    bool ends = flingEnds(m_flingVelocity, elapsed);
+    if (m_snapping) {
+        const FloatPoint end = m_flingOrigin + m_flingVelocity * flingTimeConstant;
+        ends = (end - target).diagonalLength() < 1;
+        if (ends)
+            target = end;
+    }
+    setTargetPosition(target);
+    const FloatPoint position = targetPosition();
+    bool stoppedX = !m_flingVelocity.width() || position.x() != target.x();
+    bool stoppedY = !m_flingVelocity.height() || position.y() != target.y();
+    if ((stoppedX && stoppedY) || ends) {
         m_flinging = false;
-        m_position = roundedIntPoint(m_position);
+        setTargetPosition(FloatPoint(roundedIntPoint(position)));
     }
 }
 
@@ -715,7 +931,8 @@ void PresentationThread::run()
             }
             advance(now);
             interruptScripts(now);
-            const bool wantsCommit = m_client && !m_zooming && (m_scale != m_pageScale || roundedIntPoint(m_position) != m_pagePosition);
+            const bool wantsCommit = m_client && !m_zooming && (m_scale != m_pageScale || roundedIntPoint(m_position) != m_pagePosition
+                || m_scrollers.containsIf([](auto& scroller) { return roundedIntPoint(scroller.position) != scroller.page.position; }));
             if (wantsCommit && !m_commitQueued && now >= m_nextCommit)
                 queueCommit(now);
             bool newScene = false;
@@ -729,6 +946,7 @@ void PresentationThread::run()
                 m_uploadedScene = nullptr;
             if (m_scene) {
                 placement.scale = m_scale;
+                placement.scrollers = scrollerPositions();
                 if (m_scale == m_scene->scale)
                     placement.position = placement.anchor = roundedIntPoint(m_position);
                 else {
@@ -757,7 +975,7 @@ void PresentationThread::run()
             if (!m_flinging && !m_panning && !m_touching && m_stats.start && frameStatsEnabled()) {
                 WTFLogAlways("scroll: %u frames in %.0f ms, worst %.0f ms, %u scenes, %u with gaps, from %d to %d of %d, waited %.0f ms", m_stats.frames,
                     m_stats.last ? (m_stats.last - m_stats.start).milliseconds() : 0, m_stats.worst.milliseconds(), m_stats.scenes, m_stats.gaps,
-                    m_stats.from, static_cast<int>(m_position.y()), m_page.maximum.y(), m_stats.waited.milliseconds());
+                    m_stats.from, static_cast<int>(targetPosition().y()), m_target && findScroller(m_target) ? findScroller(m_target)->page.maximum.y() : m_page.maximum.y(), m_stats.waited.milliseconds());
                 m_stats = { };
             }
         }
@@ -947,15 +1165,6 @@ bool PresentationThread::prepareState()
     return true;
 }
 
-static FloatRect boundsOf(const std::array<FloatPoint, 4>& points)
-{
-    float left = std::min({ points[0].x(), points[1].x(), points[2].x(), points[3].x() });
-    float top = std::min({ points[0].y(), points[1].y(), points[2].y(), points[3].y() });
-    float right = std::max({ points[0].x(), points[1].x(), points[2].x(), points[3].x() });
-    float bottom = std::max({ points[0].y(), points[1].y(), points[2].y(), points[3].y() });
-    return { left, top, right - left, bottom - top };
-}
-
 void PresentationThread::draw(const PageScene& scene, const Placement& placement)
 {
     // The scene is moved at its own scale and then zoomed.
@@ -992,9 +1201,7 @@ void PresentationThread::draw(const PageScene& scene, const Placement& placement
     glClearColor(background.red, background.green, background.blue, 1);
     glClear(GL_COLOR_BUFFER_BIT);
 
-    Vector<FloatSize, 8> offsets;
-    for (unsigned i = 0; i < scene.groups.size(); ++i)
-        offsets.append(scene.groupOffset(i, roundedIntPoint(placement.anchor)));
+    auto offsets = scene.groupOffsets(roundedIntPoint(placement.anchor), placement.scrollers.span());
     if (zoomed) {
         FloatPoint position = placement.position;
         position.scale(1 / zoom);

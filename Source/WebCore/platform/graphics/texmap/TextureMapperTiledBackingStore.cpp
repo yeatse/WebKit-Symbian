@@ -574,6 +574,14 @@ bool TextureMapperTiledBackingStore::updateContentsWithCoverage(TextureMapper& t
         cover.inflateY(visible.height());
         keep.inflateX(visible.width());
         keep.inflateY(visible.height() * 2);
+#if OS(SYMBIAN)
+        // Boxes scroll while scripts keep the main thread, and are mostly short.
+        if (sourceLayer->type() == GraphicsLayer::Type::ScrolledContents) {
+            cover.inflateX(visible.width() / 2);
+            cover.inflateY(visible.height() * 2);
+            keep.unite(cover);
+        }
+#endif
     }
     cover.intersect(bounds);
     keep.intersect(bounds);

@@ -22,6 +22,7 @@
 #include <WebCore/GraphicsContext.h>
 #include <WebCore/GraphicsLayerTextureMapper.h>
 #include <WebCore/LocalFrameInlines.h>
+#include <WebCore/RenderBoxInlines.h>
 #include <WebCore/RenderLayer.h>
 #include <WebCore/RenderLayerBacking.h>
 #include <WebCore/RenderLayerCompositor.h>
@@ -991,11 +992,42 @@ void SymbianCompositor::updateScrollPosition()
     updateZoom();
     IntPoint current = view->scrollPosition();
     IntPoint wanted = thread.scrollPositionForPage(current);
-    if (wanted == current)
+    if (wanted != current) {
+        view->setLastUserScrollType(LocalFrameView::UserScrollType::Explicit);
+        view->setScrollPosition(wanted);
+        thread.pageDidScroll(view->scrollPosition());
+    }
+    auto* areas = view->scrollableAreas();
+    if (!areas)
         return;
-    view->setLastUserScrollType(LocalFrameView::UserScrollType::Explicit);
-    view->setScrollPosition(wanted);
-    thread.pageDidScroll(view->scrollPosition());
+    for (auto& area : *areas) {
+        auto* layerArea = dynamicDowncast<RenderLayerScrollableArea>(area);
+        uint32_t scroller = layerArea ? threadScroller(layerArea->layer()) : 0;
+        if (!scroller)
+            continue;
+        IntPoint offset = layerArea->scrollOffset();
+        IntPoint wantedOffset = thread.scrollPositionForScroller(scroller, offset);
+        if (wantedOffset == offset)
+            continue;
+        ScrollTypeScope scope(*layerArea, ScrollType::User);
+        layerArea->scrollToPositionWithoutAnimation(layerArea->scrollPositionFromOffset(wantedOffset));
+        thread.scrollerDidScroll(scroller, layerArea->scrollOffset());
+    }
+}
+
+std::optional<uint32_t> SymbianCompositor::presentedScroller(const RenderLayer& layer)
+{
+    uint32_t scroller = threadScroller(layer);
+    if (!scroller || !m_presentedScene || m_presentedScene->isPinned(scroller))
+        return std::nullopt;
+    return scroller;
+}
+
+uint32_t SymbianCompositor::threadScroller(const RenderLayer& layer)
+{
+    if (!layer.hasCompositedScrollableOverflow() || !layer.isComposited())
+        return 0;
+    return m_scrollers.ensure(*layer.scrollableArea(), [&] { return ++m_lastScroller; }).iterator->value;
 }
 
 void SymbianCompositor::updatePageState()
@@ -1013,32 +1045,114 @@ void SymbianCompositor::updatePageState()
     state.maximum = view->maximumScrollPosition();
     state.scale = m_view.page().pageScaleFactor();
     std::tie(state.minimumScale, state.maximumScale) = m_view.scaleLimits();
+    // A page that hides its overflow, as behind a dialog, is only panned when
+    // zoomed in.
+    if (state.scale <= state.minimumScale) {
+        ScrollbarMode horizontal;
+        ScrollbarMode vertical;
+        view->calculateScrollbarModesForLayout(horizontal, vertical, LocalFrameView::RulesFromWebContentOnly);
+        if (horizontal == ScrollbarMode::AlwaysOff) {
+            state.minimum.setX(state.scrollPosition.x());
+            state.maximum.setX(state.scrollPosition.x());
+        }
+        if (vertical == ScrollbarMode::AlwaysOff) {
+            state.minimum.setY(state.scrollPosition.y());
+            state.maximum.setY(state.scrollPosition.y());
+        }
+    }
     const IntRect visible(IntPoint(), m_view.size());
     for (RefPtr<Frame> frame = &m_view.page().mainFrame(); frame; frame = frame->tree().traverseNext()) {
         RefPtr localFrame = dynamicDowncast<LocalFrame>(*frame);
         RefPtr frameView = localFrame ? localFrame->view() : nullptr;
         if (!frameView)
             continue;
-        if (RefPtr frameDocument = localFrame->document())
-            state.mainThreadDecides |= frameDocument->hasActiveTouchEventHandlers() || frameDocument->mayHaveElementsWithNonAutoTouchAction();
-        if (frameView != view && frameView->maximumScrollPosition() != frameView->minimumScrollPosition())
-            state.scrollers.append(frameView->contentsToWindow(IntRect(frameView->scrollPosition(), frameView->size())));
+        RefPtr frameDocument = localFrame->document();
+        const bool decides = frameDocument && (frameDocument->hasActiveTouchEventHandlers() || frameDocument->mayHaveElementsWithNonAutoTouchAction());
+        if (frameView == view)
+            state.mainThreadDecides = decides;
+        else if (decides || frameView->maximumScrollPosition() != frameView->minimumScrollPosition())
+            state.areas.append({ frameView->contentsToWindow(IntRect(frameView->scrollPosition(), frameView->size())), true, true, 0, frameView->maximumScrollPosition() == frameView->minimumScrollPosition() });
         if (auto* areas = frameView->scrollableAreas()) {
             for (auto& area : *areas) {
                 auto* layerArea = dynamicDowncast<RenderLayerScrollableArea>(area);
                 if (!layerArea || (!layerArea->hasScrollableHorizontalOverflow() && !layerArea->hasScrollableVerticalOverflow()))
                     continue;
                 auto rect = frameView->contentsToWindow(layerArea->layer().renderer().absoluteBoundingBoxRect());
-                if (rect.intersects(visible) || state.scrollers.size() < 64)
-                    state.scrollers.append(rect);
+                auto& scrolledLayer = layerArea->layer();
+                auto* box = scrolledLayer.renderBox();
+                uint32_t scroller = threadScroller(scrolledLayer);
+                if (rect.intersects(visible) || state.areas.size() < 64)
+                    state.areas.append({ rect, box && box->hasScrollableOverflowX(), box && box->hasScrollableOverflowY(), scroller });
+                if (!scroller)
+                    continue;
+                PresentationThread::PageState::Scroller scrolled;
+                scrolled.identifier = scroller;
+                for (auto* outer = scrolledLayer.enclosingOverflowClipLayer(ExcludeSelf); outer && !scrolled.parent; outer = outer->enclosingOverflowClipLayer(ExcludeSelf))
+                    scrolled.parent = threadScroller(*outer);
+                scrolled.position = layerArea->scrollOffset();
+                scrolled.maximum = layerArea->maximumScrollOffset();
+                // What the page does not let the user scroll stays.
+                if (!box || !box->hasScrollableOverflowX())
+                    scrolled.maximum.setX(scrolled.position.x());
+                if (!box || !box->hasScrollableOverflowY())
+                    scrolled.maximum.setY(scrolled.position.y());
+                scrolled.keepsX = layerArea->horizontalOverscrollBehavior() != OverscrollBehavior::Auto;
+                scrolled.keepsY = layerArea->verticalOverscrollBehavior() != OverscrollBehavior::Auto;
+                if (auto* snaps = layerArea->snapOffsetsInfo(); snaps && !snaps->isEmpty()) {
+                    scrolled.visibleSize = layerArea->visibleSize();
+                    scrolled.snaps = snaps->convertUnits<FloatScrollSnapOffsetsInfo>(deviceScaleFactor());
+                }
+                state.scrollers.append(WTF::move(scrolled));
             }
         }
     }
     // Asks before it scrolls from there.
-    m_view.textSelection().appendTouchRects(state.scrollers);
+    m_view.textSelection().appendTouchRects([&](auto& rect) { state.areas.append({ rect }); });
     PresentationThread::singleton().setPage(WTF::move(state));
     // What the frame's scripts and layout did to the position.
     PresentationThread::singleton().scrollPositionForPage(view->scrollPosition());
+}
+
+// Layers that move by the offset of a scroller: that of the box itself, and
+// those of boxes that are in it but not painted with it.
+void SymbianCompositor::addScrollers(RenderView& renderView, PageSceneBuilder& builder)
+{
+    auto* areas = renderView.frameView().scrollableAreas();
+    if (!areas)
+        return;
+    bool found = false;
+    for (auto& area : *areas) {
+        auto* layerArea = dynamicDowncast<RenderLayerScrollableArea>(area);
+        found |= layerArea && threadScroller(layerArea->layer());
+    }
+    if (!found)
+        return;
+    auto add = [&](const RenderLayer& scrolled, GraphicsLayer* layer, bool isBox) {
+        if (uint32_t scroller = layer ? threadScroller(scrolled) : 0)
+            builder.setScroller(downcast<GraphicsLayerTextureMapper>(*layer).layer(), scroller, isBox);
+    };
+    Vector<RenderLayer*, 32> layers { renderView.layer() };
+    while (!layers.isEmpty()) {
+        auto* layer = layers.takeLast();
+        if (auto* backing = layer->backing()) {
+            if (layer->hasCompositedScrollableOverflow())
+                add(*layer, backing->scrollContainerLayer(), true);
+            if (auto* stack = backing->ancestorClippingStack()) {
+                for (auto& entry : stack->stack()) {
+                    if (entry.clipData.isOverflowScroll && entry.clipData.clippingLayer)
+                        add(*entry.clipData.clippingLayer, entry.scrollingLayer.get(), false);
+                }
+            }
+        }
+        if (layer != renderView.layer() && !layer->hasCompositingDescendant())
+            continue;
+        for (auto* child : layer->negativeZOrderLayers())
+            layers.append(child);
+        for (auto* child : layer->normalFlowLayers())
+            layers.append(child);
+        for (auto* child : layer->positiveZOrderLayers())
+            layers.append(child);
+    }
 }
 
 RefPtr<PageScene> SymbianCompositor::createScene()
@@ -1065,16 +1179,25 @@ RefPtr<PageScene> SymbianCompositor::createScene()
             unsigned group = PageScene::fixedGroup;
             if (object.isStickilyPositioned()) {
                 auto& box = downcast<RenderBoxModelObject>(object);
-                if (box.enclosingClippingBoxForStickyPosition().second)
-                    continue;
+                uint32_t scroller = 0;
+                if (auto* clipLayer = box.enclosingClippingBoxForStickyPosition().second) {
+                    scroller = threadScroller(*clipLayer);
+                    if (!scroller)
+                        continue;
+                }
                 StickyPositionViewportConstraints constraints;
-                scene->constrainingRect = box.constrainingRectForStickyPosition();
-                box.computeStickyPositionConstraints(constraints, scene->constrainingRect);
-                group = builder.addStickyGroup(constraints);
+                FloatRect constrainingRect = box.constrainingRectForStickyPosition();
+                box.computeStickyPositionConstraints(constraints, constrainingRect);
+                builder.setSticky(downcast<GraphicsLayerTextureMapper>(*layer).layer(), constraints, constrainingRect, scroller);
+                continue;
             }
+            // Fixed to a transformed box, it moves with that.
+            if (object.container() != renderView.get())
+                continue;
             builder.setGroup(downcast<GraphicsLayerTextureMapper>(*layer).layer(), group);
         }
     }
+    addScrollers(*renderView, builder);
     downcast<GraphicsLayerTextureMapper>(*m_root).layer().addToScene(builder, *m_textureMapper);
     auto reason = builder.unsupported();
     if (reason != m_unsupportedReason) {

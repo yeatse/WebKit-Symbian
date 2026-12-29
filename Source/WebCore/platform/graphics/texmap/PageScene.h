@@ -30,10 +30,18 @@ public:
 
     // How a part of the page follows the scroll position.
     struct Group {
-        enum class Kind : uint8_t { Document, Fixed, Sticky };
+        enum class Kind : uint8_t { Document, Fixed, Sticky, Scroller };
         Kind kind { Kind::Document };
-        StickyPositionViewportConstraints constraints;
-        FloatSize offset; // of the sticky box at the scene's scroll position
+        unsigned parent { 0 }; // of the last two kinds, a group before this one
+        // Of a sticky box: the part of its scroller that it is held in, and its
+        // offset, at the scene's scroll position.
+        StickyPositionViewportConstraints constraints { };
+        FloatRect constrainingRect { };
+        FloatSize offset { };
+        // Of a box that scrolls by itself.
+        uint32_t scroller { 0 };
+        FloatPoint scrollPosition { };
+        bool pinned { false }; // Its contents must not move without the page.
         friend bool operator==(const Group&, const Group&) = default;
     };
     static constexpr unsigned documentGroup = 0;
@@ -67,7 +75,17 @@ public:
         friend bool operator==(const Quad&, const Quad&) = default;
     };
 
+    // Where a scroller takes touches, over the quads before it.
+    struct ScrollerBox {
+        FloatRect rect;
+        unsigned firstQuad { 0 };
+        unsigned group { fixedGroup }; // that of the contents
+        int clip { -1 };
+        friend bool operator==(const ScrollerBox&, const ScrollerBox&) = default;
+    };
+
     Vector<Group, 4> groups;
+    Vector<ScrollerBox> scrollerBoxes;
     Vector<Clip> clips;
     Vector<Mask> masks;
     Vector<Quad> quads;
@@ -77,10 +95,17 @@ public:
     IntPoint maximumScrollPosition;
     float scale { 1 }; // of the document
     SRGBA<float> background { 1, 1, 1, 1 }; // where tiles are missing
-    // The part of the page that viewport constraints are relative to.
-    FloatRect constrainingRect;
 
-    WEBCORE_EXPORT FloatSize groupOffset(unsigned group, const IntPoint& scrollPosition) const;
+    struct ScrollerPosition {
+        uint32_t scroller { 0 };
+        FloatPoint position;
+        friend bool operator==(const ScrollerPosition&, const ScrollerPosition&) = default;
+    };
+    // How far each group is from its place in the scene.
+    WEBCORE_EXPORT Vector<FloatSize, 8> groupOffsets(const IntPoint& scrollPosition, std::span<const ScrollerPosition>) const;
+    // Whether a group only moves by scrollers, if at all.
+    bool isOnFixedBox(unsigned group) const;
+    WEBCORE_EXPORT bool isPinned(uint32_t scroller) const;
     WEBCORE_EXPORT bool looksLike(const PageScene&) const;
 
 private:
@@ -99,24 +124,22 @@ public:
     explicit PageSceneBuilder(PageScene& scene)
         : m_scene(scene)
     {
-        m_scene.groups.append({ PageScene::Group::Kind::Document, { }, { } });
-        m_scene.groups.append({ PageScene::Group::Kind::Fixed, { }, { } });
+        m_scene.groups.append({ .kind = PageScene::Group::Kind::Document });
+        m_scene.groups.append({ .kind = PageScene::Group::Kind::Fixed });
     }
 
     WEBCORE_EXPORT void setGroup(const TextureMapperLayer&, unsigned);
-    WEBCORE_EXPORT unsigned addStickyGroup(const StickyPositionViewportConstraints&);
+    // The scroller that holds the box, or none for the page.
+    WEBCORE_EXPORT void setSticky(const TextureMapperLayer&, const StickyPositionViewportConstraints&, const FloatRect& constrainingRect, uint32_t scroller);
+    // The layer moves its children by the scroll offset of a box.
+    // isBox if it is that of the box, not of something positioned in it.
+    WEBCORE_EXPORT void setScroller(const TextureMapperLayer&, uint32_t scroller, bool isBox);
     // Null when the scene shows the page, otherwise what it lacks.
     ASCIILiteral unsupported() const { return m_unsupported; }
 
     PageScene& scene() { return m_scene; }
-    unsigned groupFor(const TextureMapperLayer& layer, unsigned inherited) const
-    {
-        // A box stuck to the viewport holds everything in it.
-        if (inherited != PageScene::documentGroup && !(inherited == PageScene::fixedGroup && m_groups.get(&layer) == PageScene::documentGroup + 1))
-            return inherited;
-        auto group = m_groups.get(&layer);
-        return group ? group - 1 : inherited;
-    }
+    unsigned groupFor(const TextureMapperLayer&, unsigned inherited);
+    unsigned groupForChildren(const TextureMapperLayer&, const TransformationMatrix&, const FloatRect& box, const FloatPoint& scrollPosition, const Place&);
     // For something a scene cannot hold; it matters when on screen.
     void lacks(ASCIILiteral, const TransformationMatrix&, const FloatRect&);
     void addTexture(BitmapTexture&, const TransformationMatrix&, const FloatRect&, float opacity, bool blends, const Place&);
@@ -134,6 +157,17 @@ private:
     PageScene& m_scene;
     // Group numbers plus one.
     HashMap<const TextureMapperLayer*, unsigned> m_groups;
+    struct Scroller {
+        uint32_t identifier { 0 };
+        bool isBox { false };
+    };
+    HashMap<const TextureMapperLayer*, Scroller> m_scrollers;
+    struct Sticky {
+        StickyPositionViewportConstraints constraints;
+        FloatRect constrainingRect;
+        uint32_t scroller;
+    };
+    HashMap<const TextureMapperLayer*, Sticky> m_stickies;
     ASCIILiteral m_unsupported;
 };
 

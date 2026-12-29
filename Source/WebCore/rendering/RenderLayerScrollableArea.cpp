@@ -535,6 +535,9 @@ bool RenderLayerScrollableArea::canUseCompositedScrolling() const
 
 #if PLATFORM(IOS_FAMILY) && ENABLE(WEBKIT_OVERFLOW_SCROLLING_CSS_PROPERTY)
     return isVisible && scrollsOverflow() && renderer.style().overflowScrolling() == Style::WebkitOverflowScrolling::Touch;
+#elif OS(SYMBIAN)
+    // The presentation thread scrolls such boxes of the main frame.
+    return renderer.settings().acceleratedCompositingForFixedPositionEnabled() && isVisible && scrollsOverflow() && !m_layer.isInsideSVGForeignObject() && renderer.frame().isMainFrame();
 #else
     return false;
 #endif
@@ -1182,6 +1185,12 @@ void RenderLayerScrollableArea::computeHasCompositedScrollableOverflow(LayoutUpT
         break;
     case LayoutUpToDate::Yes:
         hasCompositedScrollableOverflow = canUseCompositedScrolling() && (hasScrollableHorizontalOverflow() || hasScrollableVerticalOverflow());
+#if OS(SYMBIAN)
+        // Small ones are cheaper to paint again than layers are to keep.
+        constexpr int minimumSide = 96;
+        if (hasCompositedScrollableOverflow && (m_layer.renderBox()->paddingBoxWidth() < minimumSide || m_layer.renderBox()->paddingBoxHeight() < minimumSide))
+            hasCompositedScrollableOverflow = false;
+#endif
         break;
     }
 

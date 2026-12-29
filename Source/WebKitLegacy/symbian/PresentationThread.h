@@ -8,6 +8,7 @@
 #include <EGL/egl.h>
 #include <WebCore/FloatPoint.h>
 #include <WebCore/PageScene.h>
+#include <WebCore/ScrollSnapOffsetsInfo.h>
 #include <array>
 #include <wtf/Condition.h>
 #include <wtf/Lock.h>
@@ -48,8 +49,28 @@ public:
         float maximumScale { 1 };
         // A listener or touch-action may keep a touch from scrolling.
         bool mainThreadDecides { false };
-        // Boxes that scroll by themselves, in the view at scrollPosition.
-        Vector<WebCore::IntRect> scrollers;
+        // Boxes that scroll by themselves.
+        struct Scroller {
+            uint32_t identifier { 0 };
+            uint32_t parent { 0 }; // what scrolls when this one is at its end
+            WebCore::IntPoint position;
+            WebCore::IntPoint maximum;
+            bool keepsX { false }; // the end of the box is that of scrolling
+            bool keepsY { false };
+            WebCore::FloatSize visibleSize;
+            WebCore::FloatScrollSnapOffsetsInfo snaps;
+        };
+        Vector<Scroller> scrollers;
+        // Where something other than the page may take a touch, in the view at
+        // scrollPosition.
+        struct Area {
+            WebCore::IntRect rect;
+            bool movesX { true };
+            bool movesY { true };
+            uint32_t scroller { 0 }; // if it is one of these
+            bool onlyHandles { false }; // has handlers but scrolls nothing
+        };
+        Vector<Area> areas;
     };
 
     static PresentationThread& singleton();
@@ -69,6 +90,9 @@ public:
     // current is where the page is; the result, where it should be.
     WebCore::IntPoint scrollPositionForPage(const WebCore::IntPoint& current);
     void pageDidScroll(const WebCore::IntPoint&);
+    // The same for a box that scrolls by itself.
+    WebCore::IntPoint scrollPositionForScroller(uint32_t, const WebCore::IntPoint& current);
+    void scrollerDidScroll(uint32_t, const WebCore::IntPoint&);
     struct Zoom {
         float scale;
         WebCore::IntPoint scrollPosition;
@@ -79,7 +103,8 @@ public:
     // The page is another one.
     void resetScroll(const WebCore::IntPoint&, float scale);
 
-    Owner resolveGesture(unsigned gesture, Owner wanted);
+    // With the box the finger is on when the thread is to scroll.
+    Owner resolveGesture(unsigned gesture, Owner wanted, std::optional<uint32_t> scroller = std::nullopt);
     // Whether two fingers may zoom, for a page that decides by itself.
     void resolveZoom(unsigned gesture, bool allowed);
     // Whether a touch scrolled, or stopped a fling: it is no tap then.
@@ -106,6 +131,11 @@ private:
         Owner owner { Owner::Undecided };
         bool scrolled { false };
         WebCore::FloatSize velocity;
+        std::optional<uint32_t> scroller; // under the finger
+    };
+    struct Scroller {
+        PageState::Scroller page; // position is the page's
+        WebCore::FloatPoint position;
     };
     struct TrackedPoint {
         uint32_t time { 0 };
@@ -116,11 +146,22 @@ private:
     void handleTouch(const TouchSample&) WTF_REQUIRES_LOCK(m_lock);
     void decide(Owner) WTF_REQUIRES_LOCK(m_lock);
     void beginPan() WTF_REQUIRES_LOCK(m_lock);
+    void dragTo(const WebCore::IntPoint&) WTF_REQUIRES_LOCK(m_lock);
     void release() WTF_REQUIRES_LOCK(m_lock);
     void startFling(const WebCore::FloatSize& velocity) WTF_REQUIRES_LOCK(m_lock);
     void stopMotion() WTF_REQUIRES_LOCK(m_lock);
     void advance(MonotonicTime) WTF_REQUIRES_LOCK(m_lock);
     void setPosition(WebCore::FloatPoint) WTF_REQUIRES_LOCK(m_lock);
+    Scroller* findScroller(uint32_t) WTF_REQUIRES_LOCK(m_lock);
+    bool isMoving(const Scroller&) const WTF_REQUIRES_LOCK(m_lock);
+    void followPage(Scroller&, const WebCore::IntPoint&) WTF_REQUIRES_LOCK(m_lock);
+    // Changes a velocity so that the box comes to rest where it snaps.
+    bool snapFling(WebCore::FloatSize& velocity) WTF_REQUIRES_LOCK(m_lock);
+    WebCore::FloatPoint targetPosition() WTF_REQUIRES_LOCK(m_lock);
+    void setTargetPosition(WebCore::FloatPoint) WTF_REQUIRES_LOCK(m_lock);
+    std::optional<uint32_t> scrollerAt(const WebCore::IntPoint&) WTF_REQUIRES_LOCK(m_lock);
+    uint32_t chooseTarget(uint32_t scroller) WTF_REQUIRES_LOCK(m_lock);
+    Vector<WebCore::PageScene::ScrollerPosition> scrollerPositions() const WTF_REQUIRES_LOCK(m_lock);
     void handleSecondTouch(const TouchSample&) WTF_REQUIRES_LOCK(m_lock);
     void updateZoom() WTF_REQUIRES_LOCK(m_lock);
     void beginZoom() WTF_REQUIRES_LOCK(m_lock);
@@ -145,6 +186,7 @@ private:
         float scale { 1 };
         // Of what does not scroll while it is zoomed.
         WebCore::FloatPoint anchor;
+        Vector<WebCore::PageScene::ScrollerPosition> scrollers;
         friend bool operator==(const Placement&, const Placement&) = default;
     };
     void draw(const WebCore::PageScene&, const Placement&);
@@ -176,6 +218,9 @@ private:
     // The scroll position, ahead of the page's while something moves.
     WebCore::FloatPoint m_position WTF_GUARDED_BY_LOCK(m_lock);
     WebCore::IntPoint m_pagePosition WTF_GUARDED_BY_LOCK(m_lock);
+    Vector<Scroller> m_scrollers WTF_GUARDED_BY_LOCK(m_lock);
+    uint32_t m_target WTF_GUARDED_BY_LOCK(m_lock) { 0 }; // the one that a finger or fling moves, or none for the page
+    bool m_snapping WTF_GUARDED_BY_LOCK(m_lock) { false }; // the fling is to end exactly
     // The scale that m_position belongs to, and the page's.
     float m_scale WTF_GUARDED_BY_LOCK(m_lock) { 1 };
     float m_pageScale WTF_GUARDED_BY_LOCK(m_lock) { 1 };

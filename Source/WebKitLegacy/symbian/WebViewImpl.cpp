@@ -105,6 +105,7 @@
 #include <WebCore/PointerCaptureController.h>
 #include <WebCore/PointerEvent.h>
 #include <WebCore/HitTestResult.h>
+#include <WebCore/RenderBoxInlines.h>
 #include <WebCore/RenderLayer.h>
 #include <WebCore/RenderLayerCompositor.h>
 #include <WebCore/RenderElementInlines.h>
@@ -1515,19 +1516,23 @@ bool WebViewImpl::takeNewDocument()
     return true;
 }
 
-// Whether a box under the finger, not the page, scrolls first.
-bool WebViewImpl::scrollsOnMainThread(const IntPoint& point) const
+// What the presentation thread scrolls for a finger there: a box of the scene
+// or none for the page. Nothing if the main thread has to.
+std::optional<uint32_t> WebViewImpl::threadScrollerAt(const IntPoint& point, const IntSize& pan) const
 {
     RefPtr frame = m_page->localMainFrame();
     if (!frame || !frame->view())
-        return true;
+        return std::nullopt;
+    const bool panX = std::abs(pan.width()) * 2 > std::abs(pan.height());
+    const bool panY = std::abs(pan.height()) * 2 > std::abs(pan.width());
     auto hit = frame->eventHandler().hitTestResultAtPoint(frame->view()->windowToContents(point), { HitTestRequest::Type::ReadOnly, HitTestRequest::Type::Active, HitTestRequest::Type::AllowChildFrameContent });
     RefPtr node = hit.innerNode();
     if (!node)
-        return false;
+        return 0;
     for (CheckedPtr<RenderObject> renderer = node->renderer(); renderer; ) {
-        if (CheckedPtr box = dynamicDowncast<RenderBox>(*renderer); box && !is<RenderView>(*box) && box->canBeScrolledAndHasScrollableArea())
-            return true;
+        if (CheckedPtr box = dynamicDowncast<RenderBox>(*renderer); box && !is<RenderView>(*box) && box->canBeScrolledAndHasScrollableArea()
+            && ((panX && box->hasScrollableOverflowX()) || (panY && box->hasScrollableOverflowY())))
+            return m_compositor && box->layer() ? m_compositor->presentedScroller(*box->layer()) : std::nullopt;
         if (renderer->parent()) {
             renderer = renderer->parent();
             continue;
@@ -1535,13 +1540,13 @@ bool WebViewImpl::scrollsOnMainThread(const IntPoint& point) const
         Ref document = renderer->document();
         RefPtr view = document->view();
         if (!view || document->frame() == frame)
-            return false;
+            return 0;
         if (view->maximumScrollPosition() != view->minimumScrollPosition())
-            return true;
+            return std::nullopt;
         RefPtr owner = document->ownerElement();
         renderer = owner ? owner->renderer() : nullptr;
     }
-    return false;
+    return 0;
 }
 
 void WebViewImpl::startFling(const IntPoint& point, const FloatSize& velocity)
@@ -1686,8 +1691,9 @@ bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned
     if (gesture && (prevented || count > 1))
         presentation.resolveGesture(gesture, PresentationThread::Owner::Nobody);
     if (action.action == TouchGesture::Action::BeginScroll) {
-        auto owner = scrollsOnMainThread(m_touchStart) ? PresentationThread::Owner::Main : PresentationThread::Owner::Thread;
-        m_touchScrolledElsewhere = gesture && presentation.resolveGesture(gesture, owner) == PresentationThread::Owner::Thread;
+        auto scroller = threadScrollerAt(m_touchStart, { action.deltaX, action.deltaY });
+        auto owner = scroller ? PresentationThread::Owner::Thread : PresentationThread::Owner::Main;
+        m_touchScrolledElsewhere = gesture && presentation.resolveGesture(gesture, owner, scroller) == PresentationThread::Owner::Thread;
         m_touchWasScroll = true;
     }
     if (action.action == TouchGesture::Action::BeginScroll || action.action == TouchGesture::Action::Scroll) {

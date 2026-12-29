@@ -232,7 +232,7 @@ private:
     // Of a box that scrolls on the main thread.
     void startFling(const WebCore::IntPoint&, const WebCore::FloatSize& velocity);
     void continueFling();
-    bool scrollsOnMainThread(const WebCore::IntPoint&) const;
+    std::optional<uint32_t> threadScrollerAt(const WebCore::IntPoint&, const WebCore::IntSize& pan) const;
     WebCore::Timer m_flingTimer;
     WebCore::IntPoint m_flingPoint;
     WebCore::FloatSize m_flingVelocity;

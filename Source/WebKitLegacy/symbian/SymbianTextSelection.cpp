@@ -590,13 +590,13 @@ void TextSelection::update()
     }
 }
 
-void TextSelection::appendTouchRects(Vector<IntRect>& rects) const
+void TextSelection::appendTouchRects(Function<void(const IntRect&)>&& add) const
 {
     RefPtr view = m_view.page().localMainFrame()->view();
     if (!m_selecting || !view)
         return;
     auto append = [&](const IntRect& rect) {
-        rects.append(view->contentsToWindow(rect));
+        add(view->contentsToWindow(rect));
     };
     auto around = [](const IntPoint& point) {
         return IntRect(point.x() - touchRadius, point.y() - touchRadius, 2 * touchRadius, 2 * touchRadius);

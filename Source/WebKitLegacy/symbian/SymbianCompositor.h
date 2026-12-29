@@ -12,12 +12,16 @@
 #include <memory>
 #include <wtf/MonotonicTime.h>
 #include <wtf/RefPtr.h>
+#include <wtf/WeakHashMap.h>
 #include <wtf/symbian/MainThreadProfile.h>
 
 namespace WebCore {
 class Damage;
 class GLContext;
 class GraphicsLayer;
+class RenderLayer;
+class RenderView;
+class ScrollableArea;
 class SkiaCompositingLayer;
 class TextureMapper;
 }
@@ -40,6 +44,8 @@ public:
     // The last frame in premultiplied ARGB words. False if only software painting has it.
     bool readPicture(uint8_t* pixels, int stride);
     void prepareForDestruction();
+    // The number of a box if the presentation thread scrolls it.
+    std::optional<uint32_t> presentedScroller(const WebCore::RenderLayer&);
     // Off keeps a context of the compositor's own beside Skia's.
     static void setSharedGLContextEnabled(bool);
 
@@ -59,6 +65,9 @@ private:
     void updateScrollPosition();
     void updateZoom();
     void updatePageState();
+    // The number of a box that the presentation thread can scroll, or none.
+    uint32_t threadScroller(const WebCore::RenderLayer&);
+    void addScrollers(WebCore::RenderView&, WebCore::PageSceneBuilder&);
     // Null when the thread cannot show the page.
     RefPtr<WebCore::PageScene> createScene();
     bool giveWindowToThread();
@@ -98,6 +107,8 @@ private:
     bool m_animationFrame { false };
     bool m_pageMayHaveChanged { true };
     RefPtr<WebCore::PageScene> m_presentedScene;
+    WeakHashMap<WebCore::ScrollableArea, uint32_t> m_scrollers;
+    uint32_t m_lastScroller { 0 };
     ASCIILiteral m_unsupportedReason;
     // Until then the main thread keeps the window.
     MonotonicTime m_threadPausedUntil;

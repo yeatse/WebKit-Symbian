@@ -11,28 +11,60 @@
 
 namespace WebCore {
 
-FloatSize PageScene::groupOffset(unsigned index, const IntPoint& position) const
+Vector<FloatSize, 8> PageScene::groupOffsets(const IntPoint& position, std::span<const ScrollerPosition> scrollers) const
 {
-    auto& group = groups[index];
-    FloatSize moved = scrollPosition - position;
-    switch (group.kind) {
-    case Group::Kind::Document:
-        return moved;
-    case Group::Kind::Fixed:
-        return { };
-    case Group::Kind::Sticky: {
-        FloatRect rect = constrainingRect;
-        rect.move(-moved.width() / scale, -moved.height() / scale);
-        FloatSize change = group.constraints.computeStickyOffset(rect) - group.offset;
-        return moved + FloatSize(std::round(change.width() * scale), std::round(change.height() * scale));
+    Vector<FloatSize, 8> offsets;
+    for (auto& group : groups) {
+        switch (group.kind) {
+        case Group::Kind::Document:
+            offsets.append(scrollPosition - position);
+            break;
+        case Group::Kind::Fixed:
+            offsets.append({ });
+            break;
+        case Group::Kind::Scroller: {
+            FloatSize moved;
+            if (!group.pinned) {
+                for (auto& scroller : scrollers) {
+                    if (scroller.scroller == group.scroller)
+                        moved = group.scrollPosition - scroller.position;
+                }
+            }
+            offsets.append(offsets[group.parent] + FloatSize(std::round(moved.width() * scale), std::round(moved.height() * scale)));
+            break;
+        }
+        case Group::Kind::Sticky: {
+            // The box moves with what scrolls it, but for the change of its offset there.
+            FloatSize moved = offsets[group.parent];
+            FloatSize scrolled = moved;
+            if (group.parent != documentGroup)
+                scrolled -= offsets[groups[group.parent].parent];
+            FloatRect rect = group.constrainingRect;
+            rect.move(-scrolled.width() / scale, -scrolled.height() / scale);
+            FloatSize change = group.constraints.computeStickyOffset(rect) - group.offset;
+            offsets.append(moved + FloatSize(std::round(change.width() * scale), std::round(change.height() * scale)));
+            break;
+        }
+        }
     }
-    }
-    return { };
+    return offsets;
+}
+
+bool PageScene::isOnFixedBox(unsigned group) const
+{
+    while (groups[group].kind == Group::Kind::Scroller)
+        group = groups[group].parent;
+    return group == fixedGroup;
+}
+
+bool PageScene::isPinned(uint32_t scroller) const
+{
+    return groups.containsIf([&](auto& group) { return group.kind == Group::Kind::Scroller && group.scroller == scroller && group.pinned; });
 }
 
 bool PageScene::looksLike(const PageScene& other) const
 {
-    return viewSize == other.viewSize && scale == other.scale && scrollPosition == other.scrollPosition && background == other.background && quads == other.quads && masks == other.masks && clips == other.clips && groups == other.groups;
+    return viewSize == other.viewSize && scale == other.scale && scrollPosition == other.scrollPosition && background == other.background && quads == other.quads && masks == other.masks && clips == other.clips && groups == other.groups && scrollerBoxes == other.scrollerBoxes;
 }
 
 void PageSceneBuilder::setGroup(const TextureMapperLayer& layer, unsigned group)
@@ -40,10 +72,54 @@ void PageSceneBuilder::setGroup(const TextureMapperLayer& layer, unsigned group)
     m_groups.set(&layer, group + 1);
 }
 
-unsigned PageSceneBuilder::addStickyGroup(const StickyPositionViewportConstraints& constraints)
+void PageSceneBuilder::setSticky(const TextureMapperLayer& layer, const StickyPositionViewportConstraints& constraints, const FloatRect& constrainingRect, uint32_t scroller)
 {
-    m_scene.groups.append({ PageScene::Group::Kind::Sticky, constraints, constraints.computeStickyOffset(m_scene.constrainingRect) });
-    return m_scene.groups.size() - 1;
+    m_stickies.set(&layer, Sticky { constraints, constrainingRect, scroller });
+}
+
+void PageSceneBuilder::setScroller(const TextureMapperLayer& layer, uint32_t scroller, bool isBox)
+{
+    m_scrollers.set(&layer, Scroller { scroller, isBox });
+}
+
+unsigned PageSceneBuilder::groupFor(const TextureMapperLayer& layer, unsigned inherited)
+{
+    using Kind = PageScene::Group::Kind;
+    auto& holder = m_scene.groups[inherited];
+    // A box that sticks holds everything in it.
+    if (holder.kind == Kind::Sticky)
+        return inherited;
+    if (auto sticky = m_stickies.find(&layer); sticky != m_stickies.end()) {
+        auto& [constraints, constrainingRect, scroller] = sticky->value;
+        if (scroller ? holder.scroller != scroller : holder.kind != Kind::Document)
+            return inherited;
+        m_scene.groups.append({ .kind = Kind::Sticky, .parent = inherited, .constraints = constraints, .constrainingRect = constrainingRect, .offset = constraints.computeStickyOffset(constrainingRect) });
+        return m_scene.groups.size() - 1;
+    }
+    unsigned group = m_groups.get(&layer);
+    if (!group)
+        return inherited;
+    --group;
+    // The document is in the view, and boxes fixed to the view are in the document.
+    return holder.kind == Kind::Scroller && group == PageScene::documentGroup ? inherited : group;
+}
+
+unsigned PageSceneBuilder::groupForChildren(const TextureMapperLayer& layer, const TransformationMatrix& transform, const FloatRect& box, const FloatPoint& scrollPosition, const Place& place)
+{
+    auto [scroller, isBox] = m_scrollers.get(&layer);
+    if (!scroller)
+        return place.group;
+    // A mask around the box would move with its contents.
+    const bool pinned = place.mask >= 0;
+    // Layers of one box can be in several places.
+    auto index = m_scene.groups.findIf([&](auto& other) { return other.scroller == scroller && other.parent == place.group && other.pinned == pinned; });
+    if (index == notFound) {
+        index = m_scene.groups.size();
+        m_scene.groups.append({ .kind = PageScene::Group::Kind::Scroller, .parent = place.group, .scroller = scroller, .scrollPosition = scrollPosition, .pinned = pinned });
+    }
+    if (isBox && transform.isAffine())
+        m_scene.scrollerBoxes.append({ transform.mapRect(box), static_cast<unsigned>(m_scene.quads.size()), static_cast<unsigned>(index), place.clip });
+    return index;
 }
 
 bool PageSceneBuilder::isNearView(const FloatRect& rect) const
@@ -117,14 +193,19 @@ void PageSceneBuilder::addColor(const Color& color, const TransformationMatrix& 
 
 bool PageSceneBuilder::addHole(const TransformationMatrix& transform, const FloatRect& rect, float opacity, const Place& place)
 {
-    if (place.group != PageScene::fixedGroup || place.mask >= 0 || opacity < 1 || !transform.isAffine() || transform.b() || transform.c())
+    if (!m_scene.isOnFixedBox(place.group) || place.mask >= 0 || opacity < 1 || !transform.isAffine() || transform.b() || transform.c())
         return false;
     const FloatRect mapped = transform.mapRect(rect);
     for (int i = place.clip; i >= 0; i = m_scene.clips[i].parent) {
         auto& clip = m_scene.clips[i];
         // The box of the whole document cuts nothing off.
-        if (clip.radius || (clip.group != PageScene::fixedGroup && !clip.rect.contains(mapped)))
+        if (clip.radius || (!m_scene.isOnFixedBox(clip.group) && !clip.rect.contains(mapped)))
             return false;
+    }
+    // The main thread puts the video there.
+    for (unsigned group = place.group; group != PageScene::fixedGroup; group = m_scene.groups[group].parent) {
+        for (auto& other : m_scene.groups)
+            other.pinned |= other.scroller == m_scene.groups[group].scroller;
     }
     PageScene::Quad quad;
     mapRect(transform, rect, quad.points);

@@ -67,7 +67,7 @@ public:
     void hide();
     // The page was laid out.
     void update();
-    void appendTouchRects(Vector<WebCore::IntRect>&) const;
+    void appendTouchRects(Function<void(const WebCore::IntRect&)>&&) const;
 
 private:
     enum class Drag : uint8_t { None, Word, Start, End, Bar, Ended };
