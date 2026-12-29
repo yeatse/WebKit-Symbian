@@ -84,6 +84,8 @@ public:
     void resolveZoom(unsigned gesture, bool allowed);
     // Whether a touch scrolled, or stopped a fling: it is no tap then.
     bool gestureScrolled(unsigned gesture);
+    // Whether its only finger is still down where it touched.
+    bool gestureRests(unsigned gesture);
     // Pixels a second as the finger left.
     WebCore::FloatSize gestureVelocity(unsigned gesture);
 

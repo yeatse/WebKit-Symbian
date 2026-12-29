@@ -1824,7 +1824,8 @@ void TextureMapperLayer::setSolidColor(const Color& color)
 
 void TextureMapperLayer::setBackgroundColor(const Color& color)
 {
-    m_state.backgroundColor = color;
+    // One that shows nothing must not stand in for the layer's own contents.
+    m_state.backgroundColor = color.isVisible() ? color : Color();
 }
 
 void TextureMapperLayer::setFilters(const FilterOperations& filters)

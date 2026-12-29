@@ -50,6 +50,7 @@ class ResourceError;
 
 namespace WebKitSymbian {
 class SymbianCompositor;
+class TextSelection;
 
 // UTF-16 storage for a Text handed to the application.
 class UTF16Text {
@@ -107,6 +108,11 @@ public:
     unsigned maximumTouchPoints() const { return m_touchCapacity; }
     void cancelTouches() final;
     int touchView() const { return m_touchView; }
+    TextSelection& textSelection() const { return *m_textSelection; }
+    unsigned touchGeneration() const { return m_touchGeneration; }
+    // The touch is no longer the page's, unless it scrolls already.
+    bool takeTouch(unsigned gesture);
+    void scrollAt(const WebCore::IntPoint&, const WebCore::IntSize& delta);
     // Whether the frame shows another document since the last call.
     bool takeNewDocument();
 
@@ -178,7 +184,6 @@ private:
     bool tap(const WebCore::IntPoint&, unsigned touchIdentifier = 0, bool fromTouch = false);
     void zoomAt(const WebCore::IntPoint&);
     RefPtr<WebCore::Element> click(const WebCore::IntPoint&, unsigned touchIdentifier = 0, bool fromTouch = false);
-    void scrollAt(const WebCore::IntPoint&, const WebCore::IntSize& delta);
     void disableCompositing();
     bool wantsCompositing() const;
 
@@ -217,6 +222,7 @@ private:
     bool m_touchAllowsZoom { true };
     Vector<TouchPoint> m_touchPoints;
     TouchGesture m_touchGesture;
+    std::unique_ptr<TextSelection> m_textSelection;
     int m_touchView { 0 };
     bool m_touchScrolledElsewhere { false }; // by the presentation thread
     bool m_touchWasScroll { false };

@@ -284,6 +284,17 @@ bool PresentationThread::gestureScrolled(unsigned identifier)
     return gesture && gesture->scrolled;
 }
 
+bool PresentationThread::gestureRests(unsigned identifier)
+{
+    if (!identifier)
+        return true;
+    Locker locker { m_lock };
+    auto& gesture = currentGesture();
+    const IntSize moved = m_touchPosition - m_touchStart;
+    return gesture.identifier == identifier && !gesture.scrolled && m_touching && !m_severalTouches
+        && std::abs(moved.width()) <= slop && std::abs(moved.height()) <= slop;
+}
+
 FloatSize PresentationThread::gestureVelocity(unsigned identifier)
 {
     Locker locker { m_lock };

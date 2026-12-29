@@ -4,6 +4,7 @@
 #include "SymbianCompositor.h"
 
 #if USE(GRAPHICS_LAYER_TEXTURE_MAPPER)
+#include "SymbianTextSelection.h"
 #include "WebViewImpl.h"
 #if ENABLE(VIDEO)
 #include "MediaPlayerPrivateSymbian.h"
@@ -693,6 +694,7 @@ bool SymbianCompositor::render()
     MonotonicTime start = timing ? MonotonicTime::now() : MonotonicTime();
     updateScrollPosition();
     m_view.page().isolatedUpdateRendering();
+    m_view.textSelection().update();
     if (timing && profileScope.active()) {
         // Split the render stage by kind, to find what runs in each frame.
         auto afterRendering = WTF::MainThreadProfile::totals();
@@ -1032,6 +1034,8 @@ void SymbianCompositor::updatePageState()
             }
         }
     }
+    // Asks before it scrolls from there.
+    m_view.textSelection().appendTouchRects(state.scrollers);
     PresentationThread::singleton().setPage(WTF::move(state));
     // What the frame's scripts and layout did to the position.
     PresentationThread::singleton().scrollPositionForPage(view->scrollPosition());

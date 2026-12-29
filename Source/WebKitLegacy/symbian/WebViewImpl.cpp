@@ -38,6 +38,7 @@
 #include "SymbianEditorClient.h"
 #include "SymbianFrameLoaderClient.h"
 #include "SymbianPlatformStrategies.h"
+#include "SymbianTextSelection.h"
 #include "WebBroadcastChannelRegistry.h"
 #include "WebDatabaseProvider.h"
 #include "WebStorageNamespaceProvider.h"
@@ -608,6 +609,7 @@ WebViewImpl::WebViewImpl(WebViewClient& client, int width, int height)
     m_page->localMainFrame()->init();
     m_page->setIsVisible(true);
     m_page->focusController().setActive(true);
+    m_textSelection = makeUnique<TextSelection>(*this);
 }
 
 WebViewImpl::~WebViewImpl()
@@ -618,6 +620,7 @@ WebViewImpl::~WebViewImpl()
     m_renderingUpdateTimer.stop();
     m_flingTimer.stop();
     cancelTouches();
+    m_textSelection->hide();
     disableCompositing();
     m_page->localMainFrame()->loader().detachFromParent();
 #if ENABLE(VIDEO)
@@ -1461,12 +1464,24 @@ void WebViewImpl::cancelDOMTouches()
 #endif
 }
 
+bool WebViewImpl::takeTouch(unsigned gesture)
+{
+    if (PresentationThread::singleton().resolveGesture(gesture, PresentationThread::Owner::Nobody) == PresentationThread::Owner::Thread)
+        return false;
+    m_touchGesture.reset();
+    m_lastTapTime = { };
+    auto generation = m_touchGeneration;
+    cancelDOMTouches();
+    return generation == m_touchGeneration;
+}
+
 void WebViewImpl::cancelTouches()
 {
     auto generation = ++m_touchGeneration;
     auto cancelled = std::exchange(m_touchPoints, { });
     bool alreadyCancelled = std::exchange(m_touchDOMCancelled, false);
     m_touchGesture.reset();
+    m_textSelection->endTouch();
     m_pointerDown = false;
     m_pointerScrolling = false;
     m_lastTapWasOnFocusedEditableElement = false;
@@ -1613,6 +1628,10 @@ bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned
             m_touchAllowsZoom = unrestrictedPan || actions.contains(TouchAction::PinchZoom);
         }
     }
+    if (fresh && m_textSelection->beginTouch(points[0], gesture)) {
+        m_touchDOMCancelled = true;
+        m_lastTapTime = { };
+    }
     auto generation = m_touchGeneration;
     m_touchPoints.clear();
     for (unsigned i = 0; i < count; ++i) {
@@ -1622,6 +1641,16 @@ bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned
             m_touchPoints.append(point);
         }
     }
+    if (m_textSelection->ownsTouch()) {
+        m_textSelection->continueTouch(points, count);
+        if (generation == m_touchGeneration && allReleased) {
+            m_textSelection->endTouch();
+            m_touchDOMCancelled = false;
+        }
+        return false;
+    }
+    if (count > 1 || allReleased || std::abs(points[0].x - m_touchStart.x()) > tapSlop || std::abs(points[0].y - m_touchStart.y()) > tapSlop)
+        m_textSelection->cancelPress();
     bool prevented = false;
     bool suppressCompatibilityMouse = false;
     if (!m_touchDOMCancelled) {
@@ -1635,6 +1664,8 @@ bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned
         return false;
     if (prevented || suppressCompatibilityMouse || count > 1)
         m_lastTapTime = { };
+    if (prevented)
+        m_textSelection->cancelPress();
     auto action = m_touchGesture.update(points, count, prevented, suppressCompatibilityMouse);
     bool tapped = false;
     if (action.action == TouchGesture::Action::BeginScroll)
@@ -1664,6 +1695,8 @@ bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned
             scrollAt({ action.x, action.y }, { action.deltaX, action.deltaY });
     } else if (gesture && action.action == TouchGesture::Action::Tap && presentation.gestureScrolled(gesture)) {
         // It stopped a fling, or scrolled before the page took notice.
+    } else if (action.action == TouchGesture::Action::Tap && m_textSelection->dismiss()) {
+        m_lastTapTime = { };
     } else if (action.action == TouchGesture::Action::Tap) {
         tapped = tap({ action.x, action.y }, action.identifier, true);
     }

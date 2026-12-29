@@ -17,6 +17,7 @@ list(APPEND WebKitLegacy_SOURCES
     symbian/SymbianEditorClient.cpp
     symbian/SymbianFrameLoaderClient.cpp
     symbian/SymbianPlatformStrategies.cpp
+    symbian/SymbianTextSelection.cpp
     symbian/WebViewImpl.cpp
 )
 
