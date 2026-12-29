@@ -4,6 +4,7 @@
 #include "BrowserSettings.h"
 #include "DownloadFileNative.h"
 #include "EngineProcess.h"
+#include "SystemLabels.h"
 
 #include <fbs.h>
 #include <hal.h>
@@ -709,6 +710,19 @@ int CEngineView::runSelectPopup(const Text* aItems, int aCount, int aSelected)
     CDialogReply reply;
     // The reply is the index plus one, so that zero is a cancelled choice.
     return iProcess.RunDialog(iIdentifier, ESelect, aItems, aCount, aSelected, 0, reply) - 1;
+}
+
+bool CEngineView::editCommandLabel(EditCommand aCommand, TextResult& aResult)
+{
+    HBufC* label = nullptr;
+    TRAPD(error, label = EditCommandLabelL(aCommand));
+    if (error) {
+        BrowserLog("label of edit command %d error %d", static_cast<int>(aCommand), error);
+        return false;
+    }
+    aResult.setText({ label->Ptr(), label->Length() });
+    delete label;
+    return true;
 }
 
 DownloadSink* CEngineView::takeDownload(Text aUrl, Text aHeaders, Text aFileName, bool aResumable)

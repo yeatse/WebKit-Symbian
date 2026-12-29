@@ -61,7 +61,6 @@
 #include <WebCore/TextIterator.h>
 #include <WebCore/TextRun.h>
 #include <WebCore/VisibleUnits.h>
-#include <wtf/Language.h>
 
 namespace WebKitSymbian {
 using namespace WebCore;
@@ -72,24 +71,44 @@ static constexpr int knobRadius = 8;
 static constexpr int touchRadius = 28;
 static constexpr int barHeight = 40;
 static constexpr int barMargin = 6;
-static constexpr int itemPadding = 14;
+static constexpr int maximumItemPadding = 14;
+static constexpr int minimumItemPadding = 6;
+static constexpr int maximumTextSize = 16;
+static constexpr int minimumTextSize = 6;
 // The toolbar of the phone's browser lies over the bottom of the view.
 static constexpr int coveredBottom = 50;
 static constexpr auto handleColor = SRGBA<uint8_t> { 33, 118, 221 };
 static constexpr auto barColor = SRGBA<uint8_t> { 48, 48, 50 };
 static constexpr auto barPressedColor = SRGBA<uint8_t> { 96, 96, 100 };
 
-static const FontCascade& barFont()
+static FontCascade barFont(int size)
 {
-    static NeverDestroyed<FontCascade> font = [] {
-        FontCascadeDescription description;
-        description.setFamilies({ { "sans-serif"_s, FontFamilyKind::Generic } });
-        description.setComputedSize(16);
-        FontCascade font(WTF::move(description));
-        font.update(nullptr);
-        return font;
-    }();
+    FontCascadeDescription description;
+    description.setFamilies({ { "sans-serif"_s, FontFamilyKind::Generic } });
+    description.setComputedSize(size);
+    FontCascade font(WTF::move(description));
+    font.update(nullptr);
     return font;
+}
+
+static String commandLabel(WebViewClient& client, EditCommand command)
+{
+    class Label final : public TextResult {
+    public:
+        void setText(Text text) final { string = String({ reinterpret_cast<const char16_t*>(text.characters), static_cast<size_t>(text.length) }); }
+        String string;
+    };
+
+    // The system's language does not change while it runs.
+    static NeverDestroyed<std::array<String, 4>> labels;
+    static constexpr std::array defaults { "Cut"_s, "Copy"_s, "Paste"_s, "Select all"_s };
+    unsigned index = static_cast<unsigned>(command);
+    String& label = labels.get()[index];
+    if (label.isNull()) {
+        Label result;
+        label = client.editCommandLabel(command, result) && !result.string.isEmpty() ? result.string : String { defaults[index] };
+    }
+    return label;
 }
 
 static IntPoint startKnob(const IntRect& caret)
@@ -391,7 +410,7 @@ void TextSelection::perform(EditCommand command)
         if (!m_selecting || !frame)
             return;
         m_selection = frame->selection().selection();
-        updateItems();
+        m_items.clear();
         m_view.scheduleRenderingUpdate();
         return;
     }
@@ -456,27 +475,45 @@ IntRect TextSelection::caretRect(const VisiblePosition& position, bool& isVisibl
     return mainView->windowToContents(frameView->contentsToWindow(caret));
 }
 
-void TextSelection::updateItems()
+void TextSelection::updateItems(int visibleWidth)
 {
     WebView& view = m_view;
-    bool chinese = defaultLanguage().startsWith("zh"_s);
     m_items.clear();
-    auto add = [&](EditCommand command, ASCIILiteral english, const char* translation) {
+    auto add = [&](EditCommand command) {
         if (!view.canExecuteEditCommand(command))
             return;
-        String label = chinese ? String::fromUTF8(translation) : String { english };
-        int width = std::ceil(barFont().width(TextRun(label))) + 2 * itemPadding;
-        m_items.append({ command, WTF::move(label), width });
+        m_items.append({ command, commandLabel(m_view.client(), command), 0 });
     };
     if (m_selection.isContentEditable())
-        add(EditCommand::Cut, "Cut"_s, "剪切");
-    add(EditCommand::Copy, "Copy"_s, "复制");
+        add(EditCommand::Cut);
+    add(EditCommand::Copy);
     if (m_selection.isContentEditable())
-        add(EditCommand::Paste, "Paste"_s, "粘贴");
+        add(EditCommand::Paste);
     RefPtr root = m_selection.rootEditableElement();
     if (!root || hasAnyPlainText(makeRangeSelectingNodeContents(*root)))
-        add(EditCommand::SelectAll, "Select all"_s, "全选");
+        add(EditCommand::SelectAll);
     m_barVisible = false;
+    m_itemsVisibleWidth = visibleWidth;
+    if (m_items.isEmpty())
+        return;
+
+    // Some languages have long names: the text gets smaller until all fit.
+    int count = m_items.size();
+    int available = visibleWidth - 2 * barMargin;
+    int textWidth = 0;
+    for (m_textSize = maximumTextSize; ; --m_textSize) {
+        FontCascade font = barFont(m_textSize);
+        textWidth = 0;
+        for (auto& item : m_items) {
+            item.width = std::ceil(font.width(TextRun(item.label)));
+            textWidth += item.width;
+        }
+        if (m_textSize == minimumTextSize || textWidth + 2 * minimumItemPadding * count <= available)
+            break;
+    }
+    m_itemPadding = std::clamp((available - textWidth) / (2 * count), minimumItemPadding, maximumItemPadding);
+    for (auto& item : m_items)
+        item.width += 2 * m_itemPadding;
 }
 
 IntRect TextSelection::barRect(const IntRect& visible) const
@@ -539,9 +576,9 @@ void TextSelection::update()
         placeOverlay(m_bar, { });
         return;
     }
-    if (m_items.isEmpty())
-        updateItems();
     IntRect visible = mainView->visibleContentRect();
+    if (m_items.isEmpty() || m_itemsVisibleWidth != visible.width())
+        updateItems(visible.width());
     if (m_items.isEmpty() || endCaret.maxY() <= visible.y() || startCaret.y() >= visible.maxY()) {
         m_barVisible = false;
         placeOverlay(m_bar, { });
@@ -600,7 +637,8 @@ void TextSelection::drawRect(PageOverlay& overlay, GraphicsContext& context, con
         return;
     }
     context.fillRoundedRect(FloatRoundedRect(FloatRect({ }, size), CornerRadii(6)), barColor);
-    auto& metrics = barFont().metricsOfPrimaryFont();
+    FontCascade font = barFont(m_textSize);
+    auto& metrics = font.metricsOfPrimaryFont();
     float baseline = (size.height() + metrics.ascent() - metrics.descent()) / 2;
     int x = 0;
     for (unsigned i = 0; i < m_items.size(); ++i) {
@@ -610,7 +648,7 @@ void TextSelection::drawRect(PageOverlay& overlay, GraphicsContext& context, con
         if (i)
             context.fillRect(FloatRect(x, 10, 1, size.height() - 20), barPressedColor);
         context.setFillColor(Color::white);
-        context.drawText(barFont(), TextRun(item.label), FloatPoint(x + itemPadding, baseline));
+        context.drawText(font, TextRun(item.label), FloatPoint(x + m_itemPadding, baseline));
         x += item.width;
     }
 }

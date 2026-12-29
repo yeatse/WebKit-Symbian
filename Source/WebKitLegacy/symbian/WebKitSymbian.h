@@ -167,6 +167,9 @@ public:
     // A <select> was tapped: show the items and return the chosen index, or
     // -1 if the choice was cancelled.
     virtual int runSelectPopup(const Text* /* items */, int /* count */, int /* selectedIndex */) { return -1; }
+    // The system's name of a command, for the bar over selected text. Without
+    // one it has an English name.
+    virtual bool editCommandLabel(EditCommand, TextResult&) { return false; }
     // With composited video, called before a composited frame is presented
     // when its transparent video holes appear or are all gone: the window
     // must then let what is under it show through its surface's alpha.

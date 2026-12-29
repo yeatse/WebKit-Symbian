@@ -137,7 +137,8 @@ set(engine_sources
   engine/EngineWindows.cpp
   engine/NetworkConnection.cpp
   engine/PageSurface.cpp
-  engine/RunLoopDriver.cpp)
+  engine/RunLoopDriver.cpp
+  engine/SystemLabels.cpp)
 
 # Match the engine's configured features without importing its private
 # config.h into the native translation units.

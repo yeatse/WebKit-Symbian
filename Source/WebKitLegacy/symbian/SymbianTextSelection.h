@@ -89,7 +89,7 @@ private:
     void finishDrag();
     void select(const WebCore::VisibleSelection&);
     void show();
-    void updateItems();
+    void updateItems(int visibleWidth);
     void perform(EditCommand);
     void placeOverlay(WebCore::PageOverlay&, const WebCore::IntRect&, bool redraw = false);
     WebCore::VisiblePosition positionAt(const WebCore::IntPoint&) const;
@@ -126,6 +126,9 @@ private:
     WebCore::IntRect m_startCaret;
     WebCore::IntRect m_endCaret;
     Vector<Item> m_items;
+    int m_itemsVisibleWidth { 0 };
+    int m_textSize { 0 };
+    int m_itemPadding { 0 };
 };
 
 } // namespace WebKitSymbian
