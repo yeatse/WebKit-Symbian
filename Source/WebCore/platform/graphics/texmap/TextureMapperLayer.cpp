@@ -408,7 +408,9 @@ void TextureMapperLayer::addToScene(PageSceneBuilder& builder, TextureMapper& ma
             return;
         place.clip = *childClip;
     }
-    place.group = builder.groupForChildren(*this, transform, bounds, m_state.boundsOrigin, place);
+    auto boxTransform = transform;
+    boxTransform.translate(m_state.boundsOrigin.x(), m_state.boundsOrigin.y());
+    place.group = builder.groupForChildren(*this, boxTransform, bounds, m_state.boundsOrigin, place);
     for (auto* child : m_children)
         child->addToScene(builder, mapper, place, opacity);
 }

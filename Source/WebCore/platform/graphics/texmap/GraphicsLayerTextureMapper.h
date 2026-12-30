@@ -50,6 +50,8 @@ public:
     void setReplicatedByLayer(RefPtr<GraphicsLayer>&&) override;
     void setShapeLayerPath(const Path&) override;
     void setPosition(const FloatPoint&) override;
+    void setBoundsOrigin(const FloatPoint&) override;
+    void syncBoundsOrigin(const FloatPoint&) override;
     void setAnchorPoint(const FloatPoint3D&) override;
     void setSize(const FloatSize&) override;
     void setTransform(const TransformationMatrix&) override;
@@ -166,6 +168,7 @@ private:
         AnimationStarted =          (1L << 26),
         BackdropLayerChange =       (1L << 27),
         SolidColorChange =          (1L << 28),
+        BoundsOriginChange =        (1L << 29),
     };
     void notifyChange(ChangeMask);
 

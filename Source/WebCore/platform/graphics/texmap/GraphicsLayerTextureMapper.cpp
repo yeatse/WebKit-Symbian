@@ -195,6 +195,20 @@ void GraphicsLayerTextureMapper::setPosition(const FloatPoint& value)
     notifyChange(PositionChange);
 }
 
+void GraphicsLayerTextureMapper::setBoundsOrigin(const FloatPoint& value)
+{
+    if (value == boundsOrigin())
+        return;
+    GraphicsLayer::setBoundsOrigin(value);
+    notifyChange(BoundsOriginChange);
+}
+
+void GraphicsLayerTextureMapper::syncBoundsOrigin(const FloatPoint& value)
+{
+    // Nothing else moves the layer.
+    setBoundsOrigin(value);
+}
+
 void GraphicsLayerTextureMapper::setAnchorPoint(const FloatPoint3D& value)
 {
     if (value == anchorPoint())
@@ -506,6 +520,9 @@ void GraphicsLayerTextureMapper::commitLayerChanges()
 
     if (m_changeMask & PositionChange)
         m_layer.setPosition(position());
+
+    if (m_changeMask & BoundsOriginChange)
+        m_layer.setBoundsOrigin(boundsOrigin());
 
     if (m_changeMask & AnchorPointChange)
         m_layer.setAnchorPoint(anchorPoint());
