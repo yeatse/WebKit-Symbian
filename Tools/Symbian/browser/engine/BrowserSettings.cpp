@@ -16,7 +16,7 @@ struct Setting {
     const char* legacyFile;
     const char* legacyValue;
     const char* comment;
-    char value[160];
+    char value[320];
 };
 
 Setting settings[] = {
@@ -50,6 +50,8 @@ Setting settings[] = {
         "JavaScript tiers: dfg (all), baseline (no DFG compiler) or llint (interpreter only).", "" },
     { "js-options", "", "*", nullptr, nullptr,
         "JavaScriptCore options for experiments, as name=value separated by spaces.", "" },
+    { "user-agent", "", "*", nullptr, nullptr,
+        "The User-Agent sent to every site, YouTube and Google included, instead of the browser's own.", "" },
 };
 
 bool isText(const Setting& setting)
@@ -116,10 +118,21 @@ void set(Setting& setting, const char* value)
     snprintf(setting.value, sizeof(setting.value), "%s", value);
 }
 
+// A semicolon inside a text, as in a User-Agent, starts no comment.
+void cutComment(char* line)
+{
+    const char* equals = strchr(line, '=');
+    for (char* at = line; *at; ++at) {
+        if (*at == '#' || (*at == ';' && (!equals || at < equals || isspace(static_cast<unsigned char>(at[-1]))))) {
+            *at = 0;
+            return;
+        }
+    }
+}
+
 void parseLine(char* line)
 {
-    if (char* comment = strpbrk(line, "#;"))
-        *comment = 0;
+    cutComment(line);
     char* name = trim(line);
     // Blank, or a [section] heading, which groups nothing here.
     if (!*name || *name == '[')
@@ -140,6 +153,9 @@ void parseLine(char* line)
         return;
     }
     if (!isText(*setting)) {
+        if (char* comment = strchr(value, ';'))
+            *comment = 0;
+        value = trim(value);
         for (char* at = value; *at; ++at)
             *at = static_cast<char>(tolower(static_cast<unsigned char>(*at)));
     }
@@ -204,7 +220,7 @@ void BrowserSettingsLoad(const char* aDirectory)
     }
     // Editors on the phone save UTF-16 with a byte order mark; a PC may add
     // a UTF-8 one. Names and values are ASCII: keep those bytes only.
-    static char text[4096];
+    static char text[8192];
     size_t length = fread(text, 1, sizeof(text) - 1, file);
     fclose(file);
     const auto* bytes = reinterpret_cast<const unsigned char*>(text);
@@ -262,7 +278,7 @@ void BrowserSettingsForEachJSOption(void (*aSet)(const char* aName, const char* 
 
 void BrowserSettingsDescribe(void (*aLog)(const char* aLine))
 {
-    char line[256] = "settings:";
+    char line[384] = "settings:";
     size_t used = strlen(line);
     bool any = false;
     for (const auto& setting : settings) {

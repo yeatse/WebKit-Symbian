@@ -16,6 +16,8 @@ A browser and the engine process talk through two message queues and a shared ch
 | Cookies and website storage | `C:\Data\WebKit` | `C:\private\E1A5C003` |
 | Videos while they play | `E:\private\E1A5C003` | `E:\private\E1A5C003` |
 
+`user-agent = ...` in `webkit.ini` replaces the User-Agent for every site, also the ones the engine picks for YouTube and Google. The browser reads the file when it starts.
+
 Raise `KVersion` in `client/EngineProtocol.h` whenever the protocol changes: a browser starts only the engine of its own version.
 
 ## Disk use

@@ -264,6 +264,9 @@ public:
     static void setPresentationThreadEnabled(bool);
     // Tells pages that the user prefers reduced motion, for views created later.
     static void setPrefersReducedMotion(bool);
+    // The User-Agent for every site, in ASCII; empty for the default ones. A
+    // view that asks for a desktop one still sends that.
+    static void setUserAgent(const char*);
     // Draw backdrop-filter (off by default: it costs about 10 ms a frame on a
     // Nokia 808; without it the element shows the page under it unfiltered).
     static void setBackdropFiltersEnabled(bool);

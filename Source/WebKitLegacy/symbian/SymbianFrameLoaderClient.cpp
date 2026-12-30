@@ -320,10 +320,23 @@ bool SymbianFrameLoaderClient::canShowMIMEType(const String& mimeType) const
     return MIMETypeRegistry::canShowMIMEType(mimeType);
 }
 
+static String& customUserAgent()
+{
+    static NeverDestroyed<String> userAgent;
+    return userAgent;
+}
+
+void SymbianFrameLoaderClient::setUserAgent(const String& userAgent)
+{
+    customUserAgent() = userAgent;
+}
+
 String SymbianFrameLoaderClient::userAgent(const URL& url) const
 {
     if (m_view.desktopUserAgent())
         return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"_s;
+    if (!customUserAgent().isEmpty())
+        return customUserAgent();
     // YouTube sends unknown browsers a larger build of its scripts, compiled for ES5.
     auto host = url.host();
     if (host == "youtube.com"_s || host.endsWith(".youtube.com"_s))

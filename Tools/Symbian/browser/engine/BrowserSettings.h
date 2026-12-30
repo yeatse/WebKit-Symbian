@@ -14,6 +14,7 @@ bool BrowserSetting(const char* aName);
 
 // js-tier: "dfg" (every tier, the default), "baseline" or "llint".
 // js-options: JavaScriptCore options as written, "name=value name=value".
+// user-agent: as written, empty for the browser's own.
 const char* BrowserSettingText(const char* aName);
 
 // Calls aSet for each name=value pair of js-options.

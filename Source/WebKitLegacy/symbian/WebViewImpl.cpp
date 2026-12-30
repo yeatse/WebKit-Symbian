@@ -427,6 +427,11 @@ void WebView::setPrefersReducedMotion(bool reduced)
     s_prefersReducedMotion = reduced;
 }
 
+void WebView::setUserAgent(const char* userAgent)
+{
+    SymbianFrameLoaderClient::setUserAgent(String::fromLatin1(userAgent));
+}
+
 void WebView::setPresentationThreadEnabled(bool enabled)
 {
 #if USE(GRAPHICS_LAYER_TEXTURE_MAPPER)

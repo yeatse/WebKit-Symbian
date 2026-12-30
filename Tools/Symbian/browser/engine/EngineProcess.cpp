@@ -206,6 +206,7 @@ void CEngineProcess::ConstructL()
     WebView::setTimersDeferredDuringInput(BrowserSetting("timer-deferral"));
     WebView::setCompilerThreadsShareUIPriority(BrowserSetting("jit-priority"));
     WebView::setPrefersReducedMotion(BrowserSetting("reduced-motion"));
+    WebView::setUserAgent(BrowserSettingText("user-agent"));
 #if SYMBIAN_BROWSER_COMPOSITING
     WebView::setBackdropFiltersEnabled(BrowserSetting("backdrop-filters"));
     WebView::setSkiaCompositionEnabled(BrowserSetting("skia-compositor"));

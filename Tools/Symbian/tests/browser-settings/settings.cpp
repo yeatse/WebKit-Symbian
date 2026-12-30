@@ -116,10 +116,18 @@ int main(int argc, char** argv)
     assert(lines[1] == "settings: js-options = thresholdForOptimizeAfterWarmUp=2000  useDFGJIT=false,bogus =x");
     assert(lines[2] == "settings: js-options needs name=value, not 'bogus'");
     assert(lines[3] == "settings: js-options needs name=value, not '=x'");
-    write(ini, ("js-options = " + std::string(200, 'a') + "\n").c_str());
+    write(ini, ("js-options = " + std::string(400, 'a') + "\n").c_str());
     lines.clear();
     BrowserSettingsLoad(directory.c_str());
     assert(std::string(BrowserSettingText("js-options")).empty());
+
+    // A User-Agent keeps its semicolons; one after a space starts a comment.
+    write(ini, "user-agent = Mozilla/5.0 (Linux; Android 10; K) Chrome/130.0.0.0 ; mine\n;user-agent = no\nframe-stats = on;comment\n");
+    lines.clear();
+    BrowserSettingsLoad(directory.c_str());
+    assert(std::string(BrowserSettingText("user-agent")) == "Mozilla/5.0 (Linux; Android 10; K) Chrome/130.0.0.0");
+    BrowserSettingsDescribe(collect);
+    assert(lines.size() == 2 && lines[0] == "settings: frame-stats=on");
 
     write(ini, "");
     lines.clear();

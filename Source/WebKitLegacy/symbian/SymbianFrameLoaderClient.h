@@ -33,6 +33,7 @@ class WebViewImpl;
 
 class SymbianFrameLoaderClient final : public WebCore::LocalFrameLoaderClient {
 public:
+    static void setUserAgent(const String&);
     SymbianFrameLoaderClient(WebViewImpl&, WebCore::LocalFrame&, WebCore::FrameLoader&);
 
 
