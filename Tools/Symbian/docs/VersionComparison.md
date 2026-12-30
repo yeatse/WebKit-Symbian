@@ -106,12 +106,12 @@ the platform integration is still required.
 | Skia damage-aware composition | Active | Changed frames are composed straight into the EGL window; unchanged ones are not drawn |
 | Skia layer compositor and batched image sets | Active | Upstream Skia scene and image-set helpers through the native layer bridge |
 | WebKit image GPU atlas and tile DDL replay | Pending | Requires the coordinated Skia painting engine |
-| Threaded tile painting | Pending | Layer rasterization runs on the browser's main thread |
-| Asynchronous scrolling | Pending | Native input and smooth scrolling are active; asynchronous scrolling is disabled |
+| Threaded tile painting | Pending | Layer rasterization runs on the engine's main thread |
+| Asynchronous scrolling | Partial | The port's own presentation thread scrolls the page and the scroll boxes of the main frame; WebKit's scrolling coordinator and tree are not built (`ENABLE_ASYNC_SCROLLING`), and boxes in subframes scroll on the main thread |
 | Filter and mask optimization | Active | Skia compositor filter surfaces, path and image masks, backdrop caching and blend modes |
 | Allocator improvements | Partial | Native chunk allocation and SDK mimalloc; WebKit's `USE_MIMALLOC` option is disabled |
 | Process footprint and memory policy | Partial | Native RAM queries and chunk management are active; process footprint sampling requires a native implementation |
-| Profile-guided optimization | Pending | Profile generation and profile-guided release builds are disabled |
+| Profile-guided optimization | Active | Builds use the [committed profile](../profile/README.md) |
 | Media pipeline optimization | Partial | Native MMF playback; GTK/WPE GStreamer-specific paths and MSE remain separate integration work |
 
 Ganesh's glyph, texture and shader caches are separate from WebKit's

@@ -8,6 +8,8 @@ Checked items are implemented. Unchecked items are ordered by priority within ea
 - [x] E32 image conversion and SIS packages; `jsc.exe` is distributed separately.
 - [x] Automatic GitHub Actions builds, release tags and certificate signing.
 - [x] Reproducible SDK interfaces, runtime libraries and build tools.
+- [x] Three packages: the browser with the engine, the engine alone, and the library for the phone's own browser.
+- [x] Byte-pair compressed programs with the ICU data in them; profile-guided build.
 - [ ] Expand physical-device compatibility and performance coverage.
 
 ## JavaScript on ARM11
@@ -37,8 +39,10 @@ Checked items are implemented. Unchecked items are ordered by priority within ea
 - [x] WebGL 1 through ANGLE.
 - [ ] Coordinated graphics and threaded tile painting.
 - [ ] WebKit image atlases and tile DDL replay.
-- [ ] Multitouch and pinch gestures.
-- [ ] Fullscreen API.
+- [x] Page and scroll boxes of the main frame scrolled on the presentation thread, with fixed and sticky boxes, scroll snapping and nested scrolling.
+- [x] Zooming with two fingers.
+- [x] Element Fullscreen API, held sideways for wide videos.
+- [ ] Scroll boxes in subframes on the presentation thread.
 
 ## Browser and input
 
@@ -47,6 +51,11 @@ Checked items are implemented. Unchecked items are ordered by priority within ea
 - [x] AVKON browser application with URL entry, menus, bookmarks and history.
 - [x] Native form, selection, prompt and authentication dialogs.
 - [x] Touch and pointer input, FEP text editing and plain-text system clipboard.
+- [x] Text selection with a long press, handles and the phone's own command names.
+- [x] The phone's menus for pressed links, images and text fields.
+- [x] Privacy settings and downloads of the phone's own browser.
+- [x] Settings in `webkit.ini`, including the User-Agent.
+- [x] Scrolling and leaving a page whose scripts do not end.
 - [x] Single-file uploads and downloads with save and cancel controls.
 - [ ] Multiple-file uploads.
 - [ ] Rich-text clipboard and Async Clipboard API.
@@ -57,12 +66,13 @@ Checked items are implemented. Unchecked items are ordered by priority within ea
 - [x] HTTP, HTTPS, WebSocket and secure WebSocket.
 - [x] Certificate chain, hostname and IP address verification.
 - [x] IPv6 and HTTP/2.
+- [x] HTTP disk cache with a size limit.
+- [x] Waiting for the phone's connection, and starting it again after it closed.
 - [x] HTTP Basic and Digest authentication.
 - [x] Persistent cookies with SameSite support.
 - [x] WebCrypto AES-CBC, AES-CTR, AES-GCM, AES-KW, HMAC, HKDF and PBKDF2.
 - [x] WebCrypto RSA, ECDH, ECDSA and SHA algorithms.
 - [ ] IAP proxy configuration, proxy authentication and DNS routing.
-- [x] HTTP disk cache.
 - [ ] System certificate store and client certificate selection.
 - [ ] Ed25519 and X25519.
 - [ ] Protected CryptoKey persistence and structured cloning.
@@ -72,6 +82,7 @@ Checked items are implemented. Unchecked items are ordered by priority within ea
 - [x] localStorage and sessionStorage.
 - [x] IndexedDB with persistent Blob storage and quota handling.
 - [x] BroadcastChannel.
+- [x] Limits for what sites keep on C:, a site and in all.
 - [ ] Cookie Store API.
 - [ ] Cache API and StorageManager.
 - [ ] Service Workers.
@@ -79,7 +90,9 @@ Checked items are implemented. Unchecked items are ordered by priority within ea
 ## Media and audio
 
 - [x] HTML audio and video playback through Symbian MMF, including URL sources.
-- [x] Playback controls, seeking and volume.
+- [x] Playback controls, volume and full screen.
+- [x] Seeking within the downloaded part.
+- [ ] Seeking beyond the downloaded part.
 - [x] Web Audio with MMF PCM output and WAV decoding.
 - [x] Core audio nodes, FFT processing and HRTF spatial audio.
 - [ ] Video frames in Canvas 2D and WebGL textures.
@@ -106,7 +119,8 @@ Checked items are implemented. Unchecked items are ordered by priority within ea
 - [x] JavaScriptCore and WTF built with `-O2`; compiler builtins enabled.
 - [x] Main-thread thread-specific values without system calls.
 - [x] Sampling profiler with symbolized system code.
-- [x] Settings in `C:\Data\WebKit\webkit.ini`, including the graphics path switches.
+- [x] Disk cache for the bytecode of scripts.
+- [x] Graphics path switches in `webkit.ini`.
 - [ ] Measure JIT compiler queue wait, compilation time and UI frame cost when tuning worker priority, pool size and inlining budgets.
 - [ ] Measure Skia Canvas 2D and text rendering on Belle devices.
 - [ ] Tune composited filter and mask surfaces.
