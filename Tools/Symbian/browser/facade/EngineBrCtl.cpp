@@ -80,6 +80,8 @@ void CEngineBrCtl::ConstructL(CCoeControl* aParent, const TRect& aRect)
 CEngineBrCtl::~CEngineBrCtl()
     {
     iClosing = ETrue;
+    if (iPage)
+        SetFullscreen(EFalse);
     if (iDownloads)
         {
         iDownloads->RemoveControl(*this);
@@ -123,6 +125,8 @@ void CEngineBrCtl::CreateView()
 
 TRect CEngineBrCtl::PageRect() const
     {
+    if (iFullscreen)
+        return TRect(iCoeEnv->ScreenDevice()->SizeInPixels());
     return TRect(PositionRelativeToScreen(), Size());
     }
 
@@ -137,8 +141,37 @@ void CEngineBrCtl::SendRect()
     Channel().Send(ESetRect, iView, rect.iTl.iX, rect.iTl.iY, rect.iBr.iX, rect.iBr.iY);
     }
 
+// The browser keeps its windows, which the page then covers.
+void CEngineBrCtl::SetFullscreen(TBool aFullscreen, TBool aLandscape)
+    {
+    if (iFullscreen == aFullscreen || (aFullscreen && !iPage->IsVisible()))
+        {
+        if (aFullscreen && !iFullscreen)
+            Channel().Send(ELeaveFullscreen, iView);
+        return;
+        }
+    iFullscreen = aFullscreen;
+    CAknAppUiBase* ui = static_cast<CAknAppUiBase*>(iCoeEnv->AppUi());
+    if (aFullscreen)
+        iOrientation = ui->Orientation();
+    const CAknAppUiBase::TAppUiOrientation orientation = aFullscreen && aLandscape ? CAknAppUiBase::EAppUiOrientationLandscape : iOrientation;
+    if (orientation != ui->Orientation())
+        TRAP_IGNORE(ui->SetOrientationL(orientation));
+    SendRect();
+    iClient->PlacePageGroup(aFullscreen);
+    }
+
+void CEngineBrCtl::LeaveFullscreen()
+    {
+    if (!iFullscreen)
+        return;
+    Channel().Send(ELeaveFullscreen, iView);
+    SetFullscreen(EFalse);
+    }
+
 void CEngineBrCtl::EngineRestarted()
     {
+    SetFullscreen(EFalse);
     iInput->Reset();
     iPage->Clear();
     CreateView();
@@ -153,6 +186,7 @@ void CEngineBrCtl::EngineRestarted()
 void CEngineBrCtl::EngineFailed()
     {
     iFailed = ETrue;
+    SetFullscreen(EFalse);
     iPage->Clear();
     HandleProgress(EFalse, 100);
     ReportLoadEvent(TBrCtlDefs::EEventLoadError);
@@ -756,6 +790,8 @@ void CEngineBrCtl::HandleEngineEventL(const TMessage& aMessage, const CEngineTex
         HandleProgress(args[0], args[1]);
         break;
     case EDialog:
+        // It opens in a window of the browser.
+        LeaveFullscreen();
         RunDialogL(args[0], args[1], args[2], aTexts);
         break;
     case EDialogCancelled:
@@ -769,6 +805,9 @@ void CEngineBrCtl::HandleEngineEventL(const TMessage& aMessage, const CEngineTex
             TKeyEvent escape = { EKeyEscape, EStdKeyEscape, 0, 0 };
             iCoeEnv->SimulateKeyEventL(escape, EEventKey);
             }
+        break;
+    case EFullscreen:
+        SetFullscreen(args[0], args[1]);
         break;
     case EContextMenu:
         ShowContextMenuL(args, aTexts);
@@ -1058,8 +1097,10 @@ void CEngineBrCtl::SetActive(TBool aActive)
 void CEngineBrCtl::SetVisible()
     {
     const TBool visible = iShown && !iInactive && IsVisible();
-    if (visible)
-        iClient->PlacePageGroup();
+    if (!visible)
+        LeaveFullscreen();
+    else
+        iClient->PlacePageGroup(iFullscreen);
     iPage->MakeVisible(visible);
     Channel().Send(EVisible, iView, visible);
     }
@@ -1090,7 +1131,7 @@ void CEngineBrCtl::MoveAddressBar(const TPointerEvent& aEvent, const TPoint& aSc
     const TUint longPress = 500;
     const TAdvancedPointerEvent* advanced = aEvent.AdvancedPointerEvent();
     const TBool first = !advanced || !advanced->PointerNumber();
-    if (aEvent.iType == TPointerEvent::EButton1Down && iGestures && first)
+    if (aEvent.iType == TPointerEvent::EButton1Down && iGestures && first && !iFullscreen)
         {
         iDrag = EDragStarts;
         iDragPoint = aScreen;
@@ -1206,6 +1247,8 @@ void CEngineBrCtl::HandleResourceChange(TInt aType)
     {
     CCoeControl::HandleResourceChange(aType);
     iInput->HandleResourceChange(aType);
+    if (iFullscreen && aType == KEikDynamicLayoutVariantSwitch)
+        SendRect();
     }
 
 TCoeInputCapabilities CEngineBrCtl::InputCapabilities() const

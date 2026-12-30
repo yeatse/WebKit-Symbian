@@ -104,6 +104,7 @@ private:
 
     String engineDescription() const final { return "Symbian MMF"_s; }
     WebCore::FloatSize naturalSize() const final { return m_videoSize; }
+    bool supportsFullscreen() const final { return true; }
     bool hasVideo() const final { return !m_videoSize.isEmpty(); }
     bool hasAudio() const final { return m_hasAudio; }
     void setPageIsVisible(bool) final;

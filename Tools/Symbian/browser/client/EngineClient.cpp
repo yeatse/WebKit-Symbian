@@ -88,7 +88,7 @@ RWindowGroup& CEngineClient::PageGroupL()
     }
 
 // The browser's window is transparent where the page is.
-void CEngineClient::PlacePageGroup()
+void CEngineClient::PlacePageGroup(TBool aInFront)
     {
     RWsSession& ws = CCoeEnv::Static()->WsSession();
     const TInt browser = CCoeEnv::Static()->RootWin().Identifier();
@@ -107,7 +107,9 @@ void CEngineClient::PlacePageGroup()
             else if (groups->At(i) == browser)
                 other = i;
             }
-        if (other >= 0 && own != other + 1)
+        if (other >= 0 && aInFront)
+            iPageGroup.SetOrdinalPosition(own >= 0 && own < other ? other - 1 : other, priority);
+        else if (other >= 0 && own != other + 1)
             iPageGroup.SetOrdinalPosition(own >= 0 && own < other ? other : other + 1, priority);
         }
     delete groups;

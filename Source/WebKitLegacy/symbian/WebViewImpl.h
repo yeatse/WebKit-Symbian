@@ -29,6 +29,7 @@
 #include "SymbianTouchGesture.h"
 #include <WebCore/Document.h>
 #include <WebCore/FloatSize.h>
+#include <WebCore/HTMLMediaElementEnums.h>
 #include <WebCore/IntPoint.h>
 #include <WebCore/IntRect.h>
 #include <WebCore/IntSize.h>
@@ -97,6 +98,8 @@ public:
     void progressChanged(bool isLoading);
     void loadErrorPage(const WebCore::ResourceError&);
     void viewportChanged(const WebCore::ViewportArguments&);
+    void enterFullscreen(WebCore::Element&, WebCore::HTMLMediaElementEnums::VideoFullscreenMode, CompletionHandler<void(WebCore::ExceptionOr<void>)>&& willEnter, CompletionHandler<bool(bool)>&& didEnter);
+    void exitFullscreen(WebCore::Element*, CompletionHandler<void()>&&);
     void attachRootGraphicsLayer(WebCore::GraphicsLayer*);
     void attachViewOverlayGraphicsLayer(WebCore::GraphicsLayer*);
     void scheduleRenderingUpdate();
@@ -150,6 +153,7 @@ private:
     unsigned historyAdditions() const final;
     bool goToHistoryURL(const char*) final;
     void setVisible(bool) final;
+    void leaveFullscreen() final;
     void setFocused(bool) final;
     void setMediaPlaybackRequiresUserGesture(bool) final;
     void handlePointer(PointerEvent, int x, int y) final;
@@ -213,6 +217,8 @@ private:
     // What the reader looks at while the page gets another width.
     WeakPtr<WebCore::Element, WebCore::WeakPtrImplWithEventTargetData> m_readingElement;
     float m_readingFraction { 0 };
+    WeakPtr<WebCore::Element, WebCore::WeakPtrImplWithEventTargetData> m_fullscreenElement;
+    bool m_leftFullscreen { false }; // until the view has its size again
     WebCore::Timer m_renderingUpdateTimer;
     float m_initialScale { 1 };
     float m_minimumScale { 1 };

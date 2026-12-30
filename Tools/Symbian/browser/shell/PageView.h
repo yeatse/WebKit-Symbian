@@ -20,6 +20,8 @@ public:
     // An index, or a negative number.
     virtual TInt PageSelectL(const MDesCArray& aItems, TInt aSelected) = 0;
     virtual void PageDialogClosedL() = 0;
+    // The page takes the whole screen, held sideways for a wide video.
+    virtual void PageFullscreenChangedL(TBool aFullscreen, TBool aLandscape) = 0;
     virtual void PageTouchedL() = 0;
     // The engine does not start any more.
     virtual void PageEngineFailedL() = 0;

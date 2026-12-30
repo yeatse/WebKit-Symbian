@@ -140,6 +140,8 @@ void CPageView::CreateView()
 void CPageView::SetForeground(TBool aForeground)
 {
     iForeground = aForeground;
+    if (!aForeground)
+        Send(ELeaveFullscreen);
     iPage->MakeVisible(aForeground);
     Send(EVisible, aForeground);
 }
@@ -206,6 +208,7 @@ void CPageView::EngineRestarted()
     iInput->Reset();
     iContextMenu->Hide();
     iPage->Clear();
+    TRAP_IGNORE(iObserver.PageFullscreenChangedL(EFalse, EFalse));
     CreateView();
     iObserver.PageProgressChanged(EFalse, 100);
     iObserver.PageDownloadChanged(EFalse, 0, -1);
@@ -218,6 +221,7 @@ void CPageView::EngineFailed()
     iInput->Reset();
     iContextMenu->Hide();
     iPage->Clear();
+    TRAP_IGNORE(iObserver.PageFullscreenChangedL(EFalse, EFalse));
     iObserver.PageProgressChanged(EFalse, 100);
     iObserver.PageDownloadChanged(EFalse, 0, -1);
     TRAP_IGNORE(iObserver.PageEngineFailedL());
@@ -256,6 +260,9 @@ void CPageView::HandleEngineEventL(const TMessage& aMessage, const CEngineTexts&
         break;
     case EFindResult:
         iObserver.PageFoundTextL(args[0]);
+        break;
+    case EFullscreen:
+        iObserver.PageFullscreenChangedL(args[0], args[1]);
         break;
     case EDialog:
         RunDialogL(args[0], args[1], args[2], aTexts);

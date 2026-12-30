@@ -49,7 +49,8 @@ public:
     void AddTouch(const EngineProtocol::TTouch& aTouch);
     // A group for the pages' windows, behind the program's own.
     RWindowGroup& PageGroupL();
-    void PlacePageGroup();
+    // In front of them while the page has the whole screen.
+    void PlacePageGroup(TBool aInFront = EFalse);
     TInt Volume() const { return iState ? iState->iVolume : 0; }
     // Waits until the engine has carried out what was sent, in microseconds,
     // and returns whether it has.

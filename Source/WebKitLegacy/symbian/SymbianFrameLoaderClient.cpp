@@ -28,6 +28,7 @@
 #include "WebViewImpl.h"
 #include <WebCore/AuthenticationChallenge.h>
 #include <WebCore/DocumentLoader.h>
+#include <WebCore/DocumentFullscreen.h>
 #include <WebCore/DocumentPage.h>
 #include <WebCore/LocalFrame.h>
 #include <WebCore/FrameInlines.h>
@@ -48,6 +49,7 @@
 #include <WebCore/ResourceError.h>
 #include <WebCore/ResourceResponse.h>
 #include <WebCore/NavigationAction.h>
+#include <WebCore/NodeDocument.h>
 #include <WebCore/DocumentSecurityOrigin.h>
 #include <WebCore/SecurityOrigin.h>
 #include <WebCore/SubresourceLoader.h>
@@ -194,6 +196,13 @@ void SymbianFrameLoaderClient::dispatchDidStartProvisionalLoad()
     cancelAuthenticationChallenge();
     if (isMainFrame())
         m_view.client().cancelAuthenticationChallenge(0);
+    if (RefPtr document = m_frame->document()) {
+        if (RefPtr element = protect(document->fullscreen())->fullscreenElement()) {
+            m_view.exitFullscreen(element.get(), [element] {
+                protect(protect(element->document())->fullscreen())->didExitFullscreen([](auto) { });
+            });
+        }
+    }
     // A provisional navigation invalidates a gesture even when initiated by JS.
     m_view.cancelTouches();
 }

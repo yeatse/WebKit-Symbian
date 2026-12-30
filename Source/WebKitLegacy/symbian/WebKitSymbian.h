@@ -181,6 +181,9 @@ public:
     // when its transparent video holes appear or are all gone: the window
     // must then let what is under it show through its surface's alpha.
     virtual void setVideoUnderlayVisible(bool) { }
+    // An element of the page fills the view, or no longer does: give the view the
+    // whole screen meanwhile, held sideways for a wide video.
+    virtual void didChangeFullscreen(bool /* fullscreen */, bool /* landscape */) { }
 
 protected:
     ~WebViewClient() = default;
@@ -324,6 +327,7 @@ public:
 
     // A hidden page stops animating, and its videos leave the screen.
     virtual void setVisible(bool) = 0;
+    virtual void leaveFullscreen() { }
     virtual void setFocused(bool) = 0;
     // Audible media and AudioContext start only from a user gesture by
     // default (HTML "allowed to play"). Test harnesses may lift this.

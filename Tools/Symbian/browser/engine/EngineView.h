@@ -89,6 +89,7 @@ private:
     WebKitSymbian::WebView* createWindow(bool) final;
     void showWindow() final;
     void closeWindow() final;
+    void didChangeFullscreen(bool, bool) final;
     int runSelectPopup(const WebKitSymbian::Text*, int, int) final;
     void didPressLinkOrImage(int, int, WebKitSymbian::Text, WebKitSymbian::Text) final;
     void didPressEditableText(int, int, unsigned) final;

@@ -55,6 +55,7 @@
 #include <WebCore/CookieJar.h>
 #include <WebCore/CookieJarDB.h>
 #include <WebCore/DocumentLoader.h>
+#include <WebCore/DocumentFullscreen.h>
 #include <WebCore/DocumentPage.h>
 #include <WebCore/DOMTimer.h>
 #include <WebCore/DocumentView.h>
@@ -83,7 +84,9 @@
 #include <WebCore/LocalFrameView.h>
 #include <WebCore/GraphicsContext.h>
 #include <WebCore/GraphicsLayer.h>
+#include <WebCore/HTMLFrameOwnerElement.h>
 #include <WebCore/HTMLInputElement.h>
+#include <WebCore/HTMLVideoElement.h>
 #include <WebCore/HTMLFormControlElement.h>
 #include <WebCore/HandleUserInputEventResult.h>
 #include <WebCore/ScrollingCoordinatorTypes.h>
@@ -124,6 +127,7 @@
 #include <WebCore/SocketProvider.h>
 #include <WebCore/SubstituteData.h>
 #include <WebCore/TextIterator.h>
+#include <WebCore/TypedElementDescendantIteratorInlines.h>
 #include <WebCore/TextureMapper.h>
 #include <WebCore/TextureMapperLayer.h>
 #include <WebCore/UserContentController.h>
@@ -569,6 +573,7 @@ WebViewImpl::WebViewImpl(WebViewClient& client, int width, int height)
     // Direct Page construction uses WebCore's disabled storage defaults,
     // even though the Legacy storage namespace is supplied above.
     settings.setLocalStorageEnabled(true);
+    settings.setFullScreenEnabled(true);
     settings.setSessionStorageEnabled(true);
 #if ENABLE(WEBGL)
     // This port creates Page directly; WebCore defaults WebGL to disabled.
@@ -982,7 +987,7 @@ void WebViewImpl::setSize(int width, int height)
     if (LocalFrameView* view = m_page->localMainFrame()->view())
         view->resize(m_size);
     // The split view keyboard changes only the height, and keeps the zoom.
-    if (widthChanged)
+    if (std::exchange(m_leftFullscreen, false) || widthChanged || m_fullscreenElement)
         updateLayoutSize();
     invalidate(IntRect(IntPoint(), m_size));
 }
@@ -1020,6 +1025,8 @@ void WebViewImpl::updateLayoutSize()
     m_initialScale = attributes.initialScale;
     m_minimumScale = attributes.minimumScale;
     m_maximumScale = attributes.maximumScale;
+    if (m_fullscreenElement)
+        m_minimumScale = m_maximumScale = m_initialScale;
     // Scaling restyles the whole page, so it waits until the document that
     // asked for it has settled in.
     m_scaleTimer.startOneShot(0_s);
@@ -1042,7 +1049,7 @@ void WebViewImpl::rememberReadingPosition()
 {
     LocalFrame* frame = m_page->localMainFrame();
     LocalFrameView* view = frame->view();
-    if (m_readingElement || !view || !frame->document() || m_size.isEmpty() || !view->scrollPosition().y())
+    if (m_readingElement || m_fullscreenElement || !view || !frame->document() || m_size.isEmpty() || !view->scrollPosition().y())
         return;
     IntPoint point = view->windowToContents(IntPoint(m_size.width() / 2, m_size.height() / readingLine));
     auto hit = frame->eventHandler().hitTestResultAtPoint(point, { HitTestRequest::Type::ReadOnly, HitTestRequest::Type::Active,
@@ -1071,6 +1078,9 @@ void WebViewImpl::rememberReadingPosition()
 
 void WebViewImpl::restoreReadingPosition()
 {
+    // It waits for the end of the full screen.
+    if (m_fullscreenElement)
+        return;
     RefPtr element = std::exchange(m_readingElement, nullptr).get();
     LocalFrame* frame = m_page->localMainFrame();
     if (!element || &element->document() != frame->document())
@@ -1349,6 +1359,54 @@ PageIdentifier WebViewImpl::pageIdentifier() const
 void WebViewImpl::setVisible(bool visible)
 {
     m_page->setIsVisible(visible);
+}
+
+static bool showsWideVideo(Element& element)
+{
+    RefPtr video = dynamicDowncast<HTMLVideoElement>(element);
+    if (RefPtr frame = dynamicDowncast<HTMLFrameOwnerElement>(element)) {
+        if (RefPtr document = frame->contentDocument())
+            video = descendantsOfType<HTMLVideoElement>(*document).first();
+    } else if (!video)
+        video = descendantsOfType<HTMLVideoElement>(element).first();
+    return video && video->videoWidth() >= video->videoHeight();
+}
+
+void WebViewImpl::enterFullscreen(Element& element, HTMLMediaElementEnums::VideoFullscreenMode mode, CompletionHandler<void(ExceptionOr<void>)>&& willEnter, CompletionHandler<bool(bool)>&& didEnter)
+{
+    rememberReadingPosition();
+    auto result = protect(protect(element.document())->fullscreen())->willEnterFullscreen(element, mode);
+    const bool entered = !result.hasException();
+    willEnter(WTF::move(result));
+    if (!entered) {
+        didEnter(false);
+        return;
+    }
+    m_fullscreenElement = element;
+    updateLayoutSize();
+    m_client.didChangeFullscreen(true, showsWideVideo(element));
+    didEnter(true);
+}
+
+void WebViewImpl::exitFullscreen(Element* element, CompletionHandler<void()>&& completionHandler)
+{
+    // The element given can be the frame that holds the one that was entered.
+    RefPtr entered = std::exchange(m_fullscreenElement, nullptr).get();
+    if (!entered)
+        entered = element;
+    if (entered)
+        protect(protect(entered->document())->fullscreen())->willExitFullscreen();
+    completionHandler();
+    m_leftFullscreen = true;
+    // This also returns to the reading position.
+    updateLayoutSize();
+    m_client.didChangeFullscreen(false, false);
+}
+
+void WebViewImpl::leaveFullscreen()
+{
+    if (RefPtr element = m_fullscreenElement.get())
+        protect(protect(element->document())->fullscreen())->fullyExitFullscreen();
 }
 
 void WebViewImpl::setFocused(bool focused)

@@ -127,6 +127,10 @@ private:
     void setNeedsOneShotDrawingSynchronization() final { }
     void triggerRenderingUpdate() final;
 
+    bool supportsFullScreenForElement(const WebCore::Element&, bool) final { return true; }
+    void enterFullScreenForElement(WebCore::Element&, WebCore::HTMLMediaElementEnums::VideoFullscreenMode, CompletionHandler<void(WebCore::ExceptionOr<void>)>&& willEnterFullscreen, CompletionHandler<bool(bool)>&& didEnterFullscreen) final;
+    void exitFullScreenForElement(WebCore::Element*, CompletionHandler<void()>&&) final;
+
 #if ENABLE(ORIENTATION_EVENTS)
     WebCore::IntDegrees deviceOrientation() const final { return 0; }
 #endif

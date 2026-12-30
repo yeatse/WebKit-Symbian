@@ -288,6 +288,16 @@ bool SymbianChromeClient::allowsAcceleratedCompositing() const { return m_view.a
 void SymbianChromeClient::attachRootGraphicsLayer(LocalFrame&, GraphicsLayer* layer) { m_view.attachRootGraphicsLayer(layer); }
 void SymbianChromeClient::attachViewOverlayGraphicsLayer(GraphicsLayer* layer) { m_view.attachViewOverlayGraphicsLayer(layer); }
 
+void SymbianChromeClient::enterFullScreenForElement(Element& element, HTMLMediaElementEnums::VideoFullscreenMode mode, CompletionHandler<void(ExceptionOr<void>)>&& willEnterFullscreen, CompletionHandler<bool(bool)>&& didEnterFullscreen)
+{
+    m_view.enterFullscreen(element, mode, WTF::move(willEnterFullscreen), WTF::move(didEnterFullscreen));
+}
+
+void SymbianChromeClient::exitFullScreenForElement(Element* element, CompletionHandler<void()>&& completionHandler)
+{
+    m_view.exitFullscreen(element, WTF::move(completionHandler));
+}
+
 RefPtr<ColorChooser> SymbianChromeClient::createColorChooser(ColorChooserClient&, const Color&) { return nullptr; }
 RefPtr<DataListSuggestionPicker> SymbianChromeClient::createDataListSuggestionPicker(DataListSuggestionsClient&) { return nullptr; }
 RefPtr<DateTimeChooser> SymbianChromeClient::createDateTimeChooser(DateTimeChooserClient&) { return nullptr; }

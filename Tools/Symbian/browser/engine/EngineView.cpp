@@ -168,6 +168,9 @@ void CEngineView::HandleMessageL(const TMessage& aMessage, const CEngineTexts& a
     case EVisible:
         SetVisible(args[0]);
         break;
+    case ELeaveFullscreen:
+        iWebView->leaveFullscreen();
+        break;
     case EPointer:
         HandlePointer(args);
         break;
@@ -720,6 +723,12 @@ void CEngineView::closeWindow()
 {
     if (!iClosing)
         iProcess.Channel().Send(ECloseWindow, iIdentifier);
+}
+
+void CEngineView::didChangeFullscreen(bool aFullscreen, bool aLandscape)
+{
+    if (!iClosing)
+        iProcess.Channel().Send(EFullscreen, iIdentifier, aFullscreen, aLandscape);
 }
 
 int CEngineView::runSelectPopup(const Text* aItems, int aCount, int aSelected)

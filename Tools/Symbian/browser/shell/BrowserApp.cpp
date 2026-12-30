@@ -343,6 +343,7 @@ private:
     void PageDownloadChanged(TBool aActive, TInt aReceivedKilobytes, TInt aTotalKilobytes) override;
     TInt PageSelectL(const MDesCArray& aItems, TInt aSelected) override;
     void PageDialogClosedL() override;
+    void PageFullscreenChangedL(TBool aFullscreen, TBool aLandscape) override;
     void PageTouchedL() override;
     void PageEngineFailedL() override;
 
@@ -365,6 +366,8 @@ private:
     TBuf<96> iDownloadStatus;
     TBuf<KFindMaxLength> iFindText;
     TBool iFullscreen { EFalse };
+    TBool iPageFullscreen { EFalse }; // a video, without the softkeys
+    TAppUiOrientation iOrientation { EAppUiOrientationUnspecified }; // before it
     TBool iImagesEnabled { ETrue };
     TBool iDesktopSite { EFalse };
     TInt iProgress { 0 };
@@ -669,6 +672,10 @@ void CBrowserAppUi::LayoutControls()
 {
     if (iClosing)
         return;
+    if (iPageFullscreen) {
+        iPage->SetPageRect(TRect(iCoeEnv->ScreenDevice()->SizeInPixels()));
+        return;
+    }
     TRect rect = ApplicationRect();
     iSoftkeys->SetBoundingRect(rect);
     iSoftkeys->ReduceRect(rect);
@@ -994,6 +1001,24 @@ void CBrowserAppUi::SetFullscreenL(TBool aOn)
     }
     LayoutControls();
     FocusPageL();
+}
+
+void CBrowserAppUi::PageFullscreenChangedL(TBool aFullscreen, TBool aLandscape)
+{
+    if (iClosing || iPageFullscreen == aFullscreen)
+        return;
+    if (aFullscreen) {
+        SuggestL(nullptr);
+        FocusPageL();
+        iOrientation = Orientation();
+    }
+    iPageFullscreen = aFullscreen;
+    iUrlBar->MakeVisible(!aFullscreen && !iFullscreen);
+    iSoftkeys->MakeVisible(!aFullscreen);
+    const TAppUiOrientation orientation = aFullscreen && aLandscape ? EAppUiOrientationLandscape : iOrientation;
+    if (orientation != Orientation())
+        SetOrientationL(orientation);
+    LayoutControls();
 }
 
 void CBrowserAppUi::ShowFindDialogL()

@@ -8,6 +8,7 @@
 #include "PageInput.h"
 #include "PageWindow.h"
 
+#include <aknappui.h>
 #include <brctlinterface.h>
 
 class CAknPopupList;
@@ -147,6 +148,8 @@ private:
     void CreateView();
     void SetVisible();
     TRect PageRect() const;
+    void SetFullscreen(TBool aFullscreen, TBool aLandscape = EFalse);
+    void LeaveFullscreen();
     void ReportLoadEvent(TBrCtlDefs::TBrCtlLoadEvent aEvent, TUint aSize = 0);
     void ReportTitle();
     HBufC* PaneTitleLC();
@@ -228,6 +231,8 @@ private:
     RPointerArray<TBrCtlSubscribeTo> iSubscribeTo;
     RPointerArray<TBrCtlWmlServiceOption> iWmlOptions;
 
+    TBool iFullscreen;
+    CAknAppUiBase::TAppUiOrientation iOrientation; // before the full screen
     TBool iShown;
     TBool iInactive;
     };

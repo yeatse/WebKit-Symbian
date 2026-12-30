@@ -14,7 +14,7 @@
 namespace EngineProtocol {
 
 // Also the minor version of brwebkit.exe, by which a browser knows it.
-const TInt KVersion = 11;
+const TInt KVersion = 12;
 const TInt KQueueSlots = 64;
 const TInt KMessageTextLength = 108;
 const TInt KMessageArguments = 8;
@@ -83,6 +83,7 @@ enum TCommand {
     ESetCacheSize, // bytes
     ELinkCommand, // for the link of the last EContextMenu: TLinkCommand
     ESaveImage, // that of the last EContextMenu; text: path
+    ELeaveFullscreen,
     ESync, // sequence
     EExit
 };
@@ -114,6 +115,7 @@ enum TEvent {
     // the image, or nothing; for a field 1 << EditCommand of each command. Our
     // own browser gets the names of the commands last.
     EContextMenu,
+    EFullscreen, // whether the page wants the whole screen, and that held sideways
     EFindResult // matches
 };
 
