@@ -4,6 +4,7 @@
 #define ENGINE_BRCTL_H
 
 #include "EngineClient.h"
+#include "PageImage.h"
 #include "PageInput.h"
 #include "PageWindow.h"
 
@@ -33,11 +34,26 @@ public:
         ELink = 1,
         EFieldCutCopy,
         EFieldCutCopyPaste,
-        EFieldPaste
+        EFieldPaste,
+        EImage = 7,
+        EImageLink = 9
         };
     virtual void ShowMenuL(TInt aMenu, const TPoint& aPosition, const TDesC& aText) = 0;
     virtual void Reserved(TInt) = 0;
     virtual void SendL(TInt aType, const TDesC& aUrl) = 0;
+    };
+
+// The browser window's address bar, which gives its place to the page while a
+// finger moves the page. No public header has it; the order is that of its
+// virtual function table, of which more follows.
+class MGestureObserver
+    {
+public:
+    enum TDirection { EDown = 1, EUp };
+    // Moves the bar and the page by the change of aY since the last call. In
+    // the other direction, or after zero, it only takes the position.
+    virtual TInt HandleDrag(TInt aDirection, TInt aX, TInt aY) = 0;
+    virtual TInt ShowPage(TInt aReserved, TBool aHideBar) = 0;
     };
 
 class CEngineBrCtl : public CBrCtlInterface, public MEngineView, public MPageWindowObserver
@@ -64,6 +80,7 @@ public:
     void SetActive(TBool aActive);
     void SetHistoryObserver(MHistoryObserver* aObserver);
     void SetContextMenuObserver(MContextMenuObserver* aObserver);
+    void SetGestureObserver(MGestureObserver* aObserver) { iGestures = aObserver; }
     void LoadHistoryUrl(const TDesC8& aUrl);
     void SetCacheSize(TInt aBytes);
 
@@ -143,6 +160,9 @@ private:
     TBool RunDialogL(TInt aDialog, TInt aKind, TInt aArgument, const CEngineTexts& aTexts);
     void AlertL(const TDesC& aMessage);
     void ShowContextMenuL(const TInt32* aArguments, const CEngineTexts& aTexts);
+    void MoveAddressBar(const TPointerEvent& aEvent, const TPoint& aScreen);
+    void SaveImageL();
+    void SendImageL();
     void HandleDownloadFinishedL(TInt aIdentifier, TInt aFailure, TInt aError);
 
     // MEngineView
@@ -191,6 +211,12 @@ private:
     TBool iAwaitingContent;
     MHistoryObserver* iHistory;
     MContextMenuObserver* iContextMenus;
+    CPageImage* iImage;
+    MGestureObserver* iGestures;
+    enum { ENoDrag, EDragStarts, EDragMoves } iDrag;
+    TPoint iDragPoint; // on the screen
+    TUint iDragStart;
+    TInt iBarDirection; // of the last move in this drag
     CAknPopupList* iPopup;
     TBool iHistoryLoad; // of an entry the browser already has
     TInt iPercent;

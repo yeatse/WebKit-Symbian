@@ -159,11 +159,13 @@ private:
     bool lastTapWasOnFocusedEditableElement() const final { return m_lastTapWasOnFocusedEditableElement; }
     void cancelDOMTouches();
     void scrollBy(int dx, int dy) final;
+    bool isAtTop() const final;
     bool handleKey(bool isDown, int windowsKeyCode, Text, unsigned modifiers) final;
     bool canExecuteEditCommand(EditCommand) const final;
     bool executeEditCommand(EditCommand) final;
     void openPressedLink() final;
     void copyPressedLink() final;
+    bool savePressedImage(Text path) final;
     InputType focusedInputType() const final;
     int editableTextLength() const final;
     int maximumEditableTextLength() const final;

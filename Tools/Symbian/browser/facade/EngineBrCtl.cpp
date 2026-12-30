@@ -18,8 +18,11 @@
 #include <fbs.h>
 #include <gulicon.h>
 #include <hal.h>
+#include <cmessagedata.h>
+#include <caknmemoryselectiondialogmultidrive.h>
 #include <driveinfo.h>
 #include <pathinfo.h>
+#include <sendui.h>
 
 using namespace EngineProtocol;
 
@@ -54,6 +57,7 @@ void CEngineBrCtl::ConstructL(CCoeControl* aParent, const TRect& aRect)
     iDownloads = CEngineDownloads::OpenL(*iClient);
     iDownloads->AddControlL(*this);
     iInput = CPageInput::NewL(*this, *iClient);
+    iImage = new (ELeave) CPageImage(*iClient);
     iUrl = KNullDesC().AllocL();
     iTitle = KNullDesC().AllocL();
     iFind = KNullDesC().AllocL();
@@ -95,6 +99,7 @@ CEngineBrCtl::~CEngineBrCtl()
     delete iUrl;
     delete iTitle;
     User::Free(iLink);
+    delete iImage;
     delete iFind;
     iZoomLevels.Close();
     iSubscribeTo.Close();
@@ -230,6 +235,9 @@ void CEngineBrCtl::RemoveCommandObserver(MBrCtlCommandObserver* aObserver)
 // Of the browser's link menu and Clear privacy data; the public header lacks them.
 const TInt KCommandOpenUrlInNewWindow = 71;
 const TInt KCommandCopyUrl = 72;
+const TInt KCommandViewImage = 79;
+const TInt KCommandSaveImage = 80;
+const TInt KCommandSendImage = 81;
 const TInt KCommandClearStorage = 82;
 const TInt KCommandClearCookies = 85;
 
@@ -296,6 +304,15 @@ void CEngineBrCtl::HandleCommandL(TInt aCommand)
     case TBrCtlDefs::ECommandSmartLinkSendMessage:
         if (iContextMenus && iLink)
             iContextMenus->SendL(0, *iLink);
+        break;
+    case KCommandViewImage:
+        iImage->ViewL();
+        break;
+    case KCommandSaveImage:
+        SaveImageL();
+        break;
+    case KCommandSendImage:
+        SendImageL();
         break;
     case TBrCtlDefs::ECommandCopyText:
         Channel().Send(EEditCommand, iView, EEditCopy);
@@ -868,12 +885,48 @@ void CEngineBrCtl::ShowContextMenuL(const TInt32* aArguments, const CEngineTexts
         return;
     TInt menu = MContextMenuObserver::ELink;
     if (aArguments[0] == ELinkMenu)
+        {
         SetText(iLink, aTexts.At(0));
+        iImage->SetL(iView, aTexts.At(1));
+        if (aTexts.At(1).Length())
+            menu = aTexts.At(0).Length() ? MContextMenuObserver::EImageLink : MContextMenuObserver::EImage;
+        }
     else if (!(aArguments[3] & 1 << EEditCopy))
         menu = MContextMenuObserver::EFieldPaste;
     else
         menu = MContextMenuObserver::EFieldCutCopyPaste;
     iContextMenus->ShowMenuL(menu, iPage->PositionRelativeToScreen() + TPoint(aArguments[1], aArguments[2]), KNullDesC);
+    }
+
+// The browser tells that it was saved unless this leaves.
+void CEngineBrCtl::SaveImageL()
+    {
+    if (!iImage->FileName().Length())
+        User::Leave(KErrNotFound);
+    CAknMemorySelectionDialogMultiDrive* dialog = CAknMemorySelectionDialogMultiDrive::NewL(ECFDDialogTypeSave, 0, EFalse,
+        AknCommonDialogsDynMem::EMemoryTypePhone | AknCommonDialogsDynMem::EMemoryTypeInternalMassStorage | AknCommonDialogsDynMem::EMemoryTypeMMCExternal);
+    CleanupStack::PushL(dialog);
+    TDriveNumber drive = EDriveC;
+    TFileName path;
+    if (dialog->ExecuteL(drive, &path, NULL) == CAknCommonDialogsBase::ERightSoftkey)
+        User::Leave(KErrCancel);
+    CleanupStack::PopAndDestroy(dialog);
+    path.Append(PathInfo::ImagesPath());
+    BaflUtils::EnsurePathExistsL(iCoeEnv->FsSession(), path);
+    path.Append(iImage->FileName());
+    User::LeaveIfError(CApaApplication::GenerateFileName(iCoeEnv->FsSession(), path));
+    iImage->SaveL(path);
+    }
+
+void CEngineBrCtl::SendImageL()
+    {
+    TFileName path;
+    iImage->SaveTemporaryL(path);
+    CMessageData* message = CMessageData::NewLC();
+    message->AppendAttachmentL(path);
+    CSendUi* send = CSendUi::NewLC();
+    send->ShowQueryAndSendL(message);
+    CleanupStack::PopAndDestroy(2, message);
     }
 
 // Shows a dialog the engine waits for, and replies whatever happens.
@@ -1013,9 +1066,69 @@ void CEngineBrCtl::SetVisible()
 
 void CEngineBrCtl::HandlePagePointer(const TPointerEvent& aEvent)
     {
-    iInput->HandlePointer(aEvent);
+    // The window can move with the finger, so its own positions lag behind.
+    const TPoint screen = aEvent.iParentPosition;
+    MoveAddressBar(aEvent, screen);
+    iInput->HandlePointer(aEvent, screen - iPage->Position());
     if (aEvent.iType == TPointerEvent::EButton1Down)
         TakeFocus();
+    if (iDrag == ENoDrag && iBarDirection)
+        {
+        // No bar stays halfway.
+        const TInt direction = iBarDirection;
+        iBarDirection = 0;
+        iGestures->ShowPage(0, direction == MGestureObserver::EUp);
+        }
+    }
+
+// A drag upwards first takes the address bar away, and one downwards brings it
+// back at the top of the page. As the page moves along, the finger rests on it.
+void CEngineBrCtl::MoveAddressBar(const TPointerEvent& aEvent, const TPoint& aScreen)
+    {
+    // More than what the engine takes for a tap or a long press
+    const TInt slop = 9;
+    const TUint longPress = 500;
+    const TAdvancedPointerEvent* advanced = aEvent.AdvancedPointerEvent();
+    const TBool first = !advanced || !advanced->PointerNumber();
+    if (aEvent.iType == TPointerEvent::EButton1Down && iGestures && first)
+        {
+        iDrag = EDragStarts;
+        iDragPoint = aScreen;
+        iDragStart = User::NTickCount();
+        return;
+        }
+    if (aEvent.iType != TPointerEvent::EDrag || !first)
+        {
+        iDrag = ENoDrag;
+        return;
+        }
+    if (iDrag == ENoDrag)
+        return;
+    const TPoint moved = aScreen - iDragPoint;
+    if (iDrag == EDragStarts)
+        {
+        if (Abs(moved.iX) < slop && Abs(moved.iY) < slop)
+            return;
+        if (Abs(moved.iX) >= Abs(moved.iY) || User::NTickCount() - iDragStart > longPress)
+            {
+            iDrag = ENoDrag;
+            return;
+            }
+        iDrag = EDragMoves;
+        iDragPoint.iY += moved.iY < 0 ? -slop : slop;
+        }
+    const TInt distance = aScreen.iY - iDragPoint.iY;
+    iDragPoint = aScreen;
+    if (!distance || (distance > 0 && iClient->State().iScrolled & 1 << (iView & 31)))
+        return;
+    const MGestureObserver::TDirection direction = distance < 0 ? MGestureObserver::EUp : MGestureObserver::EDown;
+    const TInt base = 0x10000;
+    const TInt before = PositionRelativeToScreen().iY;
+    iGestures->HandleDrag(MGestureObserver::EDown, aScreen.iX, 0);
+    iGestures->HandleDrag(direction, aScreen.iX, base);
+    iGestures->HandleDrag(direction, aScreen.iX, base + distance);
+    if (PositionRelativeToScreen().iY != before)
+        iBarDirection = direction;
     }
 
 void CEngineBrCtl::MakeVisible(TBool aVisible)

@@ -4,6 +4,7 @@
 #include <aknedstsobs.h>
 #include <coeaui.h>
 #include <coemain.h>
+#include <eikappui.h>
 #include <eikon.hrh>
 #include <txtfrmat.h>
 
@@ -178,13 +179,13 @@ TUint32 CPageInput::PointerTime() const
     return I64LOW(time.Int64() / 1000);
     }
 
-void CPageInput::HandlePointer(const TPointerEvent& aEvent)
+void CPageInput::HandlePointer(const TPointerEvent& aEvent, const TPoint& aPosition)
     {
     const TAdvancedPointerEvent* advanced = aEvent.AdvancedPointerEvent();
     const TInt pointer = advanced ? advanced->PointerNumber() : 0;
     if (pointer < 0 || pointer >= KMaximumPointers)
         return;
-    const TInt32 position = PackPoint(aEvent.iPosition.iX, aEvent.iPosition.iY);
+    const TInt32 position = PackPoint(aPosition.iX, aPosition.iY);
     TTouch touch;
     touch.iType = aEvent.iType;
     touch.iView = iView;
@@ -349,7 +350,8 @@ void CPageInput::ReportEditorEventL(TInt aEvent)
         static_cast<CAknEdwinState*>(iEditorState)->ReportAknEdStateEventL(MAknEdStateObserver::EAknEdwinStateEvent(aEvent));
     }
 
-// Keeps the caret in view as the split view input opens over the page.
+// Keeps the caret in view as the split view input opens over the page. Many
+// pages move a field to their top themselves, so it scrolls only if it has to.
 void CPageInput::RevealCaret()
     {
     if (!iEditable)
@@ -357,9 +359,20 @@ void CPageInput::RevealCaret()
     iUnsynchronized = iEditorStale = ETrue;
     const TState& state = State();
     const TInt margin = 16;
-    const TInt height = iControl.Size().iHeight;
-    if (state.iCaretY < margin || state.iCaretY + state.iCaretHeight > height - margin)
-        Channel().Send(EScrollBy, iView, 0, state.iCaretY - Max(margin, (height - state.iCaretHeight) / 2));
+    TInt height = iControl.Size().iHeight;
+    if (iSplitInput)
+        {
+        // The part of the screen above the input
+        const TRect client = static_cast<CEikAppUi*>(CCoeEnv::Static()->AppUi())->ClientRect();
+        const TInt visible = client.iBr.iY - iControl.PositionRelativeToScreen().iY;
+        if (visible > 0)
+            height = Min(height, visible);
+        }
+    const TInt bottom = state.iCaretY + state.iCaretHeight;
+    if (state.iCaretY < 0)
+        Channel().Send(EScrollBy, iView, 0, state.iCaretY - margin);
+    else if (bottom > height)
+        Channel().Send(EScrollBy, iView, 0, bottom + margin - height);
     }
 
 void CPageInput::SendComposition(TInt aCommand, const TDesC& aText, TInt aCursor)

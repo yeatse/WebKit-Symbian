@@ -143,7 +143,6 @@ typedef TInt (*TExtensionFunction)(CEngineExtension*, TInt, TInt, TInt);
         return gMode == ERom ? reinterpret_cast<TExtensionFunction>(RomExport(ordinal))(aThis, a1, a2, a3) : 0; \
         }
 
-IGNORED(54, 54) // SetGestureObserver
 IGNORED(61, 61)
 IGNORED(62, 62)
 IGNORED(68, 68)
@@ -152,6 +151,15 @@ IGNORED(70, 70)
 IGNORED(75, 75)
 IGNORED(77, 77)
 IGNORED(78, 78)
+
+// SetGestureObserver, with a rectangle that the observer moves itself
+extern "C" EXPORT_C TInt ord54(CEngineExtension* aThis, TInt a1, TInt a2, TInt a3)
+    {
+    if (gMode == ERom)
+        return reinterpret_cast<TExtensionFunction>(RomExport(54))(aThis, a1, a2, a3);
+    aThis->iControl.SetGestureObserver(reinterpret_cast<MGestureObserver*>(a1));
+    return 0;
+    }
 
 // SetContextMenuObserver
 extern "C" EXPORT_C TInt ord58(CEngineExtension* aThis, TInt a1, TInt a2, TInt a3)

@@ -209,6 +209,16 @@ void CEngineView::HandleMessageL(const TMessage& aMessage, const CEngineTexts& a
         else if (args[0] == ECopyLink)
             iWebView->copyPressedLink();
         break;
+    case ESaveImage:
+        if (!iWebView->savePressedImage(ToText(text))) {
+            BrowserLog("view %d: image not saved", iIdentifier);
+            RFs fs;
+            if (fs.Connect() == KErrNone) {
+                fs.Delete(text);
+                fs.Close();
+            }
+        }
+        break;
     case EFindText:
         iProcess.Channel().Send(EFindResult, iIdentifier, iWebView->findText(ToText(text), args[0]));
         break;
@@ -453,6 +463,7 @@ void CEngineView::DrawFrame()
         } else
             iDirty.Clear();
     }
+    iProcess.SetScrolled(iIdentifier, !iWebView->isAtTop());
     if (iCommitted) {
         iCommitted = EFalse;
         iProcess.Channel().Send(EDisplayed, iIdentifier);
@@ -718,17 +729,22 @@ int CEngineView::runSelectPopup(const Text* aItems, int aCount, int aSelected)
     return iProcess.RunDialog(iIdentifier, ESelect, aItems, aCount, aSelected, 0, reply) - 1;
 }
 
-void CEngineView::didPressLink(int aX, int aY, Text aUrl)
+void CEngineView::didPressLinkOrImage(int aX, int aY, Text aUrl, Text aImageFileName)
 {
     if (iClosing)
         return;
     iProcess.Channel().SendText(iIdentifier, ToDesC(aUrl));
+    iProcess.Channel().SendText(iIdentifier, ToDesC(aImageFileName));
     if (iProcess.Client() == EOwnBrowser) {
-        HBufC* label = nullptr;
-        TRAP_IGNORE(label = CopyLinkLabelL());
-        _LIT(KCopyLink, "Copy link");
-        iProcess.Channel().SendText(iIdentifier, label ? static_cast<const TDesC&>(*label) : KCopyLink());
-        delete label;
+        static const TText* const defaults[] = { _S("View image"), _S("Save image"), _S("Copy link") };
+        for (PressLabel which : { PressLabel::ViewImage, PressLabel::SaveImage, PressLabel::CopyLink }) {
+            if (!(which == PressLabel::CopyLink ? aUrl : aImageFileName).length)
+                continue;
+            HBufC* label = nullptr;
+            TRAP_IGNORE(label = PressLabelL(which));
+            iProcess.Channel().SendText(iIdentifier, label ? TPtrC(*label) : TPtrC(defaults[static_cast<int>(which)]));
+            delete label;
+        }
     }
     iProcess.Channel().Send(EContextMenu, iIdentifier, ELinkMenu, aX, aY);
 }

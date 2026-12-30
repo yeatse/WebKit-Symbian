@@ -1,6 +1,5 @@
 #include "PageView.h"
 
-#include "ContextMenu.h"
 #include "Localized.h"
 #include "browser_ui.rsg"
 
@@ -102,7 +101,8 @@ void CPageView::ConstructL()
     iInput = CPageInput::NewL(*this, *iClient);
     iView = iClient->AddViewL(*this);
     iInput->SetView(iView);
-    iContextMenu = new (ELeave) CContextMenu(Channel(), iView);
+    iContextMenu = new (ELeave) CContextMenu(*this);
+    iImage = new (ELeave) CPageImage(*iClient);
     CreateView();
     ActivateL();
 }
@@ -116,6 +116,7 @@ CPageView::~CPageView()
         iClient->RemoveView(iView);
     }
     delete iContextMenu;
+    delete iImage;
     delete iInput;
     delete iPage;
     if (iClient)
@@ -267,6 +268,8 @@ void CPageView::HandleEngineEventL(const TMessage& aMessage, const CEngineTexts&
         }
         break;
     case EContextMenu:
+        if (args[0] == ELinkMenu)
+            iImage->SetL(iView, aTexts.At(1));
         iContextMenu->ShowL(iPage->PositionRelativeToScreen() + TPoint(args[1], args[2]), args[0], args[3], aTexts);
         break;
     case EDownloadStarted:
@@ -280,6 +283,35 @@ void CPageView::HandleEngineEventL(const TMessage& aMessage, const CEngineTexts&
         ShowDownloadResultL(args[1], args[2], aTexts.At(0), aTexts.At(1));
         break;
     }
+}
+
+void CPageView::ContextMenuCommandL(TInt aCommand)
+{
+    switch (aCommand) {
+    case MContextMenuObserver::EViewImage:
+        iImage->ViewL();
+        break;
+    case MContextMenuObserver::ESaveImage:
+        SaveImageL();
+        break;
+    case MContextMenuObserver::ECopyLink:
+        Channel().Send(ELinkCommand, iView, EngineProtocol::ECopyLink);
+        break;
+    default:
+        Channel().Send(EEditCommand, iView, aCommand - EFieldCommand);
+        break;
+    }
+}
+
+void CPageView::SaveImageL()
+{
+    CDesCArrayFlat* path = new (ELeave) CDesCArrayFlat(1);
+    CleanupStack::PushL(path);
+    if (ChooseDestinationL(iImage->FileName(), *path)) {
+        iImage->SaveL((*path)[0]);
+        ShowDownloadResultL(0, KErrNone, (*path)[0], KNullDesC);
+    }
+    CleanupStack::PopAndDestroy(path);
 }
 
 // Dialogs
@@ -440,7 +472,7 @@ void CPageView::HandlePagePointer(const TPointerEvent& aEvent)
 {
     if (aEvent.iType == TPointerEvent::EButton1Down)
         TRAP_IGNORE(iObserver.PageTouchedL());
-    iInput->HandlePointer(aEvent);
+    iInput->HandlePointer(aEvent, aEvent.iPosition);
 }
 
 void CPageView::FocusChanged(TDrawNow)

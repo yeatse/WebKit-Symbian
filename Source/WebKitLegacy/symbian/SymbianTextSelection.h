@@ -75,6 +75,7 @@ public:
     // That was pressed last.
     void openLink();
     void copyLink();
+    bool saveImage(const String& path);
 
     void appendTouchRects(Function<void(const WebCore::IntRect&)>&&) const;
 
@@ -93,8 +94,8 @@ private:
     bool mouseEvent(WebCore::PageOverlay&, const WebCore::PlatformMouseEvent&) final { return false; }
 
     void pressTimerFired();
-    // Whether the press is on a link of the web.
-    bool pressLink(WebCore::Element*);
+    // Whether the press is on a link of the web or an image.
+    bool pressLinkOrImage(WebCore::Element* link, WebCore::Element* image);
     void autoScrollTimerFired();
     void dragTo(const WebCore::IntPoint&);
     void finishDrag();
@@ -122,6 +123,7 @@ private:
     bool m_selecting { false };
     WeakPtr<WebCore::LocalFrame> m_linkFrame;
     URL m_link;
+    WeakPtr<WebCore::Element, WebCore::WeakPtrImplWithEventTargetData> m_image;
 
     Drag m_drag { Drag::None };
     unsigned m_touchIdentifier { 0 };

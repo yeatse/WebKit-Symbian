@@ -1,4 +1,4 @@
-// The phone's own popup menu for a link or a field.
+// The phone's own popup menu for a link, an image or a field.
 #pragma once
 
 #include "client/EngineChannel.h"
@@ -8,12 +8,17 @@
 
 class CAknStylusPopUpMenu;
 
+class MContextMenuObserver {
+public:
+    enum { EViewImage, ESaveImage, ECopyLink, EFieldCommand }; // and an EditCommand
+    virtual void ContextMenuCommandL(TInt aCommand) = 0;
+};
+
 class CContextMenu final : public CBase, private MEikMenuObserver {
 public:
     ENGINE_CHANNEL_DELETE
-    CContextMenu(CEngineChannel& aChannel, TInt aView)
-        : iChannel(aChannel)
-        , iView(aView)
+    explicit CContextMenu(MContextMenuObserver& aObserver)
+        : iObserver(aObserver)
     {
     }
     ~CContextMenu() { Hide(); }
@@ -27,9 +32,7 @@ private:
     void ProcessCommandL(TInt aCommand) override;
     void SetEmphasis(CCoeControl*, TBool) override { }
 
-    CEngineChannel& iChannel;
-    TInt iView;
-    TInt iCommand { 0 }; // of the engine
+    MContextMenuObserver& iObserver;
     // Stays after it closed, as it reports that from its own code.
     CAknStylusPopUpMenu* iMenu { nullptr };
 };

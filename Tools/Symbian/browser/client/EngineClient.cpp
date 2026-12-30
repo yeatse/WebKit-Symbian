@@ -11,7 +11,6 @@ using namespace EngineProtocol;
 // An engine that dies this often within a minute is not started again.
 const TInt KMaximumRestarts = 3;
 const TInt KRestartWindowSeconds = 60;
-const TInt KSyncTimeout = 400000;
 _LIT(KEngineProgram, "brwebkit.exe");
 
 static CEngineClient* gClient;
@@ -307,16 +306,17 @@ void CEngineClient::HandleMessageL(const TMessage& aMessage, const CEngineTexts&
         }
     }
 
-void CEngineClient::Sync()
+TBool CEngineClient::Sync(TInt aTimeout)
     {
     if (!iReady || !iState)
-        return;
+        return EFalse;
     iChannel->Send(ESync, 0, ++iSyncSequence);
     while (iState->iSynced != iSyncSequence)
         {
-        if (iSync.Wait(KSyncTimeout) != KErrNone)
-            return;
+        if (iSync.Wait(aTimeout) != KErrNone)
+            return EFalse;
         }
+    return ETrue;
     }
 
 void CEngineClient::ReadState(TState& aState) const

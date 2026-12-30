@@ -5,4 +5,5 @@
 #include <e32base.h>
 
 HBufC* EditCommandLabelL(WebKitSymbian::EditCommand);
-HBufC* CopyLinkLabelL();
+enum class PressLabel { ViewImage, SaveImage, CopyLink };
+HBufC* PressLabelL(PressLabel);

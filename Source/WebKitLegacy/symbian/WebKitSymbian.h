@@ -167,9 +167,10 @@ public:
     // A <select> was tapped: show the items and return the chosen index, or
     // -1 if the choice was cancelled.
     virtual int runSelectPopup(const Text* /* items */, int /* count */, int /* selectedIndex */) { return -1; }
-    // A finger rested on a link of the web, at a point of the view. The client
-    // can offer WebView::openPressedLink() and copyPressedLink().
-    virtual void didPressLink(int /* x */, int /* y */, Text /* url */) { }
+    // A finger rested on a link of the web, an image, or an image in a link, at
+    // a point of the view. The client can offer WebView::openPressedLink(),
+    // copyPressedLink() and savePressedImage(). What is not there is empty.
+    virtual void didPressLinkOrImage(int /* x */, int /* y */, Text /* url */, Text /* imageFileName */) { }
     // A finger selected text or put the caret in a field: a menu of the
     // commands in the mask can open at a point of the view.
     virtual void didPressEditableText(int /* x */, int /* y */, unsigned /* 1 << EditCommand */) { }
@@ -341,6 +342,7 @@ public:
     virtual bool lastTapWasOnFocusedEditableElement() const { return false; }
     virtual void cancelTouches() { }
     virtual void scrollBy(int dx, int dy) = 0;
+    virtual bool isAtTop() const { return true; }
     // windowsKeyCode is a Windows virtual key code (VK_*), text the characters
     // the key produces. Returns whether the page handled the key.
     virtual bool handleKey(bool isDown, int windowsKeyCode, Text, unsigned modifiers) = 0;
@@ -350,9 +352,11 @@ public:
     virtual bool canExecuteEditCommand(EditCommand) const { return false; }
     virtual bool executeEditCommand(EditCommand) { return false; }
 
-    // The link of the last didPressLink().
+    // Those of the last didPressLinkOrImage().
     virtual void openPressedLink() { }
     virtual void copyPressedLink() { }
+    // In the format of the file name's extension.
+    virtual bool savePressedImage(Text /* path */) { return false; }
 
     // Editing in the focused field, for the input method. Offsets are UTF-16
     // positions in the field's text, which includes the composition.

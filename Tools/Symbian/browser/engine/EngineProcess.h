@@ -43,6 +43,7 @@ public:
     const TDesC& ConnectionName() const { return iNetwork->Name(); }
     const CEngineView* FocusedView() const { return iFocused; }
     void UpdateState(const CEngineView& aView);
+    void SetScrolled(TInt aView, TBool aScrolled);
     // Replaces the position of a drag by the latest one of the same gesture.
     void TakeDrag(TInt aPointer, TInt aGesture, TInt32& aPosition);
 

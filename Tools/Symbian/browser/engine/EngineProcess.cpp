@@ -268,6 +268,12 @@ void CEngineProcess::UpdateState(const CEngineView& aView)
     __atomic_add_fetch(&iState->iSequence, 1, __ATOMIC_SEQ_CST);
 }
 
+void CEngineProcess::SetScrolled(TInt aView, TBool aScrolled)
+{
+    const TInt32 bit = 1 << (aView & 31);
+    iState->iScrolled = aScrolled ? iState->iScrolled | bit : iState->iScrolled & ~bit;
+}
+
 void CEngineProcess::TakeDrag(TInt aPointer, TInt aGesture, TInt32& aPosition)
 {
     if (aPointer < 0 || aPointer >= KMaximumPointers)

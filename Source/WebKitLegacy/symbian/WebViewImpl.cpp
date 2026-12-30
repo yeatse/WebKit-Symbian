@@ -1862,6 +1862,12 @@ void WebViewImpl::scrollBy(int dx, int dy)
         view->scrollBy(IntSize(dx, dy));
 }
 
+bool WebViewImpl::isAtTop() const
+{
+    LocalFrameView* view = m_page->localMainFrame()->view();
+    return !view || view->scrollPosition().y() <= view->minimumScrollPosition().y();
+}
+
 bool WebViewImpl::handleKey(bool isDown, int keyCode, Text text, unsigned modifiers)
 {
     if (m_compositor)
@@ -2014,6 +2020,11 @@ void WebViewImpl::openPressedLink()
 void WebViewImpl::copyPressedLink()
 {
     m_textSelection->copyLink();
+}
+
+bool WebViewImpl::savePressedImage(Text path)
+{
+    return m_textSelection->saveImage(toString(path));
 }
 
 bool WebViewImpl::canExecuteEditCommand(EditCommand command) const

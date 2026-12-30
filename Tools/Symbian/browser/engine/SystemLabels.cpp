@@ -23,7 +23,11 @@ constexpr TInt KCommandPaste = 0x122; // EEikCmdEditPaste
 constexpr TInt KCommandMarkAll = 0xfa1; // EAknMarkAll
 // "Select all" of the input method, which has it since Symbian Belle
 constexpr TInt KSelectAllText = 0x6ce8086;
-// The menu of a link in the phone's browser, which has it since Symbian Belle
+// The menus of an image and a link in the phone's browser, which has them since
+// Symbian Belle
+constexpr TInt KImageMenu = 0x5c512290;
+constexpr TInt KCommandViewImage = 0x6025;
+constexpr TInt KCommandSaveImage = 0x6026;
 constexpr TInt KLinkMenu = 0x5c512291;
 constexpr TInt KCommandCopyLink = 0x6020;
 
@@ -134,12 +138,13 @@ HBufC* EditCommandLabelL(EditCommand aCommand)
     return label;
 }
 
-HBufC* CopyLinkLabelL()
+HBufC* PressLabelL(PressLabel aLabel)
 {
     RFs fs;
     User::LeaveIfError(fs.Connect());
     CleanupClosePushL(fs);
-    HBufC* label = PopupMenuTextL(fs, KLinkMenu, KCommandCopyLink);
+    HBufC* label = aLabel == PressLabel::CopyLink ? PopupMenuTextL(fs, KLinkMenu, KCommandCopyLink)
+        : PopupMenuTextL(fs, KImageMenu, aLabel == PressLabel::ViewImage ? KCommandViewImage : KCommandSaveImage);
     CleanupStack::PopAndDestroy(&fs);
     return label;
 }

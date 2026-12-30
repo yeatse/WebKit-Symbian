@@ -24,8 +24,10 @@
 
 #include "SymbianTextSelection.h"
 
+#include "DownloadFilename.h"
 #include "PresentationThread.h"
 #include "WebViewImpl.h"
+#include <WebCore/CachedImage.h>
 #include <WebCore/Chrome.h>
 #include <WebCore/ContainerNodeInlines.h>
 #include <WebCore/DocumentPage.h>
@@ -50,6 +52,7 @@
 #include <WebCore/HTMLFormControlElement.h>
 #include <WebCore/HTMLTextFormControlElement.h>
 #include <WebCore/HitTestResult.h>
+#include <WebCore/ImageUtilities.h>
 #include <WebCore/LocalFrame.h>
 #include <WebCore/LocalFrameInlines.h>
 #include <WebCore/LocalFrameView.h>
@@ -60,6 +63,7 @@
 #include <WebCore/Path.h>
 #include <WebCore/RenderBox.h>
 #include <WebCore/RenderElementInlines.h>
+#include <WebCore/RenderImage.h>
 #include <WebCore/RenderObjectInlines.h>
 #include <WebCore/RenderView.h>
 #include <WebCore/SimpleRange.h>
@@ -69,6 +73,9 @@
 #include <WebCore/UserGestureIndicator.h>
 #include <WebCore/VisibleUnits.h>
 #include <WebCore/WindowFeatures.h>
+#include <pal/text/TextEncoding.h>
+#include <wtf/FileSystem.h>
+#include <wtf/text/MakeString.h>
 
 namespace WebKitSymbian {
 using namespace WebCore;
@@ -251,7 +258,9 @@ void TextSelection::pressTimerFired()
         return;
     auto hit = mainFrame->eventHandler().hitTestResultAtPoint(mainView->windowToContents(m_pressPoint), { HitTestRequest::Type::ReadOnly, HitTestRequest::Type::Active, HitTestRequest::Type::AllowChildFrameContent });
     RefPtr node = hit.innerNode();
-    if (!node || !node->renderer() || pressLink(node->hasEditableStyle() ? nullptr : hit.URLElement()))
+    if (!node || !node->renderer())
+        return;
+    if (!node->hasEditableStyle() && pressLinkOrImage(hit.URLElement(), dynamicDowncast<Element>(*node)))
         return;
     if (node->renderer()->style().usedUserSelect() == UserSelect::None)
         return;
@@ -279,7 +288,7 @@ void TextSelection::pressTimerFired()
         if (!position.deepEquivalent().rootEditableElement())
             return;
         selection = VisibleSelection(position);
-    } else if (RefPtr word = selection.start().anchorNode(); word && !word->hasEditableStyle() && pressLink(word->enclosingLinkEventParentOrSelf()))
+    } else if (RefPtr word = selection.start().anchorNode(); word && !word->hasEditableStyle() && pressLinkOrImage(word->enclosingLinkEventParentOrSelf(), nullptr))
         return;
 
     WeakPtr weakFrame { *frame };
@@ -299,13 +308,52 @@ void TextSelection::pressTimerFired()
     show();
 }
 
-bool TextSelection::pressLink(Element* element)
+static CachedImage* loadedImage(const Element* element)
 {
-    RefPtr link = element;
+    auto* renderer = element ? dynamicDowncast<RenderImage>(element->renderer()) : nullptr;
+    auto* image = renderer ? renderer->cachedImage() : nullptr;
+    return image && image->isLoaded() && !image->errorOccurred() && image->resourceBuffer() ? image : nullptr;
+}
+
+// What every program of the phone reads stays as it is.
+static bool isPlainImageFile(const String& extension)
+{
+    return extension == "jpg"_s || extension == "png"_s || extension == "gif"_s || extension == "bmp"_s;
+}
+
+static String imageFileName(const CachedImage& cached)
+{
+    Ref image = *cached.image();
+    String extension = image->filenameExtension();
+    if (!isPlainImageFile(extension))
+        extension = image->currentFrameKnownToBeOpaque() ? "jpg"_s : "png"_s;
+    String name = cached.url().protocolIsData() ? "image"_s : PAL::decodeURLEscapeSequences(cached.url().lastPathComponent());
+    if (auto dot = name.reverseFind('.'); dot != notFound && dot)
+        name = name.left(dot);
+    static constexpr unsigned maximumLength = 60;
+    std::array<uint16_t, maximumLength> valid;
+    auto characters = StringView { name }.upconvertedCharacters();
+    unsigned length = makeDownloadFilename(characters.get(), name.length(), valid.data(), maximumLength);
+    return makeString(StringView { spanReinterpretCast<const char16_t>(std::span { valid }.first(length)) }, '.', extension);
+}
+
+static Text toText(StringView::UpconvertedCharacters& characters, unsigned length)
+{
+    return { reinterpret_cast<const uint16_t*>(characters.get()), static_cast<int>(length) };
+}
+
+bool TextSelection::pressLinkOrImage(Element* linkElement, Element* imageElement)
+{
+    RefPtr link = linkElement;
     URL url = link ? link->absoluteLinkURL() : URL { };
     if (!url.protocolIsInHTTPFamily())
+        url = { };
+    auto* cached = loadedImage(imageElement);
+    String image = cached ? imageFileName(*cached) : emptyString();
+    if (url.isEmpty() && image.isEmpty())
         return false;
-    WeakPtr frame { link->document().frame() };
+    WeakPtr frame { url.isEmpty() ? nullptr : link->document().frame() };
+    WeakPtr<Element, WeakPtrImplWithEventTargetData> pressedImage { image.isEmpty() ? nullptr : imageElement };
     if (!m_view.takeTouch(m_gesture))
         return true;
     // What was selected before.
@@ -313,10 +361,27 @@ bool TextSelection::pressLink(Element* element)
     m_drag = Drag::Ended;
     m_linkFrame = frame;
     m_link = WTF::move(url);
-    StringView address = m_link.string();
-    auto characters = address.upconvertedCharacters();
-    m_view.client().didPressLink(m_pressPoint.x(), m_pressPoint.y(), { reinterpret_cast<const uint16_t*>(characters.get()), static_cast<int>(address.length()) });
+    m_image = WTF::move(pressedImage);
+    auto address = StringView { m_link.string() }.upconvertedCharacters();
+    auto name = StringView { image }.upconvertedCharacters();
+    m_view.client().didPressLinkOrImage(m_pressPoint.x(), m_pressPoint.y(), toText(address, m_link.string().length()), toText(name, image.length()));
     return true;
+}
+
+bool TextSelection::saveImage(const String& path)
+{
+    RefPtr element = m_image.get();
+    auto* loaded = loadedImage(element.get());
+    if (!loaded)
+        return false;
+    CachedResourceHandle<CachedImage> cached { *loaded };
+    Ref image = *cached->image();
+    if (isPlainImageFile(image->filenameExtension())) {
+        Ref data = protect(cached->resourceBuffer())->makeContiguous();
+        return FileSystem::overwriteEntireFile(path, data->span()) == data->size();
+    }
+    auto data = encodeData(image->currentNativeImage(), path.endsWith(".png"_s) ? "image/png"_s : "image/jpeg"_s);
+    return !data.isEmpty() && FileSystem::overwriteEntireFile(path, data.span()) == data.size();
 }
 
 void TextSelection::openLink()

@@ -23,6 +23,7 @@ option(BROWSER_ENGINE "Build the engine process" ON)
 set(client_sources
   client/EngineChannel.cpp
   client/EngineClient.cpp
+  client/PageImage.cpp
   client/PageInput.cpp
   client/PageWindow.cpp
   client/Trace.cpp
@@ -64,7 +65,7 @@ set(shell_sources
 symbian_add_executable(browser SOURCES ${shell_sources})
 browser_native_program(browser SOURCES ${shell_sources}
   PROXIES avkon cone eikcore eikcoctl eikctl eikdlg apparc apgrfx bafl efsrv fbscli bitgdi gdi ws32
-    etext form commondialogs hal remconcoreapi remconinterfacebase)
+    etext form commondialogs commonui apmime hal remconcoreapi remconinterfacebase)
 symbian_publish_executable(browser UID3 0xE1A5C002 CAPABILITIES 0x2000)
 
 # Registration and caption resources, as the SDK's packager compiles them:

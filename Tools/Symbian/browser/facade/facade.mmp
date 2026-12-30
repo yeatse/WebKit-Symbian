@@ -4,7 +4,7 @@ UID 0x1000008d 0x101F8712
 VENDORID 0
 // The loader takes the highest minor version of the imported major one: 18.789
 // in the ROM. This is 9000 and the version of EngineProtocol.h.
-VERSION 18.9010
+VERSION 18.9011
 CAPABILITY ALL -TCB
 EPOCALLOWDLLDATA
 USERINCLUDE . ../client
@@ -13,12 +13,12 @@ APP_LAYER_SYSTEMINCLUDE
 SOURCEPATH .
 SOURCE Exports.cpp EngineBrCtl.cpp EngineDownloads.cpp PhoneTrace.cpp
 SOURCEPATH ../client
-SOURCE EngineChannel.cpp EngineClient.cpp PageInput.cpp PageWindow.cpp Trace.cpp VolumeKeys.cpp
+SOURCE EngineChannel.cpp EngineClient.cpp PageImage.cpp PageInput.cpp PageWindow.cpp Trace.cpp VolumeKeys.cpp
 DEFFILE ./browserengine.def
 nostrictdef
 LIBRARY euser.lib cone.lib ws32.lib gdi.lib bitgdi.lib fbscli.lib egul.lib apparc.lib
 LIBRARY eikcore.lib eikcoctl.lib eikctl.lib avkon.lib fepbase.lib etext.lib bafl.lib efsrv.lib hal.lib
-LIBRARY commondialogs.lib platformenv.lib downloadmgr.lib downloadmgruilib.lib esock.lib sysutil.lib
+LIBRARY commondialogs.lib commonui.lib apmime.lib sendui.lib platformenv.lib downloadmgr.lib downloadmgruilib.lib esock.lib sysutil.lib
 LIBRARY remconcoreapi.lib remconinterfacebase.lib
 ALWAYS_BUILD_AS_ARM
 UNCOMPRESSED

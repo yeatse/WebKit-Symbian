@@ -22,7 +22,8 @@ public:
     // The engine has a new view, without any field.
     void Reset();
 
-    void HandlePointer(const TPointerEvent& aEvent);
+    // At a point of the page.
+    void HandlePointer(const TPointerEvent& aEvent, const TPoint& aPosition);
     TKeyResponse OfferKey(const TKeyEvent& aEvent, TEventCode aType);
     // False if the message is about something else.
     TBool HandleEngineEventL(const EngineProtocol::TMessage& aMessage);

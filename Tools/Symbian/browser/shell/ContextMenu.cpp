@@ -18,13 +18,17 @@ void CContextMenu::ShowL(const TPoint& aPosition, TInt aMenu, TInt aCommands, co
     Hide();
     iMenu = CAknStylusPopUpMenu::NewL(this, aPosition);
     if (aMenu == ELinkMenu) {
-        iCommand = ELinkCommand;
-        iMenu->AddMenuItemL(aTexts.At(1), ECopyLink);
+        TInt text = 2;
+        if (aTexts.At(1).Length()) {
+            iMenu->AddMenuItemL(aTexts.At(text++), MContextMenuObserver::EViewImage);
+            iMenu->AddMenuItemL(aTexts.At(text++), MContextMenuObserver::ESaveImage);
+        }
+        if (aTexts.At(0).Length())
+            iMenu->AddMenuItemL(aTexts.At(text), MContextMenuObserver::ECopyLink);
     } else {
-        iCommand = EEditCommand;
         for (TInt command = 0, text = 0; aCommands >> command; ++command) {
             if (aCommands & 1 << command)
-                iMenu->AddMenuItemL(aTexts.At(text++), command);
+                iMenu->AddMenuItemL(aTexts.At(text++), MContextMenuObserver::EFieldCommand + command);
         }
     }
     iMenu->ShowMenu();
@@ -40,5 +44,5 @@ void CContextMenu::Hide()
 void CContextMenu::ProcessCommandL(TInt aCommand)
 {
     if (aCommand >= 0)
-        iChannel.Send(iCommand, iView, aCommand);
+        iObserver.ContextMenuCommandL(aCommand);
 }

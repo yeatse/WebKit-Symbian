@@ -2,10 +2,11 @@
 // with the program's own dialogs.
 #pragma once
 
+#include "ContextMenu.h"
+#include "client/PageImage.h"
 #include "client/PageInput.h"
 #include "client/PageWindow.h"
 
-class CContextMenu;
 class CPageQueryDialog;
 
 class MPageViewObserver {
@@ -24,7 +25,7 @@ public:
     virtual void PageEngineFailedL() = 0;
 };
 
-class CPageView final : public CCoeControl, private MEngineView, private MPageWindowObserver {
+class CPageView final : public CCoeControl, private MEngineView, private MPageWindowObserver, private MContextMenuObserver {
 public:
     ENGINE_CHANNEL_DELETE
     static CPageView* NewL(MPageViewObserver& aObserver);
@@ -67,6 +68,10 @@ private:
     // MPageWindowObserver
     void HandlePagePointer(const TPointerEvent& aEvent) override;
 
+    // MContextMenuObserver
+    void ContextMenuCommandL(TInt aCommand) override;
+    void SaveImageL();
+
     // CCoeControl
     void FocusChanged(TDrawNow aDrawNow) override;
     void HandleResourceChange(TInt aType) override;
@@ -86,6 +91,7 @@ private:
     CPageWindow* iPage { nullptr };
     CPageInput* iInput { nullptr };
     CContextMenu* iContextMenu { nullptr };
+    CPageImage* iImage { nullptr };
     TInt iView { 0 };
     TBool iForeground { ETrue };
     // For an engine that starts again.

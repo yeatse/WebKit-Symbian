@@ -51,8 +51,9 @@ public:
     RWindowGroup& PageGroupL();
     void PlacePageGroup();
     TInt Volume() const { return iState ? iState->iVolume : 0; }
-    // Waits, not for long, until the engine has carried out what was sent.
-    void Sync();
+    // Waits until the engine has carried out what was sent, in microseconds,
+    // and returns whether it has.
+    TBool Sync(TInt aTimeout = 400000);
     // Copies the state, retrying while the engine writes it.
     void ReadState(EngineProtocol::TState& aState) const;
 
