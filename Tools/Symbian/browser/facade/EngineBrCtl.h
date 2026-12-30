@@ -37,11 +37,24 @@ public:
         EFieldCutCopyPaste,
         EFieldPaste,
         EImage = 7,
-        EImageLink = 9
+        EPage,
+        EImageLink
         };
     virtual void ShowMenuL(TInt aMenu, const TPoint& aPosition, const TDesC& aText) = 0;
     virtual void Reserved(TInt) = 0;
     virtual void SendL(TInt aType, const TDesC& aUrl) = 0;
+    };
+
+// The page as an application, for "Install as application". No public header
+// has it. The browser frees what is in it.
+struct TWebApplication
+    {
+    RBuf iTitle;
+    RBuf iIconUrl;
+    RBuf iUnused[2];
+    HBufC* iUrl; // The browser panics without one.
+    TInt iUnused2;
+    TInt iCapable; // 100 for a page that says it is one
     };
 
 // The browser window's address bar, which gives its place to the page while a
@@ -81,6 +94,8 @@ public:
     void SetActive(TBool aActive);
     void SetHistoryObserver(MHistoryObserver* aObserver);
     void SetContextMenuObserver(MContextMenuObserver* aObserver);
+    void SelectText();
+    void GetWebApplication(TWebApplication& aApplication) const;
     void SetGestureObserver(MGestureObserver* aObserver) { iGestures = aObserver; }
     void LoadHistoryUrl(const TDesC8& aUrl);
     void SetCacheSize(TInt aBytes);

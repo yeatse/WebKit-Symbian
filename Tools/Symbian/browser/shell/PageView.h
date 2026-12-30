@@ -23,6 +23,8 @@ public:
     // The page takes the whole screen, held sideways for a wide video.
     virtual void PageFullscreenChangedL(TBool aFullscreen, TBool aLandscape) = 0;
     virtual void PageTouchedL() = 0;
+    // From the page's menu.
+    virtual void PageAddBookmarkL() = 0;
     // The engine does not start any more.
     virtual void PageEngineFailedL() = 0;
 };

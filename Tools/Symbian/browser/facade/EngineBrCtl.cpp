@@ -651,6 +651,19 @@ void CEngineBrCtl::TakeSnapshotL(CFbsBitmap& aSnapshot)
     CleanupStack::PopAndDestroy(3, page);
     }
 
+void CEngineBrCtl::GetWebApplication(TWebApplication& aApplication) const
+    {
+    if (iTitle)
+        aApplication.iTitle.Create(*iTitle);
+    if (iUrl)
+        aApplication.iUrl = iUrl->Alloc();
+    }
+
+void CEngineBrCtl::SelectText()
+    {
+    Channel().Send(ESelectText, iView);
+    }
+
 void CEngineBrCtl::SetContextMenuObserver(MContextMenuObserver* aObserver)
     {
     iContextMenus = aObserver;
@@ -930,6 +943,8 @@ void CEngineBrCtl::ShowContextMenuL(const TInt32* aArguments, const CEngineTexts
         if (aTexts.At(1).Length())
             menu = aTexts.At(0).Length() ? MContextMenuObserver::EImageLink : MContextMenuObserver::EImage;
         }
+    else if (aArguments[0] == EPageMenu)
+        menu = MContextMenuObserver::EPage;
     else if (!(aArguments[3] & 1 << EEditCopy))
         menu = MContextMenuObserver::EFieldPaste;
     else

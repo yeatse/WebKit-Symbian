@@ -78,6 +78,9 @@ public:
 
     void didExecute(EditCommand);
 
+    // The next finger selects text at once instead of moving the page.
+    void selectWithNextTouch();
+
     // That was pressed last.
     void openLink();
     void copyLink();
@@ -102,6 +105,9 @@ private:
     void pressTimerFired();
     // Whether the press is on a link of the web or an image.
     bool pressLinkOrImage(WebCore::Element* link, WebCore::Element* image);
+    void pressPage();
+    bool beginSelecting();
+    void beginDrag(WebCore::LocalFrame&, const WebCore::VisibleSelection&);
     void autoScrollTimerFired();
     void dragTo(const WebCore::IntPoint&);
     bool finishDrag();
@@ -130,6 +136,8 @@ private:
     WebCore::VisibleSelection m_selection;
     WebCore::VisibleSelection m_word; // that a long press began with
     bool m_selecting { false };
+    // That selectWithNextTouch() is for.
+    WeakPtr<WebCore::Document, WebCore::WeakPtrImplWithEventTargetData> m_nextTouchDocument;
     WeakPtr<WebCore::LocalFrame> m_linkFrame;
     URL m_link;
     WeakPtr<WebCore::Element, WebCore::WeakPtrImplWithEventTargetData> m_image;

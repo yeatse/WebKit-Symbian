@@ -23,13 +23,16 @@ constexpr TInt KCommandPaste = 0x122; // EEikCmdEditPaste
 constexpr TInt KCommandMarkAll = 0xfa1; // EAknMarkAll
 // "Select all" of the input method, which has it since Symbian Belle
 constexpr TInt KSelectAllText = 0x6ce8086;
-// The menus of an image and a link in the phone's browser, which has them since
+// The menus of an image, a link and a page in the phone's browser, which has them since
 // Symbian Belle
 constexpr TInt KImageMenu = 0x5c512290;
 constexpr TInt KCommandViewImage = 0x6025;
 constexpr TInt KCommandSaveImage = 0x6026;
 constexpr TInt KLinkMenu = 0x5c512291;
 constexpr TInt KCommandCopyLink = 0x6020;
+constexpr TInt KPageMenu = 0x5c512294;
+constexpr TInt KCommandAddBookmark = 0x6029;
+constexpr TInt KCommandSelectText = 0x6032;
 
 HBufC8* ReadResourceLC(RFs& aFs, const TDesC& aFile, TInt aResource)
 {
@@ -143,8 +146,18 @@ HBufC* PressLabelL(PressLabel aLabel)
     RFs fs;
     User::LeaveIfError(fs.Connect());
     CleanupClosePushL(fs);
-    HBufC* label = aLabel == PressLabel::CopyLink ? PopupMenuTextL(fs, KLinkMenu, KCommandCopyLink)
-        : PopupMenuTextL(fs, KImageMenu, aLabel == PressLabel::ViewImage ? KCommandViewImage : KCommandSaveImage);
+    static const struct {
+        TInt menu;
+        TInt command;
+    } sources[] = {
+        { KImageMenu, KCommandViewImage },
+        { KImageMenu, KCommandSaveImage },
+        { KLinkMenu, KCommandCopyLink },
+        { KPageMenu, KCommandAddBookmark },
+        { KPageMenu, KCommandSelectText },
+    };
+    const auto& source = sources[static_cast<int>(aLabel)];
+    HBufC* label = PopupMenuTextL(fs, source.menu, source.command);
     CleanupStack::PopAndDestroy(&fs);
     return label;
 }

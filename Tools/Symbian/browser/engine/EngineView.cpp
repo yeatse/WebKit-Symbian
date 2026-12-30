@@ -212,6 +212,9 @@ void CEngineView::HandleMessageL(const TMessage& aMessage, const CEngineTexts& a
         else if (args[0] == ECopyLink)
             iWebView->copyPressedLink();
         break;
+    case ESelectText:
+        iWebView->selectTextWithNextTouch();
+        break;
     case ESaveImage:
         if (!iWebView->savePressedImage(ToText(text))) {
             BrowserLog("view %d: image not saved", iIdentifier);
@@ -756,6 +759,24 @@ void CEngineView::didPressLinkOrImage(int aX, int aY, Text aUrl, Text aImageFile
         }
     }
     iProcess.Channel().Send(EContextMenu, iIdentifier, ELinkMenu, aX, aY);
+}
+
+void CEngineView::didPressPage(int aX, int aY)
+{
+    if (iClosing)
+        return;
+    if (iProcess.Client() == EOwnBrowser) {
+        static const TText* const defaults[] = { _S("Add bookmark"), _S("Select text") };
+        TInt i = 0;
+        for (PressLabel which : { PressLabel::AddBookmark, PressLabel::SelectText }) {
+            HBufC* label = nullptr;
+            TRAP_IGNORE(label = PressLabelL(which));
+            iProcess.Channel().SendText(iIdentifier, label ? TPtrC(*label) : TPtrC(defaults[i]));
+            delete label;
+            ++i;
+        }
+    }
+    iProcess.Channel().Send(EContextMenu, iIdentifier, EPageMenu, aX, aY);
 }
 
 void CEngineView::didPressEditableText(int aX, int aY, unsigned aCommands)

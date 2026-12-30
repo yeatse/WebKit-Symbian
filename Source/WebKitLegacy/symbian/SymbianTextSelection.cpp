@@ -170,6 +170,27 @@ static VisibleSelection wordAt(const VisiblePosition& position, const IntPoint& 
     return { };
 }
 
+static VisibleSelection wordNear(LocalFrame& frame, const IntPoint& point)
+{
+    // Just outside of a line, the nearest position is an end of the line.
+    for (int offset : { 0, -10, 10 }) {
+        VisibleSelection word = wordAt(frame.visiblePositionForPoint(point + IntSize(0, offset)), point);
+        if (word.isRange())
+            return word;
+    }
+    return { };
+}
+
+// A long press means something else there.
+static bool isInControl(const Node& node)
+{
+    for (RefPtr<const Node> ancestor = &node; ancestor; ancestor = ancestor->parentOrShadowHostNode()) {
+        if (RefPtr element = dynamicDowncast<HTMLElement>(*ancestor); element && (element->isFormControlElement() || element->isMediaElement()))
+            return true;
+    }
+    return false;
+}
+
 TextSelection::TextSelection(WebViewImpl& view)
     : m_view(view)
     , m_pressTimer([this] { pressTimerFired(); })
@@ -199,6 +220,8 @@ bool TextSelection::beginTouch(const TouchPoint& touch, unsigned gesture)
     RefPtr view = m_view.page().localMainFrame()->view();
     if (!view)
         return false;
+    if (beginSelecting())
+        return true;
     IntPoint point = view->windowToContents(m_pressPoint);
     if (m_selecting) {
         Drag drag = Drag::None;
@@ -265,8 +288,11 @@ void TextSelection::pressTimerFired()
         return;
     if (!node->hasEditableStyle() && pressLinkOrImage(hit.URLElement(), dynamicDowncast<Element>(*node)))
         return;
-    if (node->renderer()->style().usedUserSelect() == UserSelect::None)
+    if (node->renderer()->style().usedUserSelect() == UserSelect::None) {
+        if (!isInControl(*node))
+            pressPage();
         return;
+    }
     RefPtr frame = node->document().frame();
     if (!frame || !frame->view())
         return;
@@ -277,19 +303,14 @@ void TextSelection::pressTimerFired()
 
     IntPoint point = frame->view()->windowToContents(m_pressPoint);
     VisiblePosition position = frame->visiblePositionForPoint(point);
-    if (position.isNull())
-        return;
-    VisibleSelection selection;
-    // Just outside of a line, the nearest position is an end of the line.
-    for (int offset : { 0, -10, 10 }) {
-        selection = wordAt(frame->visiblePositionForPoint(point + IntSize(0, offset)), point);
-        if (selection.isRange())
-            break;
-    }
+    VisibleSelection selection = wordNear(*frame, point);
     if (!selection.isRange()) {
         // An empty place of a field can still take a paste.
-        if (!position.deepEquivalent().rootEditableElement())
+        if (!node->hasEditableStyle() || position.isNull() || !position.deepEquivalent().rootEditableElement()) {
+            if (!node->hasEditableStyle() && !isInControl(*node))
+                pressPage();
             return;
+        }
         selection = VisibleSelection(position);
     } else if (RefPtr word = selection.start().anchorNode(); word && !word->hasEditableStyle() && pressLinkOrImage(word->enclosingLinkEventParentOrSelf(), nullptr))
         return;
@@ -302,13 +323,59 @@ void TextSelection::pressTimerFired()
     if (event->defaultPrevented() || generation != m_view.touchGeneration() || !weakFrame || frame->document() != document.ptr()
         || selection.isNoneOrOrphaned() || !m_view.takeTouch(m_gesture))
         return;
+    beginDrag(*frame, selection);
+}
+
+void TextSelection::beginDrag(LocalFrame& frame, const VisibleSelection& selection)
+{
     m_drag = Drag::Word;
-    m_frame = *frame;
-    m_document = document;
+    m_frame = frame;
+    m_document = frame.document();
     m_word = selection;
-    m_view.page().focusController().setFocusedFrame(frame.get());
+    m_view.page().focusController().setFocusedFrame(&frame);
     select(selection);
     show();
+}
+
+void TextSelection::selectWithNextTouch()
+{
+    m_nextTouchDocument = m_view.page().localMainFrame()->document();
+    // For appendTouchRects().
+    m_view.scheduleRenderingUpdate();
+}
+
+bool TextSelection::beginSelecting()
+{
+    RefPtr mainFrame = m_view.page().localMainFrame();
+    RefPtr armed = std::exchange(m_nextTouchDocument, nullptr).get();
+    if (!armed)
+        return false;
+    m_view.scheduleRenderingUpdate();
+    if (armed != mainFrame->document())
+        return false;
+    auto hit = mainFrame->eventHandler().hitTestResultAtPoint(mainFrame->view()->windowToContents(m_pressPoint), { HitTestRequest::Type::ReadOnly, HitTestRequest::Type::Active, HitTestRequest::Type::AllowChildFrameContent });
+    RefPtr node = hit.innerNode();
+    RefPtr frame = node ? node->document().frame() : nullptr;
+    if (!frame || !frame->view())
+        return false;
+    IntPoint point = frame->view()->windowToContents(m_pressPoint);
+    VisibleSelection selection = wordNear(*frame, point);
+    if (!selection.isRange())
+        selection = VisibleSelection(frame->visiblePositionForPoint(point));
+    if (selection.isNoneOrOrphaned() || PresentationThread::singleton().resolveGesture(m_gesture, PresentationThread::Owner::Nobody) == PresentationThread::Owner::Thread)
+        return false;
+    dismiss();
+    beginDrag(*frame, selection);
+    return true;
+}
+
+void TextSelection::pressPage()
+{
+    if (!m_view.takeTouch(m_gesture))
+        return;
+    dismiss();
+    m_drag = Drag::Ended;
+    m_view.client().didPressPage(m_pressPoint.x(), m_pressPoint.y());
 }
 
 static CachedImage* loadedImage(const Element* element)
@@ -493,6 +560,11 @@ bool TextSelection::finishDrag()
         return false;
     if (drag == Drag::Bar && item && *item < m_items.size()) {
         static_cast<WebView&>(m_view).executeEditCommand(m_items[*item].command);
+        return false;
+    }
+    // No text was near the finger.
+    if (!m_selection.isRange() && !m_selection.isContentEditable()) {
+        hide();
         return false;
     }
     m_bar->setNeedsDisplay();
@@ -749,6 +821,8 @@ void TextSelection::update()
 void TextSelection::appendTouchRects(Function<void(const IntRect&)>&& add) const
 {
     RefPtr view = m_view.page().localMainFrame()->view();
+    if (m_nextTouchDocument)
+        add({ { }, m_view.size() });
     if (!m_selecting || !view)
         return;
     auto append = [&](const IntRect& rect) {

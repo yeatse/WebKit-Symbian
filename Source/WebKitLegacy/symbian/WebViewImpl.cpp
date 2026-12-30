@@ -2082,6 +2082,11 @@ void WebViewImpl::openPressedLink()
     m_textSelection->openLink();
 }
 
+void WebViewImpl::selectTextWithNextTouch()
+{
+    m_textSelection->selectWithNextTouch();
+}
+
 void WebViewImpl::copyPressedLink()
 {
     m_textSelection->copyLink();

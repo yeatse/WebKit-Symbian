@@ -14,7 +14,7 @@
 namespace EngineProtocol {
 
 // Also the minor version of brwebkit.exe, by which a browser knows it.
-const TInt KVersion = 12;
+const TInt KVersion = 13;
 const TInt KQueueSlots = 64;
 const TInt KMessageTextLength = 108;
 const TInt KMessageArguments = 8;
@@ -82,6 +82,7 @@ enum TCommand {
     ESetCookies, // enabled
     ESetCacheSize, // bytes
     ELinkCommand, // for the link of the last EContextMenu: TLinkCommand
+    ESelectText, // with the next touch
     ESaveImage, // that of the last EContextMenu; text: path
     ELeaveFullscreen,
     ESync, // sequence
@@ -130,7 +131,7 @@ enum TDialog {
     ENewWindow // user gesture; the result is the new view
 };
 
-enum TContextMenu { ELinkMenu, EFieldMenu };
+enum TContextMenu { ELinkMenu, EFieldMenu, EPageMenu };
 
 enum TLinkCommand {
     EOpenLinkInNewWindow,

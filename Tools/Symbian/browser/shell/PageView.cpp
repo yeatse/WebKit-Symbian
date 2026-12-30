@@ -304,6 +304,12 @@ void CPageView::ContextMenuCommandL(TInt aCommand)
     case MContextMenuObserver::ECopyLink:
         Channel().Send(ELinkCommand, iView, EngineProtocol::ECopyLink);
         break;
+    case MContextMenuObserver::EAddBookmark:
+        iObserver.PageAddBookmarkL();
+        break;
+    case MContextMenuObserver::ESelectText:
+        Channel().Send(EngineProtocol::ESelectText, iView);
+        break;
     default:
         Channel().Send(EEditCommand, iView, aCommand - EFieldCommand);
         break;

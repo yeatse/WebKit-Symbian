@@ -344,6 +344,7 @@ private:
     TInt PageSelectL(const MDesCArray& aItems, TInt aSelected) override;
     void PageDialogClosedL() override;
     void PageFullscreenChangedL(TBool aFullscreen, TBool aLandscape) override;
+    void PageAddBookmarkL() override { HandleCommandL(ECmdAddBookmark); }
     void PageTouchedL() override;
     void PageEngineFailedL() override;
 

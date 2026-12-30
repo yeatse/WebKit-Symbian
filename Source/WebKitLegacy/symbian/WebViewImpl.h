@@ -169,6 +169,7 @@ private:
     bool executeEditCommand(EditCommand) final;
     void openPressedLink() final;
     void copyPressedLink() final;
+    void selectTextWithNextTouch() final;
     bool savePressedImage(Text path) final;
     InputType focusedInputType() const final;
     int editableTextLength() const final;

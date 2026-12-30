@@ -171,6 +171,9 @@ public:
     // a point of the view. The client can offer WebView::openPressedLink(),
     // copyPressedLink() and savePressedImage(). What is not there is empty.
     virtual void didPressLinkOrImage(int /* x */, int /* y */, Text /* url */, Text /* imageFileName */) { }
+    // A finger rested on nothing of the kind, nor on text. The client can offer
+    // WebView::selectTextWithNextTouch().
+    virtual void didPressPage(int /* x */, int /* y */) { }
     // A finger selected text or put the caret in a field: a menu of the
     // commands in the mask can open at a point of the view.
     virtual void didPressEditableText(int /* x */, int /* y */, unsigned /* 1 << EditCommand */) { }
@@ -364,6 +367,9 @@ public:
     virtual void copyPressedLink() { }
     // In the format of the file name's extension.
     virtual bool savePressedImage(Text /* path */) { return false; }
+
+    // The next finger on the page selects text instead of moving the page.
+    virtual void selectTextWithNextTouch() { }
 
     // Editing in the focused field, for the input method. Offsets are UTF-16
     // positions in the field's text, which includes the composition.

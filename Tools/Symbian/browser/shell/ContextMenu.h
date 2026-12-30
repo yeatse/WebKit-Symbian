@@ -1,4 +1,4 @@
-// The phone's own popup menu for a link, an image or a field.
+// The phone's own popup menu for a link, an image, a field or the page.
 #pragma once
 
 #include "client/EngineChannel.h"
@@ -10,7 +10,7 @@ class CAknStylusPopUpMenu;
 
 class MContextMenuObserver {
 public:
-    enum { EViewImage, ESaveImage, ECopyLink, EFieldCommand }; // and an EditCommand
+    enum { EViewImage, ESaveImage, ECopyLink, EAddBookmark, ESelectText, EFieldCommand }; // and an EditCommand
     virtual void ContextMenuCommandL(TInt aCommand) = 0;
 };
 

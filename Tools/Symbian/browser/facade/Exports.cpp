@@ -143,8 +143,6 @@ typedef TInt (*TExtensionFunction)(CEngineExtension*, TInt, TInt, TInt);
         return gMode == ERom ? reinterpret_cast<TExtensionFunction>(RomExport(ordinal))(aThis, a1, a2, a3) : 0; \
         }
 
-IGNORED(61, 61)
-IGNORED(62, 62)
 IGNORED(68, 68)
 IGNORED(69, 69)
 IGNORED(70, 70)
@@ -167,6 +165,25 @@ extern "C" EXPORT_C TInt ord58(CEngineExtension* aThis, TInt a1, TInt a2, TInt a
     if (gMode == ERom)
         return reinterpret_cast<TExtensionFunction>(RomExport(58))(aThis, a1, a2, a3);
     aThis->iControl.SetContextMenuObserver(reinterpret_cast<MContextMenuObserver*>(a1));
+    return 0;
+    }
+
+// GetWebApplication
+extern "C" EXPORT_C TInt ord61(CEngineExtension* aThis, TInt a1, TInt a2, TInt a3)
+    {
+    if (gMode == ERom)
+        return reinterpret_cast<TExtensionFunction>(RomExport(61))(aThis, a1, a2, a3);
+    aThis->iControl.GetWebApplication(*reinterpret_cast<TWebApplication*>(a1));
+    return 0;
+    }
+
+// "Select text" of the page's menu
+extern "C" EXPORT_C TInt ord62(CEngineExtension* aThis, TInt a1, TInt a2, TInt a3)
+    {
+    if (gMode == ERom)
+        return reinterpret_cast<TExtensionFunction>(RomExport(62))(aThis, a1, a2, a3);
+    if (a1)
+        aThis->iControl.SelectText();
     return 0;
     }
 

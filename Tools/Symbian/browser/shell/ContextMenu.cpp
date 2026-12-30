@@ -25,6 +25,9 @@ void CContextMenu::ShowL(const TPoint& aPosition, TInt aMenu, TInt aCommands, co
         }
         if (aTexts.At(0).Length())
             iMenu->AddMenuItemL(aTexts.At(text), MContextMenuObserver::ECopyLink);
+    } else if (aMenu == EPageMenu) {
+        iMenu->AddMenuItemL(aTexts.At(0), MContextMenuObserver::EAddBookmark);
+        iMenu->AddMenuItemL(aTexts.At(1), MContextMenuObserver::ESelectText);
     } else {
         for (TInt command = 0, text = 0; aCommands >> command; ++command) {
             if (aCommands & 1 << command)
