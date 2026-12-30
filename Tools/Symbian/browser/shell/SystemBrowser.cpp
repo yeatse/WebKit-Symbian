@@ -18,6 +18,8 @@ const TInt KEngineLibraryUid = 0x101F8712;
 const TInt KMajorVersion = 18;
 const TInt KExports = 86;
 _LIT(KRomLibrary, "z:\\sys\\bin\\browserengine.dll");
+_LIT(KProgramDirectory, "\\sys\\bin\\");
+_LIT(KRomDrive, "z:");
 _LIT(KSetupProgram, "brwebkitsetup.exe");
 
 class TLibrary {
@@ -95,8 +97,12 @@ TInt CheckL(TInt& aDetail)
         aDetail = 1;
         RLibrary::TInfoBuf program;
         RLibrary::TInfoBuf bundled;
-        // The path need not be the one the loader has.
-        error = RLibrary::GetInfo(TParsePtrC(info.iFullName).NameAndExt(), program);
+        // The loader needs a drive and a path, which this name may lack.
+        // Programs are always in \sys\bin.
+        TParse path;
+        error = path.Set(KProgramDirectory, &info.iFullName, &KRomDrive());
+        if (!error)
+            error = RLibrary::GetInfo(path.FullName(), program);
         if (!error)
             error = RLibrary::GetInfo(KBundledLibrary, bundled);
         if (!error && !bundled().iSecurityInfo.iCaps.HasCapabilities(program().iSecurityInfo.iCaps))
