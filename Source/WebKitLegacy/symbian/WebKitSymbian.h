@@ -352,6 +352,7 @@ public:
     virtual bool lastTapWasOnFocusedEditableElement() const { return false; }
     virtual void cancelTouches() { }
     virtual void scrollBy(int dx, int dy) = 0;
+    // Whether neither the page nor a box around the last touch can scroll up.
     virtual bool isAtTop() const { return true; }
     // windowsKeyCode is a Windows virtual key code (VK_*), text the characters
     // the key produces. Returns whether the page handled the key.

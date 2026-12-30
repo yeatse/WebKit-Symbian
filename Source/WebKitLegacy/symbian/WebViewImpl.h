@@ -238,6 +238,7 @@ private:
     bool m_touchScrolledElsewhere { false }; // by the presentation thread
     bool m_touchWasScroll { false };
     WebCore::IntPoint m_touchStart;
+    WeakPtr<WebCore::Node, WebCore::WeakPtrImplWithEventTargetData> m_touchedNode;
     WeakPtr<WebCore::Document, WebCore::WeakPtrImplWithEventTargetData> m_scrolledDocument;
 
     // Of a box that scrolls on the main thread.

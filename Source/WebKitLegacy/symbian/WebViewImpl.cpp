@@ -110,6 +110,7 @@
 #include <WebCore/HitTestResult.h>
 #include <WebCore/RenderBoxInlines.h>
 #include <WebCore/RenderLayer.h>
+#include <WebCore/RenderLayerScrollableArea.h>
 #include <WebCore/RenderLayerCompositor.h>
 #include <WebCore/RenderElementInlines.h>
 #include <WebCore/RenderObjectInlines.h>
@@ -1690,6 +1691,7 @@ bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned
         m_touchGesture.reset();
         auto pagePoint = frame->view()->windowToContents(IntPoint(points[0].x, points[0].y));
         auto hit = frame->eventHandler().hitTestResultAtPoint(pagePoint, { HitTestRequest::Type::ReadOnly, HitTestRequest::Type::Active, HitTestRequest::Type::TouchEvent, HitTestRequest::Type::AllowChildFrameContent });
+        m_touchedNode = hit.innerNode();
         if (RefPtr node = hit.innerNode(); node && node->renderer()) {
             auto actions = Style::toPlatform(node->renderer()->style().usedTouchAction());
             bool unrestrictedPan = actions.contains(TouchAction::Auto) || actions.contains(TouchAction::Manipulation);
@@ -1929,8 +1931,29 @@ void WebViewImpl::scrollBy(int dx, int dy)
 
 bool WebViewImpl::isAtTop() const
 {
-    LocalFrameView* view = m_page->localMainFrame()->view();
-    return !view || view->scrollPosition().y() <= view->minimumScrollPosition().y();
+    auto atTop = [](const ScrollableArea& area) {
+        return area.scrollPosition().y() <= area.minimumScrollPosition().y();
+    };
+    RefPtr view = m_page->localMainFrame()->view();
+    if (view && !atTop(*view))
+        return false;
+    // Nor can the boxes and frames around the last touch scroll up.
+    RefPtr node = m_touchedNode.get();
+    for (CheckedPtr<RenderObject> renderer = node ? node->renderer() : nullptr; renderer; ) {
+        if (CheckedPtr box = dynamicDowncast<RenderBox>(*renderer); box && !is<RenderView>(*box) && box->canBeScrolledAndHasScrollableArea()
+            && box->hasScrollableOverflowY() && !atTop(*box->layer()->scrollableArea()))
+            return false;
+        if (renderer->parent()) {
+            renderer = renderer->parent();
+            continue;
+        }
+        Ref document = renderer->document();
+        if (RefPtr frameView = document->view(); frameView && !atTop(*frameView))
+            return false;
+        RefPtr owner = document->ownerElement();
+        renderer = owner ? owner->renderer() : nullptr;
+    }
+    return true;
 }
 
 bool WebViewImpl::handleKey(bool isDown, int keyCode, Text text, unsigned modifiers)

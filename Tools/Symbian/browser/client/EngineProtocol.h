@@ -165,7 +165,7 @@ struct TState {
     TInt32 iTextCount;
     TInt32 iCanGoBack; // a bit per view, by view number modulo 32
     TInt32 iCanGoForward;
-    TInt32 iScrolled; // whether the page can scroll up, likewise
+    TInt32 iScrolled; // whether the page or a box around the last touch can scroll up, likewise
     TInt32 iEditCommands; // a bit per WebKitSymbian::EditCommand
     TInt32 iVolume;
     TUint16 iText[KStateTextLength];

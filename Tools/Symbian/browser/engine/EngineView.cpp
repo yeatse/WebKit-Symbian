@@ -326,6 +326,8 @@ void CEngineView::HandlePointer(const TInt32* aArguments)
         iProcess.UpdateState(*this);
         iProcess.Channel().Send(ETappedField, iIdentifier);
     }
+    if (state == TouchState::Pressed)
+        iProcess.SetScrolled(iIdentifier, !iWebView->isAtTop());
 }
 
 void CEngineView::HandleKey(TInt aKeyCode, TInt aCharacter, TInt aModifiers)
