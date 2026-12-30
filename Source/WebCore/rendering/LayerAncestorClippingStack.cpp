@@ -139,7 +139,7 @@ bool LayerAncestorClippingStack::updateWithClipData(ScrollingCoordinator* scroll
         if (existingEntry.clipData != clipDataEntry)
             stackChanged = true;
 
-        if (existingEntry.clipData.isOverflowScroll && !clipDataEntry.isOverflowScroll) {
+        if (existingEntry.overflowScrollProxyNodeID && !clipDataEntry.isOverflowScroll) {
             ASSERT(scrollingCoordinator);
             scrollingCoordinator->unparentChildrenAndDestroyNode(existingEntry.overflowScrollProxyNodeID);
             existingEntry.overflowScrollProxyNodeID = std::nullopt;
