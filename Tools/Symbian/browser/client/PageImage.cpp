@@ -3,7 +3,7 @@
 #include <apmstd.h>
 #include <bautils.h>
 #include <coemain.h>
-#include <documenthandler.h>
+#include <DocumentHandler.h>
 #include <f32file.h>
 
 _LIT(KTemporaryDirectory, "c:\\system\\temp\\browserengine\\");
