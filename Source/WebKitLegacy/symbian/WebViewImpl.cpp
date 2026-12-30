@@ -681,6 +681,7 @@ bool WebViewImpl::setNativeWindow(void* window)
         // scroll instead of being painted again into the document's tiles.
         m_page->settings().setAcceleratedCompositingForFixedPositionEnabled(s_tiledCompositingEnabled);
         m_page->settings().setAcceleratedCompositingEnabled(true);
+        m_textSelection->setCompositing(true);
         applyCompositingSettings(*m_page);
 #if ENABLE(VIDEO)
         MediaPlayerPrivateSymbian::setCompositingActive(pageIdentifier(), true);
@@ -736,6 +737,7 @@ void WebViewImpl::disableCompositing()
         return;
     if (m_compositor)
         m_compositor->prepareForDestruction();
+    m_textSelection->setCompositing(false);
     m_page->settings().setForceCompositingMode(false);
     m_page->settings().setAcceleratedCompositingEnabled(false);
     // Disabling the setting tears down RenderLayer backings on the next
@@ -1710,12 +1712,12 @@ bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned
         }
     }
     if (m_textSelection->ownsTouch()) {
-        m_textSelection->continueTouch(points, count);
-        if (generation == m_touchGeneration && allReleased) {
-            m_textSelection->endTouch();
-            m_touchDOMCancelled = false;
-        }
-        return false;
+        bool tapped = m_textSelection->continueTouch(points, count);
+        if (generation != m_touchGeneration || !allReleased)
+            return false;
+        m_textSelection->endTouch();
+        m_touchDOMCancelled = false;
+        return tapped && !m_textSelection->dismiss() && tap({ points[0].x, points[0].y }, points[0].identifier, true);
     }
     if (count > 1 || allReleased || std::abs(points[0].x - m_touchStart.x()) > tapSlop || std::abs(points[0].y - m_touchStart.y()) > tapSlop)
         m_textSelection->cancelPress();

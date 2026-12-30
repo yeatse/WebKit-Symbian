@@ -194,6 +194,8 @@ bool TextSelection::beginTouch(const TouchPoint& touch, unsigned gesture)
     m_gesture = gesture;
     m_touchIdentifier = touch.identifier;
     m_pressPoint = m_touchPoint = { touch.x, touch.y };
+    m_pressTime = MonotonicTime::now();
+    m_moved = false;
     RefPtr view = m_view.page().localMainFrame()->view();
     if (!view)
         return false;
@@ -223,7 +225,7 @@ bool TextSelection::beginTouch(const TouchPoint& touch, unsigned gesture)
     return false;
 }
 
-void TextSelection::continueTouch(const TouchPoint* points, unsigned count)
+bool TextSelection::continueTouch(const TouchPoint* points, unsigned count)
 {
     for (unsigned i = 0; i < count; ++i) {
         if (points[i].identifier != m_touchIdentifier)
@@ -232,9 +234,10 @@ void TextSelection::continueTouch(const TouchPoint* points, unsigned count)
         if (points[i].state == TouchState::Moved && point != m_touchPoint)
             dragTo(point);
         else if (points[i].state == TouchState::Released)
-            finishDrag();
-        return;
+            return finishDrag();
+        return false;
     }
+    return false;
 }
 
 void TextSelection::endTouch()
@@ -430,7 +433,8 @@ void TextSelection::dragTo(const IntPoint& point)
         return;
     }
     // A finger that only trembles leaves the word alone.
-    if (m_drag == Drag::Word && m_selection == m_word && distance(point, m_pressPoint) <= 8)
+    m_moved |= distance(point, m_pressPoint) > 8;
+    if (!m_moved)
         return;
 
     constexpr int edge = 24;
@@ -480,21 +484,25 @@ void TextSelection::autoScrollTimerFired()
     dragTo(m_touchPoint);
 }
 
-void TextSelection::finishDrag()
+bool TextSelection::finishDrag()
 {
     m_autoScrollTimer.stop();
     auto drag = std::exchange(m_drag, Drag::Ended);
     auto item = std::exchange(m_pressedItem, std::nullopt);
     if (!m_selecting)
-        return;
+        return false;
     if (drag == Drag::Bar && item && *item < m_items.size()) {
         static_cast<WebView&>(m_view).executeEditCommand(m_items[*item].command);
-        return;
+        return false;
     }
     m_bar->setNeedsDisplay();
     m_view.scheduleRenderingUpdate();
+    // The handles reach over a short word: a tap there is one on the page.
+    if ((drag == Drag::Start || drag == Drag::End) && !m_moved && MonotonicTime::now() - m_pressTime < pressDelay)
+        return true;
     if (drag != Drag::Ended)
         showMenu();
+    return false;
 }
 
 void TextSelection::showMenu()
@@ -565,15 +573,29 @@ void TextSelection::didExecute(EditCommand command)
 
 void TextSelection::show()
 {
-    auto& controller = m_view.page().pageOverlayController();
-    if (!std::exchange(m_installed, true)) {
-        for (auto* overlay : { m_startHandle.ptr(), m_endHandle.ptr(), m_bar.ptr() })
-            controller.installPageOverlay(*overlay, PageOverlay::FadeMode::DoNotFade);
-    }
-    m_selecting = m_installed;
-    m_startVisible = m_endVisible = m_barVisible = false;
+    m_selecting = true;
     m_items.clear();
+    setOverlaysInstalled(true);
     m_view.scheduleRenderingUpdate();
+}
+
+void TextSelection::setOverlaysInstalled(bool installed)
+{
+    m_startVisible = m_endVisible = m_barVisible = false;
+    if (std::exchange(m_installed, installed) == installed)
+        return;
+    auto& controller = m_view.page().pageOverlayController();
+    for (auto* overlay : { m_startHandle.ptr(), m_endHandle.ptr(), m_bar.ptr() }) {
+        if (installed)
+            controller.installPageOverlay(*overlay, PageOverlay::FadeMode::DoNotFade);
+        else
+            controller.uninstallPageOverlay(*overlay, PageOverlay::FadeMode::DoNotFade);
+    }
+}
+
+void TextSelection::setCompositing(bool compositing)
+{
+    setOverlaysInstalled(compositing && m_selecting);
 }
 
 void TextSelection::hide()
@@ -583,15 +605,12 @@ void TextSelection::hide()
         m_drag = Drag::Ended;
     m_pressedItem = std::nullopt;
     m_selecting = false;
-    m_startVisible = m_endVisible = m_barVisible = false;
     m_selection = m_word = { };
     m_frame = nullptr;
     m_document = nullptr;
-    if (!std::exchange(m_installed, false))
+    if (!m_installed)
         return;
-    auto& controller = m_view.page().pageOverlayController();
-    for (auto* overlay : { m_startHandle.ptr(), m_endHandle.ptr(), m_bar.ptr() })
-        controller.uninstallPageOverlay(*overlay, PageOverlay::FadeMode::DoNotFade);
+    setOverlaysInstalled(false);
     m_view.scheduleRenderingUpdate();
 }
 
@@ -683,7 +702,7 @@ void TextSelection::placeOverlay(PageOverlay& overlay, const IntRect& frame, boo
 
 void TextSelection::update()
 {
-    if (!m_selecting)
+    if (!m_selecting || !m_installed)
         return;
     RefPtr frame = m_frame.get();
     RefPtr mainView = m_view.page().localMainFrame()->view();

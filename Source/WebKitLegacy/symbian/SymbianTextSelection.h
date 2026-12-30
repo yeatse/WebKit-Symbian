@@ -32,6 +32,7 @@
 #include <WebCore/Timer.h>
 #include <WebCore/VisibleSelection.h>
 #include <optional>
+#include <wtf/MonotonicTime.h>
 #include <wtf/URL.h>
 #include <wtf/Vector.h>
 #include <wtf/text/WTFString.h>
@@ -61,7 +62,8 @@ public:
     void cancelPress() { m_pressTimer.stop(); }
     // From the long press or the touch of a handle on, the page does not see it.
     bool ownsTouch() const { return m_drag != Drag::None; }
-    void continueTouch(const TouchPoint*, unsigned count);
+    // Whether it was only a tap at a handle, which is for the page.
+    bool continueTouch(const TouchPoint*, unsigned count);
     void endTouch();
 
     // A tap on the page while the selection shows. Whether that was all it does.
@@ -69,6 +71,10 @@ public:
     void hide();
     // The page was laid out.
     void update();
+
+    // While overlays are installed, WebCore neither ends compositing nor attaches
+    // the root layer again.
+    void setCompositing(bool);
 
     void didExecute(EditCommand);
 
@@ -98,9 +104,10 @@ private:
     bool pressLinkOrImage(WebCore::Element* link, WebCore::Element* image);
     void autoScrollTimerFired();
     void dragTo(const WebCore::IntPoint&);
-    void finishDrag();
+    bool finishDrag();
     void select(const WebCore::VisibleSelection&);
     void show();
+    void setOverlaysInstalled(bool);
     void updateItems(int visibleWidth);
     void showMenu();
     void placeOverlay(WebCore::PageOverlay&, const WebCore::IntRect&, bool redraw = false);
@@ -114,6 +121,8 @@ private:
     WebCore::Timer m_pressTimer;
     WebCore::Timer m_autoScrollTimer;
     WebCore::IntPoint m_pressPoint;
+    MonotonicTime m_pressTime;
+    bool m_moved { false };
     unsigned m_gesture { 0 };
 
     WeakPtr<WebCore::LocalFrame> m_frame;
