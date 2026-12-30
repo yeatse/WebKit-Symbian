@@ -588,7 +588,7 @@ public:
 
     void store8(RegisterID src, Address address)
     {
-        m_assembler.dtrUp(ARMAssembler::StoreUint8, src, address.base, address.offset);
+        m_assembler.dataTransfer32(ARMAssembler::StoreUint8, src, address.base, address.offset);
     }
 
     void store8(RegisterID src, const void* address)

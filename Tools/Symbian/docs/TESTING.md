@@ -42,7 +42,8 @@ Run the language and internationalization cases with the JSC driver, which copie
 
 ```sh
 Tools/Symbian/eka2l1/run.sh C:/Data/basic.js C:/Data/es2020.js \
-  C:/Data/intl.js C:/Data/resizable-arraybuffer.js C:/Data/sloppy-eval-scopes.js
+  C:/Data/intl.js C:/Data/resizable-arraybuffer.js C:/Data/sloppy-eval-scopes.js \
+  C:/Data/large-metadata.js
 ```
 
 Each script prints its PASS line; the driver also checks successful process
