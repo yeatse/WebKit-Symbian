@@ -1687,8 +1687,11 @@ void WebViewImpl::continueFling()
         m_flingTimer.stop();
     IntSize step = distance - m_flingDone;
     m_flingDone = distance;
-    if (!step.isZero())
-        scrollAt(m_flingPoint, -step);
+    if (step.isZero())
+        return;
+    if (m_compositor)
+        m_compositor->noteInput();
+    scrollAt(m_flingPoint, -step);
 }
 
 bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned modifiers, unsigned gesture)

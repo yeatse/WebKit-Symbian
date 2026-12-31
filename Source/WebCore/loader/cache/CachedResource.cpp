@@ -74,8 +74,15 @@ DEFINE_ALLOCATOR_WITH_HEAP_IDENTIFIER(CachedResourceResponseData);
 
 static Seconds deadDecodedDataDeletionIntervalForResourceType(CachedResource::Type type)
 {
-    if (type == CachedResource::Type::Script || type == CachedResource::Type::JSON)
+    if (type == CachedResource::Type::Script || type == CachedResource::Type::JSON) {
+#if OS(SYMBIAN)
+        // Compiling a function decodes the whole script again, which a tap after
+        // a short rest would wait for.
+        return 60_s;
+#else
         return 5_s;
+#endif
+    }
 
     return MemoryCache::singleton().deadDecodedDataDeletionInterval();
 }

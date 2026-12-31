@@ -9,6 +9,7 @@
 #if OS(SYMBIAN)
 
 #include "CachedScript.h"
+#include "HTMLMediaElement.h"
 #include <JavaScriptCore/BytecodeCacheError.h>
 #include <JavaScriptCore/CachedTypes.h>
 #include <JavaScriptCore/DeferGC.h>
@@ -101,10 +102,23 @@ void SymbianBytecodeCache::didCompileFunction(const JSC::SourceProvider& provide
         ++script->newFunctions;
 }
 
+// Saving holds the main thread for a while, which shows most as a video starts.
+static bool videoIsStarting()
+{
+#if ENABLE(VIDEO)
+    constexpr double startDuration = 10;
+    for (auto& element : HTMLMediaElement::allMediaElements()) {
+        if (element->isVideo() && element->isPlaying() && element->currentTime() - element->playbackStartedTime() < startDuration)
+            return true;
+    }
+#endif
+    return false;
+}
+
 void SymbianBytecodeCache::timerFired()
 {
     bool isQuiet = m_compiledFunctions - std::exchange(m_compiledFunctionsAtLastCheck, m_compiledFunctions) < quietFunctionCount;
-    if (!isQuiet) {
+    if (!isQuiet || (!m_scripts.isEmpty() && videoIsStarting())) {
         m_timer.startOneShot(checkInterval);
         return;
     }

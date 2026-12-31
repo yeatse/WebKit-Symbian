@@ -61,6 +61,8 @@ public:
     static void willPaint(WebCore::PageIdentifier);
     static void didPaint(WebCore::PageIdentifier, const WebCore::IntRect&);
     static bool requiresNativeVideoWindow(WebCore::PageIdentifier);
+    // Whether a video plays, or is about to, in sight on the page.
+    static bool playsVideoInPage(WebCore::PageIdentifier);
 
     // With EGL compositing, a video is a composited layer that leaves a
     // transparent hole in the frame, over the native video window that the

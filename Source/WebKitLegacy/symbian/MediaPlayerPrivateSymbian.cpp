@@ -1027,6 +1027,15 @@ bool MediaPlayerPrivateSymbian::requiresNativeVideoWindow(PageIdentifier page)
     return false;
 }
 
+bool MediaPlayerPrivateSymbian::playsVideoInPage(PageIdentifier page)
+{
+    for (auto* player : players()) {
+        if (player->m_page == page && player->m_playing && player->showsHole() && !player->m_videoRect.isEmpty())
+            return true;
+    }
+    return false;
+}
+
 bool MediaPlayerPrivateSymbian::showsHole() const
 {
     return m_backend && m_opened && m_hasPicture && m_pageVisible && hasVideo();

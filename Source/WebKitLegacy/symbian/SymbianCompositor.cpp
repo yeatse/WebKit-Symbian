@@ -555,7 +555,16 @@ Seconds SymbianCompositor::idleFrameDelay() const
 {
     constexpr unsigned idleFramesBeforeDelay = 4;
     constexpr Seconds maximumDelay = 250_ms;
-    if (m_inputPending || m_idleFrames < idleFramesBeforeDelay)
+    if (m_inputPending)
+        return 0_s;
+#if ENABLE(VIDEO)
+    // The page's own frames, such as player controls that fade, take the time
+    // that a starting video needs.
+    constexpr Seconds delayWithVideo = 100_ms;
+    if (m_idleFrames < idleFramesBeforeDelay + 2 && MediaPlayerPrivateSymbian::playsVideoInPage(m_view.pageIdentifier()))
+        return delayWithVideo;
+#endif
+    if (m_idleFrames < idleFramesBeforeDelay)
         return 0_s;
     unsigned doublings = std::min(m_idleFrames - idleFramesBeforeDelay, 4u);
     return std::min(maximumDelay, 32_ms * (1u << doublings));
