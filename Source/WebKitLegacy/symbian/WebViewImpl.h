@@ -73,6 +73,8 @@ public:
     WebCore::Page& page() const { return *m_page; }
     void zoomTo(float scale, const WebCore::IntPoint& scrollPosition);
     std::pair<float, float> scaleLimits() const { return { m_minimumScale, m_maximumScale }; }
+    // How far the user can scroll the page.
+    std::pair<WebCore::IntPoint, WebCore::IntPoint> scrollRange() const;
     WebCore::PageIdentifier pageIdentifier() const;
     // An empty page in a new window of the client, related to its opener, or
     // null.
@@ -244,6 +246,13 @@ private:
     // Of a box that scrolls on the main thread.
     void startFling(const WebCore::IntPoint&, const WebCore::FloatSize& velocity);
     void continueFling();
+    // The box or frame that a pan scrolls, or neither for the page.
+    struct PanTarget {
+        CheckedPtr<WebCore::RenderBox> box;
+        RefPtr<WebCore::LocalFrameView> frameView;
+    };
+    PanTarget panTargetAt(const WebCore::IntPoint&, const WebCore::IntSize& pan) const;
+    bool canPanAt(const WebCore::IntPoint&, const WebCore::IntSize& pan) const;
     std::optional<uint32_t> threadScrollerAt(const WebCore::IntPoint&, const WebCore::IntSize& pan) const;
     WebCore::Timer m_flingTimer;
     WebCore::IntPoint m_flingPoint;

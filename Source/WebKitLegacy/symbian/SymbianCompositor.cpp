@@ -1049,25 +1049,9 @@ void SymbianCompositor::updatePageState()
     PresentationThread::PageState state;
     state.viewSize = m_view.size();
     state.scrollPosition = view->scrollPosition();
-    state.minimum = view->minimumScrollPosition();
-    state.maximum = view->maximumScrollPosition();
+    std::tie(state.minimum, state.maximum) = m_view.scrollRange();
     state.scale = m_view.page().pageScaleFactor();
     std::tie(state.minimumScale, state.maximumScale) = m_view.scaleLimits();
-    // A page that hides its overflow, as behind a dialog, is only panned when
-    // zoomed in.
-    if (state.scale <= state.minimumScale) {
-        ScrollbarMode horizontal;
-        ScrollbarMode vertical;
-        view->calculateScrollbarModesForLayout(horizontal, vertical, LocalFrameView::RulesFromWebContentOnly);
-        if (horizontal == ScrollbarMode::AlwaysOff) {
-            state.minimum.setX(state.scrollPosition.x());
-            state.maximum.setX(state.scrollPosition.x());
-        }
-        if (vertical == ScrollbarMode::AlwaysOff) {
-            state.minimum.setY(state.scrollPosition.y());
-            state.maximum.setY(state.scrollPosition.y());
-        }
-    }
     const IntRect visible(IntPoint(), m_view.size());
     for (RefPtr<Frame> frame = &m_view.page().mainFrame(); frame; frame = frame->tree().traverseNext()) {
         RefPtr localFrame = dynamicDowncast<LocalFrame>(*frame);

@@ -1584,21 +1584,53 @@ bool WebViewImpl::takeNewDocument()
 
 // What the presentation thread scrolls for a finger there: a box of the scene
 // or none for the page. Nothing if the main thread has to.
-std::optional<uint32_t> WebViewImpl::threadScrollerAt(const IntPoint& point, const IntSize& pan) const
+std::pair<IntPoint, IntPoint> WebViewImpl::scrollRange() const
+{
+    RefPtr frame = m_page->localMainFrame();
+    RefPtr view = frame ? frame->view() : nullptr;
+    if (!view)
+        return { };
+    auto minimum = view->minimumScrollPosition();
+    auto maximum = view->maximumScrollPosition();
+    // A page that hides its overflow, as behind a dialog, is only panned when
+    // zoomed in.
+    if (m_page->pageScaleFactor() <= scaleLimits().first) {
+        auto position = view->scrollPosition();
+        ScrollbarMode horizontal;
+        ScrollbarMode vertical;
+        view->calculateScrollbarModesForLayout(horizontal, vertical, LocalFrameView::RulesFromWebContentOnly);
+        if (horizontal == ScrollbarMode::AlwaysOff) {
+            minimum.setX(position.x());
+            maximum.setX(position.x());
+        }
+        if (vertical == ScrollbarMode::AlwaysOff) {
+            minimum.setY(position.y());
+            maximum.setY(position.y());
+        }
+    }
+    return { minimum, maximum };
+}
+
+// Mostly along one axis is along that axis only, as for the presentation thread.
+static bool pansX(const IntSize& pan) { return std::abs(pan.width()) * 2 > std::abs(pan.height()); }
+static bool pansY(const IntSize& pan) { return std::abs(pan.height()) * 2 > std::abs(pan.width()); }
+
+static bool canScroll(const IntPoint& minimum, const IntPoint& maximum, const IntSize& pan)
+{
+    return (pansX(pan) && minimum.x() != maximum.x()) || (pansY(pan) && minimum.y() != maximum.y());
+}
+
+auto WebViewImpl::panTargetAt(const IntPoint& point, const IntSize& pan) const -> PanTarget
 {
     RefPtr frame = m_page->localMainFrame();
     if (!frame || !frame->view())
-        return std::nullopt;
-    const bool panX = std::abs(pan.width()) * 2 > std::abs(pan.height());
-    const bool panY = std::abs(pan.height()) * 2 > std::abs(pan.width());
+        return { };
     auto hit = frame->eventHandler().hitTestResultAtPoint(frame->view()->windowToContents(point), { HitTestRequest::Type::ReadOnly, HitTestRequest::Type::Active, HitTestRequest::Type::AllowChildFrameContent });
     RefPtr node = hit.innerNode();
-    if (!node)
-        return 0;
-    for (CheckedPtr<RenderObject> renderer = node->renderer(); renderer; ) {
+    for (CheckedPtr<RenderObject> renderer = node ? node->renderer() : nullptr; renderer; ) {
         if (CheckedPtr box = dynamicDowncast<RenderBox>(*renderer); box && !is<RenderView>(*box) && box->canBeScrolledAndHasScrollableArea()
-            && ((panX && box->hasScrollableOverflowX()) || (panY && box->hasScrollableOverflowY())))
-            return m_compositor && box->layer() ? m_compositor->presentedScroller(*box->layer()) : std::nullopt;
+            && ((pansX(pan) && box->hasScrollableOverflowX()) || (pansY(pan) && box->hasScrollableOverflowY())))
+            return { box, nullptr };
         if (renderer->parent()) {
             renderer = renderer->parent();
             continue;
@@ -1606,12 +1638,32 @@ std::optional<uint32_t> WebViewImpl::threadScrollerAt(const IntPoint& point, con
         Ref document = renderer->document();
         RefPtr view = document->view();
         if (!view || document->frame() == frame)
-            return 0;
-        if (view->maximumScrollPosition() != view->minimumScrollPosition())
-            return std::nullopt;
+            break;
+        if (canScroll(view->minimumScrollPosition(), view->maximumScrollPosition(), pan))
+            return { nullptr, view };
         RefPtr owner = document->ownerElement();
         renderer = owner ? owner->renderer() : nullptr;
     }
+    return { };
+}
+
+bool WebViewImpl::canPanAt(const IntPoint& point, const IntSize& pan) const
+{
+    auto [minimum, maximum] = scrollRange();
+    if (canScroll(minimum, maximum, pan))
+        return true;
+    auto target = panTargetAt(point, pan);
+    return target.box || target.frameView;
+}
+
+// The box that the presentation thread scrolls for a pan, 0 for the page.
+std::optional<uint32_t> WebViewImpl::threadScrollerAt(const IntPoint& point, const IntSize& pan) const
+{
+    auto target = panTargetAt(point, pan);
+    if (target.box)
+        return m_compositor && target.box->layer() ? m_compositor->presentedScroller(*target.box->layer()) : std::nullopt;
+    if (target.frameView)
+        return std::nullopt;
     return 0;
 }
 
@@ -1740,6 +1792,13 @@ bool WebViewImpl::handleTouch(const TouchPoint* points, unsigned count, unsigned
         m_textSelection->cancelPress();
     auto action = m_touchGesture.update(points, count, prevented, suppressCompatibilityMouse);
     bool tapped = false;
+    if (action.action == TouchGesture::Action::BeginScroll && !canPanAt(m_touchStart, IntPoint(action.x, action.y) - m_touchStart)) {
+        // Nothing scrolls that way, so the page keeps its touches.
+        m_touchGesture.leaveToPage();
+        action = { };
+        if (gesture)
+            presentation.resolveGesture(gesture, PresentationThread::Owner::Nobody);
+    }
     if (action.action == TouchGesture::Action::BeginScroll)
         cancelDOMTouches();
     if (generation != m_touchGeneration)

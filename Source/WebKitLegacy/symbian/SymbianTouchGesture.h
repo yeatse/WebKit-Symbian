@@ -23,6 +23,8 @@ public:
     void reset() { *this = TouchGesture(); }
     bool isActive() const { return m_active; }
     bool isScrolling() const { return m_scrolling; }
+    // Neither scrolls nor taps from here on.
+    void leaveToPage() { m_prevented = true; m_tap = false; m_scrolling = false; }
     void setPanDirections(bool x, bool y) { m_panX = x; m_panY = y; }
 
     Result update(const TouchPoint* points, unsigned count, bool defaultPrevented, bool suppressCompatibilityMouse = false)
