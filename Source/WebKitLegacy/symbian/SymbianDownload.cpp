@@ -20,9 +20,11 @@
 #include <WebCore/ResourceResponse.h>
 #include <WebCore/SecurityOrigin.h>
 #include <WebCore/SharedBuffer.h>
+#include <pal/text/TextEncoding.h>
 #include <wtf/MainThread.h>
 #include <wtf/text/MakeString.h>
 #include <wtf/text/StringBuilder.h>
+#include <wtf/unicode/CharacterNames.h>
 
 namespace WebKitSymbian {
 using namespace WebCore;
@@ -35,6 +37,13 @@ String headerCharacters(const String& text)
     for (auto character : StringView(text).codeUnits())
         result.append(isLatin1(character) ? character : u'_');
     return result.toString();
+}
+
+// Names taken from URLs are escaped, and some servers escape those in headers.
+String unescapedFilename(String&& name)
+{
+    String unescaped = PAL::decodeURLEscapeSequences(name);
+    return unescaped.contains(replacementCharacter) ? WTF::move(name) : unescaped;
 }
 
 String downloadHeaders(const ResourceResponse& response, const String& filename, std::optional<uint64_t> length)
@@ -212,6 +221,7 @@ void SymbianDownload::receiveResponse(const ResourceResponse& response)
         name = m_suggestedFilename;
     if (name.isEmpty())
         name = m_source.lastPathComponent().toString();
+    name = unescapedFilename(WTF::move(name));
     uint16_t buffer[128];
     unsigned length = name.is8Bit()
         ? makeDownloadFilename(name.span8().data(), name.length(), buffer, 128)
