@@ -4,7 +4,8 @@
 #   symbian-webkit-engine   the engine's SIS alone
 #   BrowserEngine           sys\bin\BrowserEngine.dll, which has the phone's own
 #                           browser use that engine
-# A symbian-vX.Y.Z tag publishes version X.Y.Z; branch builds use 0.3.<run number>.
+# A symbian-v2.54.2-N tag publishes build N of WebKit 2.54.2, whose packages have
+# version 2.54.2000 + N; branch builds take the run number for N.
 # SIS_CERTIFICATE and SIS_KEY repository secrets supply the PEM signing identity.
 name: Symbian
 run-name: 'Symbian 2.54.2 ARM11 JIT (${{ github.ref_name }}) #${{ github.run_number }}'
@@ -340,10 +341,13 @@ jobs:
             printf '%s\n' "$SIS_KEY_PEM" > "$RUNNER_TEMP/sis.key"
             export SIS_CERTIFICATE=$RUNNER_TEMP/sis.pem SIS_KEY=$RUNNER_TEMP/sis.key
           fi
-          export SIS_VERSION=0.3.$GITHUB_RUN_NUMBER
-          if [[ $GITHUB_REF == refs/tags/symbian-v* ]]; then export SIS_VERSION=${GITHUB_REF_NAME#symbian-v}; fi
+          export BUILD_NUMBER=$GITHUB_RUN_NUMBER
+          if [[ $GITHUB_REF == refs/tags/symbian-v* ]]; then
+            [[ $GITHUB_REF_NAME =~ ^symbian-v2\.54\.2-([0-9]{1,3})$ ]] || { echo "The tag must be symbian-v2.54.2-N, with N below 1000" >&2; exit 1; }
+            BUILD_NUMBER=${BASH_REMATCH[1]}
+          fi
           scripts/package-sis.sh
-          printf 'SIS_VERSION=%s\n' "$SIS_VERSION" >> "$GITHUB_ENV"
+          printf 'WEBKIT_BUILD=2.54.2-%s\n' "$BUILD_NUMBER" >> "$GITHUB_ENV"
           (
             cd "$SYMBIAN_WEBKIT_WORK/sis"
             sha256sum symbian-webkit.sis symbian-webkit-engine.sis BrowserEngine.zip > SHA256SUMS
@@ -401,7 +405,7 @@ jobs:
         run: |
           {
             printf '### WebKit 2.54.2 for Symbian\n\n'
-            printf 'Version `%s`\n\n' "$SIS_VERSION"
+            printf 'Build `%s`\n\n' "$WEBKIT_BUILD"
             printf -- '- [symbian-webkit.sis](%s): the browser. Its menu can also give the engine to the phone'"'"'s own browser.\n' "$SIS_ARTIFACT_URL"
             printf -- '- [symbian-webkit-engine.sis](%s): the engine alone. Install this or the package above, not both.\n' "$ENGINE_ARTIFACT_URL"
             printf -- '- [BrowserEngine.zip](%s): `sys\\bin\\BrowserEngine.dll`, for putting the engine into the phone'"'"'s own browser by hand.\n\n' "$LIBRARY_ARTIFACT_URL"

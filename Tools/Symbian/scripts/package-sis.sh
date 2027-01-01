@@ -10,11 +10,15 @@
 # The packages both have brwebkit.exe, so a phone takes one or the other.
 # Their programs are compressed page by page, like the ones of the phone's
 # firmware; COMPRESS= packages them as they are.
+# A package's version is WebKit's, with BUILD_NUMBER in the last of its three
+# parts: build 204 of WebKit 2.54.2 is 2.54.2204. SIS_VERSION overrides it.
 # SIS_CERTIFICATE and SIS_KEY select a PEM certificate and RSA signing key.
 . "$(dirname "$0")/common.sh"
 out=$WORK/sis
 mkdir -p "$out"
-version=${SIS_VERSION:-0.3.0}
+webkit_version() { sed -n "s/^set(PROJECT_VERSION_$1 \([0-9]*\))\$/\1/p" "$WEBKIT_SRC/Source/cmake/OptionsSymbian.cmake"; }
+build=$((10#${BUILD_NUMBER:-0} % 1000))
+version=${SIS_VERSION:-$(webkit_version MAJOR).$(webkit_version MINOR).$(($(webkit_version MICRO) * 1000 + build))}
 browser=$BROWSER_BUILD/e32
 shell=$REPO/browser/shell
 library=${FACADE_DLL:-$REPO/browser/facade/prebuilt/BrowserEngine.dll}
