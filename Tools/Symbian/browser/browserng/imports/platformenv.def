@@ -1,0 +1,4 @@
+EXPORTS
+	_ZN8PathInfo10ImagesPathEv @ 1 NONAME
+	_ZN8PathInfo19PhoneMemoryRootPathEv @ 14 NONAME
+	_ZN9DriveInfo15GetDefaultDriveEiRi @ 26 NONAME

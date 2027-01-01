@@ -9,16 +9,7 @@ import shlex
 import subprocess
 
 CASES = {
-    "shell/BrowserApp.cpp": {
-        "CUrlBar": "CBrowserAppUi10ConstructLEv",
-        "CUrlSuggestions": "CBrowserAppUi10ConstructLEv",
-        "CBrowserAppUi": "CBrowserDocument12CreateAppUiLEv",
-        "CBrowserDocument": "CBrowserApplication15CreateDocumentLEv",
-        "CBrowserApplication": "NewApplicationEv",
-    },
-    "shell/PageView.cpp": {"CPageView": "CPageView4NewL", "CPageQueryDialog": "CPageView10QueryTextL"},
     "engine/RunLoopDriver.cpp": {"CRunLoopDriver": "CRunLoopDriver4NewL", "CWorkTimer": "CRunLoopDriver10ConstructLEv"},
-    "shell/PageList.cpp": {"CPageList": "CPageList4NewL"},
     "engine/NetworkConnection.cpp": {"CNetworkConnection": "CNetworkConnection4NewL"},
 }
 FREE = "_ZN4User4FreeEPv"
@@ -53,11 +44,11 @@ def main():
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False)
     entries = json.loads(args.compile_commands.read_text())
-    browser = Path(next(item["file"] for item in entries if item["file"].endswith("/browser/shell/BrowserApp.cpp"))).parents[1]
+    browser = Path(next(item["file"] for item in entries if item["file"].endswith("/browser/engine/RunLoopDriver.cpp"))).parents[1]
     result = {"status": "FAIL", "kind": "ARM object relocation checks; no guest execution",
               "compile_commands_sha256": digest(args.compile_commands), "objects": [], "classes": [],
               "headers": [{"name": name, "sha256": digest(browser / name)} for name in
-                          ("NativeHeapDelete.h", "shell/PageView.h", "engine/RunLoopDriver.h", "shell/PageList.h", "engine/NetworkConnection.h")]}
+                          ("NativeHeapDelete.h", "engine/RunLoopDriver.h", "engine/NetworkConnection.h")]}
     try:
         for source, cases in CASES.items():
             entry = next(item for item in entries if item["file"].endswith("/browser/" + source))

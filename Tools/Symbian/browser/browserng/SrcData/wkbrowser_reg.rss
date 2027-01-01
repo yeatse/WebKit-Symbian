@@ -1,0 +1,16 @@
+// AppArc's registration, installed as \private\10003a3f\import\apps\wkbrowser_reg.rsc.
+// No MIME types: pages in files open in the phone's own browser.
+#include <appinfo.rh>
+#include <BrowserNG.rsg>
+
+UID2 KUidAppRegistrationResourceFile
+UID3 0xE1A5C002
+
+RESOURCE APP_REGISTRATION_INFO
+    {
+    app_file = "wkbrowser";
+    localisable_resource_file = "\\resource\\apps\\wkbrowser";
+    localisable_resource_id = R_BROWSER_LOCALISABLE_APP_INFO;
+    embeddability = KAppEmbeddable;
+    newfile = KAppDoesNotSupportNewFile;
+    }

@@ -13,7 +13,7 @@ python3 Tools/Symbian/tests/belle-storage/server.py --suite backends \
 In another terminal, run the browser:
 
 ```sh
-python3 Tools/Symbian/tests/belle-storage/run.py /path/to/browser.exe \
+python3 Tools/Symbian/tests/belle-storage/run.py /path/to/wkbrowser.exe \
   --suite backends --reports /tmp/backend-reports --output /tmp/backend-results
 ```
 

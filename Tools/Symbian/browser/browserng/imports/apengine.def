@@ -1,0 +1,27 @@
+EXPORTS
+	_ZN11CActiveApDb12AddObserverLEP19MActiveApDbObserver @ 17 NONAME
+	_ZN11CActiveApDb14RemoveObserverEP19MActiveApDbObserver @ 18 NONAME
+	_ZN11CActiveApDb4NewLE19TCommDbDatabaseType @ 19 NONAME
+	_ZN11CActiveApDb8DatabaseEv @ 20 NONAME
+	_ZN11CApListItem10BearerTypeEv @ 24 NONAME
+	_ZN11CApListItem3UidEv @ 28 NONAME
+	_ZN11CApListItem4NameEv @ 29 NONAME
+	_ZN11CApListItem5NewLCEPS_ @ 33 NONAME
+	_ZN14CApDataHandler16AccessPointDataLEmR18CApAccessPointItem @ 72 NONAME
+	_ZN14CApDataHandler5NewLCER14CCommsDatabase @ 79 NONAME
+	_ZN15CApListItemListC1Ev @ 108 NONAME
+	_ZN18CApAccessPointItem18ReadConstLongTextLE9TApMember @ 122 NONAME
+	_ZN18CApAccessPointItem5NewLCEv @ 124 NONAME
+	_ZN18CApAccessPointItem9ReadTextLE9TApMemberR6TDes16 @ 129 NONAME
+	_ZN8CApUtils12WapApExistsLEm @ 151 NONAME
+	_ZN8CApUtils15IapIdFromWapIdLEm @ 154 NONAME
+	_ZN8CApUtils15WapIdFromIapIdLEm @ 155 NONAME
+	_ZN8CApUtils5NameLEmR6TDes16 @ 158 NONAME
+	_ZN8CApUtils5NewLCER14CCommsDatabase @ 159 NONAME
+	_ZN9CApSelect11MoveToFirstEv @ 171 NONAME
+	_ZN9CApSelect16AllListItemDataLER15CApListItemList @ 175 NONAME
+	_ZN9CApSelect3UidEv @ 176 NONAME
+	_ZN9CApSelect5CountEv @ 179 NONAME
+	_ZN9CApSelect5NewLCER14CCommsDatabaseiiii @ 181 NONAME
+	_ZNK11CApListItem9StartPageEv @ 197 NONAME
+	_ZNK15CApListItemList10ItemForUidEm @ 204 NONAME

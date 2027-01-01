@@ -11,7 +11,7 @@ python3 Tools/Symbian/tests/belle-storage/server.py --reports /tmp/storage-repor
 Run the browser in another terminal:
 
 ```sh
-python3 Tools/Symbian/tests/belle-storage/run.py /path/to/browser.exe \
+python3 Tools/Symbian/tests/belle-storage/run.py /path/to/wkbrowser.exe \
   --reports /tmp/storage-reports --output /tmp/storage-results
 ```
 

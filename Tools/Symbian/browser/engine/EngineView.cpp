@@ -705,10 +705,9 @@ bool CEngineView::chooseFile(TextResult& aResult)
     return true;
 }
 
-// The project's own browser has one window.
 bool CEngineView::opensWindows()
 {
-    return iProcess.Client() == EPhoneBrowser;
+    return true;
 }
 
 WebView* CEngineView::createWindow(bool aUserGesture)
@@ -749,17 +748,6 @@ void CEngineView::didPressLinkOrImage(int aX, int aY, Text aUrl, Text aImageFile
         return;
     iProcess.Channel().SendText(iIdentifier, ToDesC(aUrl));
     iProcess.Channel().SendText(iIdentifier, ToDesC(aImageFileName));
-    if (iProcess.Client() == EOwnBrowser) {
-        static const TText* const defaults[] = { _S("View image"), _S("Save image"), _S("Copy link") };
-        for (PressLabel which : { PressLabel::ViewImage, PressLabel::SaveImage, PressLabel::CopyLink }) {
-            if (!(which == PressLabel::CopyLink ? aUrl : aImageFileName).length)
-                continue;
-            HBufC* label = nullptr;
-            TRAP_IGNORE(label = PressLabelL(which));
-            iProcess.Channel().SendText(iIdentifier, label ? TPtrC(*label) : TPtrC(defaults[static_cast<int>(which)]));
-            delete label;
-        }
-    }
     iProcess.Channel().Send(EContextMenu, iIdentifier, ELinkMenu, aX, aY);
 }
 
@@ -767,17 +755,6 @@ void CEngineView::didPressPage(int aX, int aY)
 {
     if (iClosing)
         return;
-    if (iProcess.Client() == EOwnBrowser) {
-        static const TText* const defaults[] = { _S("Add bookmark"), _S("Select text") };
-        TInt i = 0;
-        for (PressLabel which : { PressLabel::AddBookmark, PressLabel::SelectText }) {
-            HBufC* label = nullptr;
-            TRAP_IGNORE(label = PressLabelL(which));
-            iProcess.Channel().SendText(iIdentifier, label ? TPtrC(*label) : TPtrC(defaults[i]));
-            delete label;
-            ++i;
-        }
-    }
     iProcess.Channel().Send(EContextMenu, iIdentifier, EPageMenu, aX, aY);
 }
 
@@ -785,17 +762,6 @@ void CEngineView::didPressEditableText(int aX, int aY, unsigned aCommands)
 {
     if (iClosing)
         return;
-    if (iProcess.Client() == EOwnBrowser) {
-        static const TText* const defaults[] = { _S("Cut"), _S("Copy"), _S("Paste"), _S("Select all") };
-        for (TInt i = 0; i < 4; ++i) {
-            if (!(aCommands & 1 << i))
-                continue;
-            HBufC* label = nullptr;
-            TRAP_IGNORE(label = EditCommandLabelL(static_cast<EditCommand>(i)));
-            iProcess.Channel().SendText(iIdentifier, label ? TPtrC(*label) : TPtrC(defaults[i]));
-            delete label;
-        }
-    }
     iProcess.Channel().Send(EContextMenu, iIdentifier, EFieldMenu, aX, aY, aCommands);
 }
 
@@ -815,7 +781,7 @@ bool CEngineView::editCommandLabel(EditCommand aCommand, TextResult& aResult)
 DownloadSink* CEngineView::takeDownload(Text aUrl, Text aHeaders, Text aFileName, bool aResumable)
 {
     // Longer than the download manager's KMaxUrlLength.
-    if (iClosing || aUrl.length > 2048 || iProcess.Client() == EOwnBrowser)
+    if (iClosing || aUrl.length > 2048)
         return nullptr;
     DownloadSink* sink = iProcess.Downloads().Start(ToDesC(aUrl), ToDesC(aHeaders), ToDesC(aFileName), iProcess.ConnectionName(), aResumable);
     if (sink) {

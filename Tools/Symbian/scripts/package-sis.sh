@@ -10,17 +10,12 @@
 # The packages both have brwebkit.exe, so a phone takes one or the other.
 # Their programs are compressed page by page, like the ones of the phone's
 # firmware; COMPRESS= packages them as they are.
-# A package's version is WebKit's, with BUILD_NUMBER in the last of its three
-# parts: build 204 of WebKit 2.54.2 is 2.54.2204. SIS_VERSION overrides it.
 # SIS_CERTIFICATE and SIS_KEY select a PEM certificate and RSA signing key.
 . "$(dirname "$0")/common.sh"
 out=$WORK/sis
 mkdir -p "$out"
-webkit_version() { sed -n "s/^set(PROJECT_VERSION_$1 \([0-9]*\))\$/\1/p" "$WEBKIT_SRC/Source/cmake/OptionsSymbian.cmake"; }
-build=$((10#${BUILD_NUMBER:-0} % 1000))
-version=${SIS_VERSION:-$(webkit_version MAJOR).$(webkit_version MINOR).$(($(webkit_version MICRO) * 1000 + build))}
+version=$(package_version)
 browser=$BROWSER_BUILD/e32
-shell=$REPO/browser/shell
 library=${FACADE_DLL:-$REPO/browser/facade/prebuilt/BrowserEngine.dll}
 if [ -z "${FACADE_DLL:-}" ]; then python3 "$REPO/browser/facade/prebuilt/update.py" --check; fi
 
@@ -29,7 +24,7 @@ if [ -n "${COMPRESS-1}" ]; then
   programs=$out/programs
   mkdir -p "$programs"
   "${HOST_CXX:-c++}" -std=c++20 -O2 -pthread "$REPO/scripts/e32-compress.cpp" -o "$out/e32-compress"
-  for program in brwebkit browser brwebkitsetup; do
+  for program in brwebkit wkbrowser brwebkitsetup; do
     cp "$browser/$program.exe" "$programs/"
     "$out/e32-compress" "$programs/$program.exe"
   done
@@ -55,20 +50,16 @@ case "$ICU_DATA" in
 esac
 
 files=(
-  --file "$programs/browser.exe=c:\\sys\\bin\\browser.exe"
-  --file "$browser/browser_reg.rsc=c:\\private\\10003a3f\\import\\apps\\browser_reg.rsc"
-  --file "$browser/browser_aif.mif=c:\\resource\\apps\\browser_aif.mif"
+  --file "$programs/wkbrowser.exe=c:\\sys\\bin\\wkbrowser.exe"
+  --file "$browser/wkbrowser_reg.rsc=c:\\private\\10003a3f\\import\\apps\\wkbrowser_reg.rsc"
+  --file "$browser/wkbrowser_aif.mif=c:\\resource\\apps\\wkbrowser_aif.mif"
   --file "$programs/brwebkitsetup.exe=c:\\sys\\bin\\brwebkitsetup.exe"
   # The installer refuses the name of a file in ROM; brwebkitsetup.exe does not.
   --file "$library=c:\\sys\\bin\\BrowserWebKit.dll"
-  --file "$shell/home.html=c:\\data\\webkit\\home.html"
-  --file "$shell/test.html=c:\\data\\webkit\\test.html")
-for resource in browser_loc browser_ui; do
-  files+=(--file "$browser/$resource.rsc=c:\\resource\\apps\\$resource.rsc")
-  # Chinese as in Taiwan, Hong Kong and the PRC.
-  for language in 29 30 31; do
-    files+=(--file "$browser/$resource.r31=c:\\resource\\apps\\$resource.r$language")
-  done
+  --file "$browser/wkbrowser.rsc=c:\\resource\\apps\\wkbrowser.rsc")
+# Chinese as in Taiwan, Hong Kong and the PRC.
+for language in 29 30 31; do
+  files+=(--file "$browser/wkbrowser.r31=c:\\resource\\apps\\wkbrowser.r$language")
 done
 # Frame-rate benchmarks, opened from file:///C:/Data/WebKit/bench/index.html.
 for page in "$REPO"/tests/benchmarks/*.html "$REPO"/tests/benchmarks/*.js; do

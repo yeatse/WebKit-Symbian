@@ -5,7 +5,7 @@ rendering and context lifecycle. Configure EKA2L1 using
 [Testing](../docs/TESTING.md).
 
 ```sh
-python3 Tools/Symbian/tests/run-browser-graphics-tests.py /path/to/browser.exe \
+python3 Tools/Symbian/tests/run-browser-graphics-tests.py /path/to/wkbrowser.exe \
   --suite webgl --output /tmp/webgl-results
 ```
 

@@ -183,7 +183,7 @@ def main():
         with network.exclusive_lock(args.data / ".jsc-run.lock"), network.exclusive_lock(args.data / ".browser-run.lock") as lock:
             if (args.reports / (token + ".json")).exists():
                 raise RuntimeError("Fresh token report already exists")
-            registered = args.data / "drives/e/sys/bin/browser.exe"
+            registered = args.data / "drives/e/sys/bin/wkbrowser.exe"
             if registered.is_file() and digest(registered) != result["browser_sha256"]:
                 raise RuntimeError("Registered E-drive image differs; stage the same candidate before this run")
             parsed_origin = urlsplit(args.origin)

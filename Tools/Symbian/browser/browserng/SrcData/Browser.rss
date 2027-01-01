@@ -1,0 +1,951 @@
+/*
+* Copyright (c) 2002-2008 Nokia Corporation and/or its subsidiary(-ies).
+* All rights reserved.
+* This component and the accompanying materials are made available
+* under the terms of the License "Eclipse Public License v1.0"
+* which accompanies this distribution, and is available
+* at the URL "http://www.eclipse.org/legal/epl-v10.html".
+*
+* Initial Contributors:
+* Nokia Corporation - initial contribution.
+*
+* Contributors:
+*
+* Description: 
+*     Main browser resource file
+*
+*
+*/
+
+
+//  RESOURCE IDENTIFIER
+
+NAME    SERV // for Services
+
+//  INCLUDES
+
+#include "WmlBrowserBuild.h"
+#include <apcaptionfile.rh>
+#include <eikon.rh>
+#include <bldvariant.hrh>
+#include "Browser.hrh"
+#include <WmlBrowser.loc>
+#include <avkon.rsg>
+#include <avkon.hrh>
+#include <avkon.rh>
+#include <avkon.mbg>
+#include <Common.loc>
+#include <CommonDialogs.hrh>
+#include <CommonDialogs.rh>
+#include <data_caging_paths_strings.hrh>
+
+RESOURCE RSS_SIGNATURE { }
+
+    RESOURCE TBUF { buf="BrowsNG"; }
+
+RESOURCE EIK_APP_INFO
+    {
+    cba = R_AVKON_SOFTKEYS_EMPTY;   // CBA commands are set dynamically
+    menubar= R_AVKON_MENUPANE_EMPTY;
+    }
+
+#include "BrowserBookmarks.rssi"
+#include "BrowserGenericDialogs.rssi"
+#include "BrowserScriptDialogs.rssi"
+#include "BrowserSettings.rssi"
+#include "BrowserAnimation.rssi"
+#include "browser_menu.rssi"
+#ifdef RD_SCALABLE_UI_V2
+    #include "browser_toolbar.rssi"
+#endif // RD_SCALABLE_UI_V2
+#include <appinfo.rh>
+
+//!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+// IF RESOURCES NEEDS TO BE CHANGED :
+// IF NEW RESOURCE IS ADDED ONE r_browser_dummy_dialog_0..n
+// NEED TO BE REMOVED
+// IF NEW RESOURCE IS REMOVED ONE r_browser_dummy_dialog_0..n
+// NEED TO BE ADDED
+// THE RESOURCE ID OF THE ANIMATIONS CAN NOT BE CHANGED
+//!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+
+//----------------------------------------------------
+//
+//    r_browser_localisable_app_info
+//    ?description
+//
+//----------------------------------------------------
+//
+RESOURCE LOCALISABLE_APP_INFO r_browser_localisable_app_info
+    {
+    short_caption = qtn_apps_browserng_grid;
+    caption_and_icon =
+    CAPTION_AND_ICON_INFO
+        {
+        caption = qtn_apps_browserng_list;
+
+#ifdef __SCALABLE_ICONS
+        number_of_icons = 1;
+
+        icon_file =
+                APP_RESOURCE_DIR"\\wkbrowser_aif.mif";
+
+#else
+        number_of_icons = 2;
+        icon_file =
+                APP_RESOURCE_DIR"\\browserng_aif.mbn";
+#endif  // __SCALABLE_ICONS
+        };
+    }
+
+
+//----------------------------------------------------
+//
+//    r_wmlbrowser_hotkeys
+//    ?description
+//
+//----------------------------------------------------
+//
+RESOURCE HOTKEYS r_browser_hotkeys
+    {
+    control=
+        {
+        HOTKEY { command=EAknCmdExit; key='e'; }
+        };
+    }
+
+
+RESOURCE AVKON_VIEW r_browser_content_view
+    {
+    hotkeys = r_browser_hotkeys;
+    menubar = r_menu_bar;
+    cba = r_browser_default_buttons;
+#ifdef RD_SCALABLE_UI_V2
+    toolbar = r_content_view_toolbar;
+#endif
+    }
+
+
+RESOURCE CBA r_cancel_data_buttons
+    {
+    buttons =
+            {
+            CBA_BUTTON { id = EAknSoftkeyEmpty; txt = " "; },
+            CBA_BUTTON { id = EWmlCmdCancelFetch; txt = text_softkey_stop; }
+            };
+    }
+
+
+//----------------------------------------------------
+//
+//    r_input_element_buttons
+//    CBA buttons for input element
+//
+//----------------------------------------------------
+RESOURCE CBA r_input_element_buttons
+    {
+    flags = EAknCBAFlagRespondWhenInvisible;    // SEE NOTE BELOW:
+    // allows cba to work in full screen mode, but also can let cbas from
+    // other views work also so care must taken in using this flag.  It should
+    // only used in BrowserContentView related CBAs due to full screen mode.
+
+    buttons =
+            {
+            // left softkey id has to be EAknSoftkeyOptions so that T9 will
+            // be able to replace it with "Spell" when needed
+            CBA_BUTTON {id=EAknSoftkeyOptions; txt=text_softkey_option;},
+            CBA_BUTTON {id=EAknSoftkeyCancel; txt=text_softkey_cancel;},
+            CBA_BUTTON {id=EAknSoftkeyForwardKeyEvent; txt=text_softkey_empty;}
+
+            };
+    }
+
+//----------------------------------------------------
+//
+//    r_browser_default_buttons
+//    Default CBA buttons for multipurpose browser display
+//
+//----------------------------------------------------
+//
+RESOURCE CBA r_browser_default_buttons
+    {
+    flags = EAknCBAFlagRespondWhenInvisible;
+    buttons =
+            {
+            CBA_BUTTON {id=EAknSoftkeyOptions; txt=text_softkey_option;},
+            CBA_BUTTON {id=EWmlCmdBack; txt=text_softkey_back;},
+            CBA_BUTTON {id=EAknSoftkeyForwardKeyEvent; txt=text_softkey_empty;}
+            };
+    }
+
+RESOURCE CBA r_browser_default_buttons_at_beginning_of_history
+    {
+    flags = EAknCBAFlagRespondWhenInvisible;
+    buttons =
+            {
+            CBA_BUTTON {id=EAknSoftkeyOptions; txt=text_softkey_option;},
+            CBA_BUTTON {id=EAknSoftkeyClose; txt=text_softkey_back;},
+            CBA_BUTTON {id=EAknSoftkeyForwardKeyEvent; txt=text_softkey_empty;}
+            };
+    }
+
+RESOURCE CBA r_browser_default_buttons_at_beginning_of_history_embedded
+    {
+    flags = EAknCBAFlagRespondWhenInvisible;
+    buttons =
+        {
+        CBA_BUTTON {id=EAknSoftkeyOptions; txt=text_softkey_option;},
+        CBA_BUTTON {id=EAknSoftkeyClose; txt=text_softkey_back;},
+        CBA_BUTTON {id=EAknSoftkeyForwardKeyEvent; txt=text_softkey_empty;}
+        };
+    }
+
+RESOURCE CBA r_browser_options_menu_during_download
+    {
+    flags = EAknCBAFlagRespondWhenInvisible;
+    buttons =
+        {
+        CBA_BUTTON {id=EAknSoftkeyOptions; txt=text_softkey_option;},
+        CBA_BUTTON {id=EWmlCmdCancelFetch; txt=text_softkey_stop;},
+        CBA_BUTTON {id=EAknSoftkeyForwardKeyEvent; txt=text_softkey_empty;}
+        };
+    }
+
+RESOURCE CBA r_browser_softkeys_cancel
+    {
+    flags = EAknCBAFlagRespondWhenInvisible;
+    buttons =
+        {
+        CBA_BUTTON {id=EAknSoftkeyEmpty; txt = ""; },
+        CBA_BUTTON {id=EAknSoftkeyCancel; txt = text_softkey_cancel; },
+        CBA_BUTTON {id=EAknSoftkeyForwardKeyEvent; txt=text_softkey_empty;}
+        };
+    }
+
+RESOURCE CBA r_browser_cba_find_keyword_pane_option_close   // TEMP
+    {
+    flags = EAknCBAFlagRespondWhenInvisible;
+    buttons =
+        {
+        CBA_BUTTON { id = EAknSoftkeyOptions; txt = text_softkey_option; },
+        CBA_BUTTON { id = EWmlCmdFindKeywordPaneClose; txt = text_softkey_back; },
+        CBA_BUTTON { id = EAknSoftkeyOptions; txt = text_softkey_option; }
+        };
+    }
+
+RESOURCE CBA r_browser_default_buttons_at_thumbnail_view_on
+    {
+    flags = EAknCBAFlagRespondWhenInvisible;
+    buttons =
+        {
+        CBA_BUTTON {id=EAknSoftkeyOk; txt=text_softkey_ok;},
+        CBA_BUTTON {id=EAknSoftkeyCancel; txt=text_softkey_cancel;},
+        CBA_BUTTON {id=EAknSoftkeyOk; txt=text_softkey_ok;}
+        };
+    }
+
+RESOURCE CBA r_browser_default_buttons_at_zoom_mode_on
+    {
+    flags = EAknCBAFlagRespondWhenInvisible;
+    buttons =
+        {
+        CBA_BUTTON {id=EAknSoftkeySelect; txt=text_softkey_select;},
+        CBA_BUTTON {id=EAknSoftkeyCancel; txt=text_softkey_cancel;}
+        };
+    }
+
+RESOURCE CBA r_browser_cba_options_back_options
+    {
+    buttons =
+        {
+        CBA_BUTTON {id=EAknSoftkeyOptions; txt = text_softkey_option;},
+        CBA_BUTTON {id=EAknSoftkeyBack; txt = text_softkey_back; },
+        CBA_BUTTON {id=EAknSoftkeyOptions; txt = text_softkey_option;}
+        };
+    }
+
+RESOURCE CBA r_browser_cba_options_back_change
+    {
+    buttons =
+        {
+        CBA_BUTTON {id=EAknSoftkeyOptions; txt = text_softkey_option;},
+        CBA_BUTTON {id=EAknSoftkeyBack; txt = text_softkey_back;},
+        CBA_BUTTON {id=EAknSoftkeyChange; txt=text_softkey_empty;}
+        };
+    }
+
+RESOURCE CBA r_browser_softkeys_select_cancel_select
+    {
+    flags = EAknCBAFlagRespondWhenInvisible;
+    buttons =
+        {
+        // This prevents EAknSoftkeySelect operating on a long keypress
+        AVKON_CBA_BUTTON{id=EAknSoftkeySelect; longpressid=0; txt= text_softkey_select; },
+        CBA_BUTTON{id=EAknSoftkeyCancel; txt= text_softkey_cancel; },
+        AVKON_CBA_BUTTON{id=EAknSoftkeySelect; longpressid=0; txt= text_softkey_select; }
+        };
+    }
+
+RESOURCE CBA r_browser_softkeys_configure_hide
+    {
+    buttons =
+        {
+        CBA_BUTTON{id=EWmlCmdConfigureShortcutKeymap; txt= text_softkey_configure; },
+        CBA_BUTTON{id=EWmlCmdHideShortcutKeymap; txt= qtn_softkey_hide; },
+        CBA_BUTTON{id=EAknSoftkeyForwardKeyEvent; txt= text_softkey_empty; }
+        };
+    }
+
+RESOURCE CBA r_browser_softkeys_exit_full_screen
+    {
+      flags = EAknCBAFlagRespondWhenInvisible;
+      buttons =
+          {
+          CBA_BUTTON {id=EWmlCmdExitFullScreenBrowsing; txt=text_softkey_empty;},
+          CBA_BUTTON {id=EWmlCmdExitFullScreenBrowsing; txt=text_softkey_empty;},
+          CBA_BUTTON {id=EAknSoftkeyForwardKeyEvent; txt=text_softkey_empty;}
+          };
+    }
+
+//
+// A NULL empty resource for tracking dynamic SK assignment
+//
+RESOURCE TBUF r_browser_dyn_sk_null {}
+
+//
+// Empty TBUF for getting an empty string for dynamic SK assignment
+//
+RESOURCE TBUF r_browser_dyn_sk_empty { buf = text_softkey_empty; }
+
+// NULL, empty CBA for initialization. DO not use. Only base view uses to
+// track dynamic cba assignments
+RESOURCE CBA r_browser_buttons_cba_null {}
+
+//Generic, empty CBA to be used for dynamic cba assignment
+RESOURCE CBA r_browser_buttons_cba_dynamic
+    {
+    buttons =
+        {
+        CBA_BUTTON {},
+        CBA_BUTTON {},
+        CBA_BUTTON {}
+        };
+    }
+
+//----------------------------------------------------
+//
+//    r_browser_default_caption
+//    Default caption for multipurpose browser
+//    display view
+//
+//----------------------------------------------------
+//
+RESOURCE TBUF r_browser_context_open_in_new_window { buf = qtn_browser_list_open_in_new_window; }
+RESOURCE TBUF r_browser_context_copy_link { buf = qtn_browser_context_copy_link; }
+RESOURCE TBUF r_browser_context_view_image { buf = qtn_browser_context_view_image; }
+RESOURCE TBUF r_browser_context_save_image { buf = qtn_browser_context_save_image; }
+RESOURCE TBUF r_browser_context_add_bookmark { buf = qtn_wmlbm_fav_saveas_bm; }
+RESOURCE TBUF r_browser_context_select_text { buf = qtn_browser_context_select_text; }
+RESOURCE TBUF r_browser_context_cut { buf = qtn_browser_context_cut; }
+RESOURCE TBUF r_browser_context_copy { buf = qtn_browser_context_copy; }
+RESOURCE TBUF r_browser_context_paste { buf = qtn_browser_context_paste; }
+RESOURCE TBUF r_browser_system_incompatible { buf = qtn_browser_system_incompatible; }
+RESOURCE TBUF r_browser_system_mismatch { buf = qtn_browser_system_mismatch; }
+RESOURCE TBUF r_browser_system_confirm_replace { buf = qtn_browser_system_confirm_replace; }
+RESOURCE TBUF r_browser_system_confirm_restore { buf = qtn_browser_system_confirm_restore; }
+RESOURCE TBUF r_browser_system_replaced { buf = qtn_browser_system_replaced; }
+RESOURCE TBUF r_browser_system_restored { buf = qtn_browser_system_restored; }
+RESOURCE TBUF r_browser_system_updated { buf = qtn_browser_system_updated; }
+RESOURCE TBUF r_browser_system_failed { buf = qtn_browser_system_failed; }
+RESOURCE TBUF r_browser_system_error { buf = qtn_browser_system_error; }
+RESOURCE TBUF r_browser_system_restart { buf = qtn_browser_system_restart; }
+RESOURCE TBUF r_browser_default_caption { buf = qtn_apps_browserng_list; }
+
+
+RESOURCE TBUF   r_text_wml_exit_confirm { buf = text_wml_exit_confirm; }
+
+//----------------------------------------------------
+//
+//    r_wmlbrowser_settings_menubar
+//    TEMP by GTO : it's only a temporal thingie
+//
+//----------------------------------------------------
+//
+RESOURCE MENU_BAR r_browser_settings_menubar
+        {
+        }
+
+//----------------------------------------------------
+//
+//    r_menu_bar
+//    main menu for multipurpose browser display
+//
+//----------------------------------------------------
+//
+RESOURCE MENU_BAR r_menu_bar
+    {
+    titles =
+        {
+            MENU_TITLE { menu_pane = r_menu_pane; }
+        };
+    }
+
+//----------------------------------------------------
+//
+//    r_menu_pane
+//    new menu pane for the main menu of the
+//    multipurpose browser display
+//
+//----------------------------------------------------
+//
+RESOURCE MENU_PANE r_menu_pane
+    {
+    items =
+        {
+        MENU_ITEM
+            {
+            command = EWmlCmdShowShortcutKeymap;
+            txt = qtn_browser_list_main_show_shortcuts;
+            },
+        MENU_ITEM
+            {
+            cascade = r_DO_elements;
+            command = EWmlCmdServiceOptions;
+            txt = qtn_wml_list_srv_opts;
+            },
+        MENU_ITEM
+            {
+            command = EWmlCmdDownloads;
+            txt = qtn_browser_list_downloads;
+            },
+        MENU_ITEM
+            {
+            cascade = r_goto_submenu;
+            txt = qtn_browser_options_goto;
+            },
+        MENU_ITEM
+            {
+            command = EWmlCmdReload;
+            txt = qtn_wml_list_reload;
+            },
+        MENU_ITEM
+            {
+            cascade = r_pageactions_submenu;
+            txt = qtn_browser_options_pageactions;
+            },
+        MENU_ITEM
+            {
+            cascade = r_view_submenu;
+            command = EWmlCmdOptionsView;
+            txt = qtn_browser_options_view;
+            },
+       MENU_ITEM
+            {
+            command = EWmlCmdFindKeyword;
+            txt = qtn_browser_find_keyword_mm;
+            },
+        MENU_ITEM
+            {
+            cascade = r_clear_submenu;
+            command = EWmlCmdPrivacy;
+            txt = qtn_browser_options_clear;
+            },
+        MENU_ITEM
+            {
+            command = EWmlCmdPreferences;
+            txt = qtn_wmls_browser_opt_sett;
+            },
+        MENU_ITEM
+            {
+            command = EWmlCmdReplaceSystemBrowser;
+            txt = qtn_browser_system_replace;
+            },
+        MENU_ITEM
+            {
+            command = EWmlCmdRestoreSystemBrowser;
+            txt = qtn_browser_system_restore;
+            },
+        MENU_ITEM
+            {
+            command = EWmlCmdAboutProduct;
+            txt = qtn_browser_list_browser_version;
+            },
+        MENU_ITEM
+            {
+            command = EWmlCmdUserExit;
+            txt = qtn_options_exit;
+            },
+        MENU_ITEM
+            {
+            command = EWmlCmdFindNext;
+            txt = qtn_browser_find_keyword_search_for_next;
+            },
+        MENU_ITEM
+            {
+            command = EWmlCmdFindPrevious;
+            txt = qtn_browser_find_keyword_search_for_previous;
+            }
+        };
+    }
+
+//----------------------------------------------------
+//
+//    r_option_zoom_level
+//    Submenu pane for the main menu of zoom page
+//    Actual items are loaded dynamically
+//
+//----------------------------------------------------
+//
+RESOURCE MENU_PANE r_option_zoom_level
+     {
+     }
+
+//----------------------------------------------------
+//
+//    r_goto_submenu
+//    Cascading menu for go to menu items
+//
+//----------------------------------------------------
+//
+RESOURCE MENU_PANE r_goto_submenu
+    {
+    items =
+        {
+        MENU_ITEM { command = EWmlCmdGoToAddress; txt = qtn_browser_list_new_web_page; },
+        MENU_ITEM { command = EIsCmdSearchWeb; txt = qtn_is_list_search; },
+        MENU_ITEM { command = EWmlCmdBackToPage; txt = qtn_wml_list_ret_page; },
+        MENU_ITEM { command = EWmlCmdFavourites;  txt = qtn_wml_faves; },
+        MENU_ITEM { command = EWmlCmdHistory; txt = qtn_wml_list_history; },
+        MENU_ITEM { command = EWmlCmdLaunchHomePage; txt = qtn_browser_list_home; }
+        };
+    }
+
+//----------------------------------------------------
+//
+//    r_pageactions_submenu
+//    Cascading menu for page actions menu items
+//
+//----------------------------------------------------
+//
+RESOURCE MENU_PANE r_pageactions_submenu
+    {
+    items =
+        {
+        MENU_ITEM { command = EWmlCmdSaveAsBookmark; txt = qtn_wmlbm_fav_saveas_bm_sm; },
+        MENU_ITEM { command = EWmlCmdSendAddressViaUnifiedMessage; txt=qtn_options_send_via; },
+        MENU_ITEM { command = EWmlCmdSendBookmarkViaUnifiedMessage; txt =qtn_options_send_via; },
+        MENU_ITEM { command = EWmlCmdSetAsHomePage; txt=qtn_browserbm_list_set_as_home_page_sm; },
+        MENU_ITEM { command = EWmlCmdAllowPopups; txt = qtn_browser_list_windows_allow; },
+        MENU_ITEM { command = EWmlCmdBlockPopups; txt = qtn_browser_list_windows_block; },
+        MENU_ITEM { command = EWmlCmdCloseWindow; txt = qtn_browser_list_close_window; }
+        };
+    }
+
+//----------------------------------------------------
+//
+//    r_view_submenu
+//    Cascading menu for view menu items
+//
+//----------------------------------------------------
+//
+RESOURCE MENU_PANE r_view_submenu
+    {
+    items =
+        {
+        MENU_ITEM { command = EWmlCmdEnterFullScreenBrowsing; txt = qtn_browser_list_full_screen_enter; },
+        MENU_ITEM { command = EWmlCmdRotateDisplay; txt = qtn_browser_rotate_display; },
+        MENU_ITEM { command = EWmlCmdShowToolBar; txt = qtn_browser_list_toolbar; },
+        MENU_ITEM { command = EWmlCmdShowMiniature; txt = qtn_browser_list_miniature_show_mini; },
+        MENU_ITEM { command = EWmlCmdShowImages; txt = qtn_browser_list_view_images; },
+        MENU_ITEM { command = EWmlCmdLoadImages; txt = qtn_browser_list_fetch_img;},
+        MENU_ITEM { command = EWmlCmdSwitchWindow; txt = qtn_browser_list_switch_window; },
+        MENU_ITEM { command = EWmlCmdPageInfo; txt = qtn_browser_list_page_info; }
+        };
+    }
+
+//----------------------------------------------------
+//
+//    r_clear_submenu
+//    Cascading menu for privacy related menu items
+//
+//----------------------------------------------------
+//
+RESOURCE MENU_PANE r_clear_submenu
+    {
+    items =
+        {
+        MENU_ITEM { command = EWmlCmdClearAllPrivacy;    txt = qtn_browser_list_privacy_clear_all; },
+        MENU_ITEM { command = EWmlCmdClearTheCache ;     txt = text_wml_option_empty_cache; },
+        MENU_ITEM { command = EWmlCmdDeleteCookies ;     txt = qtn_browser_list_delete_cookies; },
+        MENU_ITEM { command = EWmlCmdClearHistory;       txt = qtn_browser_list_clear_history; },
+        MENU_ITEM { command = EWmlCmdClearFormAndPasswd; txt = qtn_browser_list_privacy_clear_form_data; }
+        };
+    }
+
+//----------------------------------------------------
+//
+//    r_DO_elements
+//    empty submenu for the DO elements
+//
+//----------------------------------------------------
+//
+RESOURCE MENU_PANE r_DO_elements
+        {
+        }
+
+
+//----------------------------------------------------
+//
+//      CBA text
+//
+//----------------------------------------------------
+//
+
+RESOURCE TBUF r_wml_unable_to_retrieve          { buf=qtn_wml_informationnote_unable_to_retrieve; }
+RESOURCE TBUF r_wml_unable_to_fetch_bookmark    { buf=qtn_wml_bookmark_not_found; }
+RESOURCE TBUF r_wml_memlo_not_enough_memory     { buf=qtn_memlo_not_enough_memory; }
+
+
+//----------------------------------------------------
+//
+//   r_wml_open_new_page_query
+//   open new page query
+//
+//----------------------------------------------------
+//
+RESOURCE TBUF r_wml_query_dwnl              { buf=qtn_wml_query_dwnl; }
+RESOURCE TBUF r_wml_auth_fail_retry_query   { buf=text_wml_auth_fail_retry_query; }
+RESOURCE TBUF r_wml_invalid_ap              { buf=qtn_wml_info_invalid_ap; }
+RESOURCE TBUF r_wml_invalid_ap_sd           { buf=qtn_wml_confquery_invalid_ap; }
+
+//----------------------------------------------------
+//
+//   text_wml_cache_emptied_note
+//   message to ui
+//
+//----------------------------------------------------
+//
+RESOURCE TBUF r_text_wml_cache_emptied_note { buf=text_wml_cache_emptied_note; }
+RESOURCE TBUF   r_wml_disconnect            { buf = qtn_ics_cnote_disconn_from_service; }
+
+
+//----------------------------------------------------
+//
+//   Wim dialog buttons texts
+//
+//----------------------------------------------------
+RESOURCE TBUF r_wml_enter_bookmark_name         { buf = qtn_wml_query_bookmark_title; }
+RESOURCE TBUF r_wml_name_already_in_use         { buf = qtn_wmlbm_name_already_used; }
+
+
+//----------------------------------------------------
+//
+//    Progress bar texts
+//
+//----------------------------------------------------
+RESOURCE TBUF r_wml_unit_kb         { buf = qtn_wml_unit_kb; }
+RESOURCE TBUF r_wml_unit_mb         { buf = qtn_wml_unit_mb; }
+RESOURCE TBUF r_wml_unit_percent    { buf = qtn_wml_unit_percent; }
+
+
+//----------------------------------------------------
+//
+//    Connection Secured info notes
+//
+//----------------------------------------------------
+
+RESOURCE TBUF r_wml_conn_secured            { buf=qtn_wmlsec_conn_secured; }
+RESOURCE TBUF r_wml_conn_secured_unk_serv   { buf=qtn_wmlsec_conn_sec_unk_serv; }
+
+
+RESOURCE AVKON_LAYOUT_EDWIN r_goto_pane_layout
+    {
+    font = ELatinBold13;
+    C = 100;
+    l = 2;
+    r = 2;
+    B = 60;
+    W = 172;
+    J = ELayoutAlignRight;
+    lines = 1;
+    nextB = 76;
+    }
+
+
+//----------------------------------------------------
+//
+//   qtn_browser_note_cookies_deleted
+//   message to ui
+//
+//----------------------------------------------------
+//
+RESOURCE TBUF r_qtn_browser_note_cookies_deleted { buf=qtn_browser_note_cookies_deleted; }
+
+//----------------------------------------------------
+//
+//   qtn_browser_note_history_cleared
+//   message to ui
+//
+//----------------------------------------------------
+//
+RESOURCE TBUF r_qtn_browser_note_history_cleared { buf=qtn_browser_note_history_cleared; }
+
+
+//----------------------------------------------------
+//
+//   qtn_browser_note_form_data_cleared
+//   message to ui
+//
+//----------------------------------------------------
+//
+RESOURCE TBUF r_qtn_browser_note_form_and_passwd_data_cleared { buf=qtn_browser_note_form_and_passwd_data_cleared; }
+
+//----------------------------------------------------
+//
+//   qtn_browser_note_clear_all_privacy_done
+//   message to ui
+//
+//----------------------------------------------------
+//
+RESOURCE TBUF r_qtn_browser_note_clear_all_privacy_done { buf=qtn_browser_note_clear_all_privacy_done; }
+
+//----------------------------------------------------
+//
+//   qtn_wmlbm_errornote_url_too_long
+//   Confirmation query prompt when user confirmation
+//   during login over unsecure connection.
+//
+//----------------------------------------------------
+//
+RESOURCE TBUF r_qtn_wmlbm_errornote_url_too_long { buf=qtn_wmlbm_errornote_url_too_long; }
+
+RESOURCE TBUF r_qtn_browsers_browser_name { buf = qtn_browsers_browser_name; }
+
+RESOURCE TBUF r_qtn_browsers_plugins_label { buf = qtn_browsers_plugins_label; }
+
+//----------------------------------------------------
+//   qtn_browserbm_query_set_as_home_page
+//   Confirmation query prompt before using "set as home page"
+//   option.
+//----------------------------------------------------
+//
+RESOURCE TBUF r_qtn_browserbm_query_set_as_home_page { buf = qtn_browserbm_query_set_as_home_page; }
+
+//-----------------------------------------------------------------------------
+//   Confirmation query for setting currently undefined search web setting
+//   option.
+//-----------------------------------------------------------------------------
+//
+RESOURCE TBUF r_browser_query_def_searchpage    { buf = qtn_browser_query_search_url; }
+RESOURCE TBUF r_browser_prompt_search_url       { buf = qtn_wml_prompt_search_url; }
+
+//-----------------------------------------------------------------------------
+//   Data query for entering homepage url
+//-----------------------------------------------------------------------------
+//
+RESOURCE TBUF r_browser_prompt_homepage_url     { buf = qtn_wml_prompt_homepage_url; }
+
+//----------------------------------------------------
+//   r_upload_progressnote
+//   Upload progress note dialog.
+//----------------------------------------------------
+//
+RESOURCE DIALOG r_upload_progressnote
+    {
+    flags = EAknProgressNoteFlags;
+    buttons = R_AVKON_SOFTKEYS_CANCEL;
+    items =
+        {
+        DLG_LINE
+            {
+            type = EAknCtNote;
+            id = EGeneralNote;
+            control = AVKON_NOTE
+                {
+                layout = EProgressLayout;
+                animation = 0;
+                };
+            }
+        };
+    }
+
+//----------------------------------------------------
+//
+//   Upload progress note strings
+//
+//----------------------------------------------------
+//
+
+RESOURCE TBUF r_qtn_browser_upload_progressnote_uploaded    { buf = qtn_browser_upload_progressnote_uploaded; }
+RESOURCE TBUF r_qtn_browser_upload_progressnote_unit_kbyte  { buf = qtn_browser_upload_progressnote_unit_kbyte; }
+RESOURCE TBUF r_qtn_browser_upload_progressnote_unit_mb     { buf = qtn_browser_upload_progressnote_unit_mb; }
+
+//----------------------------------------------------
+//
+//   Download Manager related
+//
+//----------------------------------------------------
+//
+RESOURCE TBUF r_browser_note_downloading { buf = qtn_browser_note_object_downloading; }
+
+
+//=============================================================================
+//
+//  Multiple Windows Support
+//
+//=============================================================================
+RESOURCE TBUF r_browser_switch_window_header    { buf = qtn_browser_query_switch_window_header; }
+RESOURCE TBUF r_browser_confirm_close_window    { buf = qtn_browser_query_close_window; }
+RESOURCE TBUF r_browser_note_max_windows        { buf = qtn_browser_note_pop_up_max_reached; }
+RESOURCE TBUF r_browser_note_popup_blocked      { buf = qtn_browser_multiple_windows_tooltip; }
+RESOURCE TBUF r_browser_new_window_opened       { buf = qtn_browser_note_pop_up_window_opened; }
+RESOURCE TBUF r_browser_multiple_windows_wml    { buf = qtn_browser_multiple_windows_wml; }
+
+// ---------------------------------------------------------
+//
+//
+//    Settings / Browser version
+//
+// ---------------------------------------------------------
+//
+RESOURCE TBUF r_browser_query_browser_version   { buf = qtn_browser_list_browser_version; }
+
+//----------------------------------------------------
+//
+//    r_gotopane_cancel_buttons
+//    CBA buttons for gotopane cancel
+//
+//----------------------------------------------------
+RESOURCE CBA r_gotopane_cancel_buttons
+    {
+    flags = EAknCBAFlagRespondWhenInvisible;
+    buttons =
+            {
+            CBA_BUTTON { id = EAknSoftkeyEmpty; txt = " "; },
+            CBA_BUTTON { id = EWmlCmdGotoPaneCancel; txt=text_softkey_cancel;},
+            CBA_BUTTON { id = EAknSoftkeyEmpty; txt = " "; }
+            };
+    }
+
+//=============================================================================
+//
+//  Page overview
+//
+//=============================================================================
+RESOURCE TBUF r_browser_tooltip_page_overview_on    { buf = qtn_browser_tooltip_page_overview_on; }
+RESOURCE TBUF r_browser_tooltip_page_overview_off   { buf = qtn_browser_tooltip_page_overview_off; }
+
+//=============================================================================
+//
+//   images / text
+//
+//=============================================================================
+RESOURCE TBUF r_browser_zoom_level          { buf = qtn_browser_zoom_level_tooltip; }
+RESOURCE TBUF r_browser_zoom_level_max      { buf = qtn_browser_zoom_level_tooltip_maximum; }
+RESOURCE TBUF r_browser_zoom_level_min      { buf = qtn_browser_zoom_level_tooltip_minimum; }
+RESOURCE TBUF r_browser_image_zoom_level    { buf = qtn_browser_image_zoom_level; }
+RESOURCE TBUF r_browser_text_size           { buf = qtn_browser_text_size_tooltip; }
+
+//=============================================================================
+//
+//  Web Feeds
+//
+//=============================================================================
+RESOURCE TBUF r_browser_menu_item_back_to_page      { buf = qtn_wml_list_ret_page; }
+RESOURCE TBUF r_browser_menu_item_favourites        { buf = qtn_wml_faves; }
+RESOURCE TBUF r_browser_menu_item_list_navigation   { buf = qtn_wml_list_navigation; }
+
+RESOURCE TBUF r_browser_menu_item_list_option_goto  { buf = text_wml_option_goto; }
+RESOURCE TBUF r_browser_menu_item_list_home         { buf = qtn_browser_list_home; }
+
+RESOURCE TBUF r_browser_menu_item_list_folder_tools { buf = qtn_browser_list_folder_tools; }
+
+RESOURCE TBUF r_browser_menu_item_list_download     { buf = qtn_browser_list_downloads; }
+
+RESOURCE TBUF r_browser_menu_item_list_change_connection     { buf = qtn_wml_list_change_connection; }
+RESOURCE TBUF r_browser_menu_item_list_dconn        { buf = qtn_wml_list_dconn; }
+RESOURCE TBUF r_browser_menu_item_list_delete_cookies     { buf = qtn_browser_list_delete_cookies; }
+RESOURCE TBUF r_browser_menu_item_list_empty_cache     { buf = text_wml_option_empty_cache; }
+
+RESOURCE TBUF r_browser_menu_item_list_infoview     { buf = qtn_wml_option_infoview; }
+RESOURCE TBUF r_browser_menu_item_list_session      { buf = qtn_wml_opt_smenu_session; }
+RESOURCE TBUF r_browser_menu_item_list_about_product     { buf = qtn_wml_opt_about_product_oss; }
+//Send selected feeds
+RESOURCE TBUF r_browser_menu_item_help              { buf = qtn_browser_options_help; }
+RESOURCE TBUF r_browser_menu_item_exit              { buf = qtn_options_exit; }
+RESOURCE TBUF r_browser_menu_item_find_keyword      { buf = qtn_browser_find_keyword_mm; }
+RESOURCE TBUF r_browser_menu_item_list_privacy      { buf = qtn_browser_list_privacy; }
+RESOURCE TBUF r_browser_menu_item_rotate_display    { buf = qtn_browser_rotate_display; }
+
+RESOURCE TBUF r_browser_tooltip_toolbar             { buf = qtn_browser_tooltip_toolbar; }
+RESOURCE TBUF r_browser_subscribe_list              { buf = qtn_browser_subscribe_list; }
+RESOURCE TBUF r_browser_query_set_as_home_page      { buf = qtn_browser_query_set_as_home_page; }
+
+//=============================================================================
+//
+//  Browser Keymap Key Assignments
+//
+//=============================================================================
+RESOURCE TBUF r_browser_keymap_key0                 { buf = "1"; }
+RESOURCE TBUF r_browser_keymap_key1                 { buf = "2"; }
+RESOURCE TBUF r_browser_keymap_key2                 { buf = "3"; }
+RESOURCE TBUF r_browser_keymap_key3                 { buf = "4"; }
+RESOURCE TBUF r_browser_keymap_key4                 { buf = "5"; }
+RESOURCE TBUF r_browser_keymap_key5                 { buf = "6"; }
+RESOURCE TBUF r_browser_keymap_key6                 { buf = "7"; }
+RESOURCE TBUF r_browser_keymap_key7                 { buf = "8"; }
+RESOURCE TBUF r_browser_keymap_key8                 { buf = "9"; }
+RESOURCE TBUF r_browser_keymap_key9                 { buf = "*"; }
+RESOURCE TBUF r_browser_keymap_key10                { buf = "0"; }
+RESOURCE TBUF r_browser_keymap_key11                { buf = "#"; }
+RESOURCE TBUF r_browser_keymap_keyDefault           { buf = "X"; }
+
+//=============================================================================
+//
+// Browser Shortcut Keymap Text Assignments
+//
+//=============================================================================
+RESOURCE TBUF r_browser_keymap_text_none                    { buf = qtn_browser_keymap_text_none;               }
+RESOURCE TBUF r_browser_keymap_text_show_help               { buf = qtn_browser_keymap_text_show_help;          }
+RESOURCE TBUF r_browser_keymap_text_switch_window           { buf = qtn_browser_keymap_text_switch_window;      }
+RESOURCE TBUF r_browser_keymap_text_save_page               { buf = qtn_browser_keymap_text_save_page;          }
+RESOURCE TBUF r_browser_keymap_text_view_images             { buf = qtn_browser_keymap_text_view_images;        }
+RESOURCE TBUF r_browser_keymap_text_visual_history          { buf = qtn_browser_keymap_text_visual_history;     }
+RESOURCE TBUF r_browser_keymap_text_manage_bookmarks        { buf = qtn_browser_keymap_text_manage_bookmarks;   }
+RESOURCE TBUF r_browser_keymap_text_subscribe_to_feeds      { buf = qtn_browser_keymap_text_subscribe_to_feeds; }
+RESOURCE TBUF r_browser_keymap_text_rotate_screen           { buf = qtn_browser_keymap_text_rotate_screen;      }
+RESOURCE TBUF r_browser_keymap_text_settings                { buf = qtn_browser_keymap_text_settings;           }
+RESOURCE TBUF r_browser_keymap_text_zoom_out                { buf = qtn_browser_keymap_text_zoom_out;           }
+RESOURCE TBUF r_browser_keymap_text_zoom_in                 { buf = qtn_browser_keymap_text_zoom_in;            }
+RESOURCE TBUF r_browser_keymap_text_zoom_mode               { buf = qtn_browser_keymap_text_zoom_mode;          }
+RESOURCE TBUF r_browser_keymap_text_go_to_homepage          { buf = qtn_browser_keymap_text_go_to_homepage;     }
+RESOURCE TBUF r_browser_keymap_text_previous_page           { buf = qtn_browser_keymap_text_previous_page;      }
+RESOURCE TBUF r_browser_keymap_text_miniature_show          { buf = qtn_browser_keymap_text_miniature_show;     }
+RESOURCE TBUF r_browser_keymap_text_reload                  { buf = qtn_browser_keymap_text_reload;             }
+RESOURCE TBUF r_browser_keymap_text_find_keyword            { buf = qtn_browser_keymap_text_find_keyword;       }
+RESOURCE TBUF r_browser_keymap_text_save_as_bookmark        { buf = qtn_browser_keymap_text_save_as_bookmark;   }
+RESOURCE TBUF r_browser_keymap_text_go_to_web_address       { buf = qtn_browser_keymap_text_go_to_web_address;  }
+RESOURCE TBUF r_browser_keymap_text_show_toolbar            { buf = qtn_browser_keymap_text_show_toolbar;       }
+RESOURCE TBUF r_browser_keymap_text_show_keymap             { buf = qtn_browser_keymap_text_show_keymap;        }
+RESOURCE TBUF r_browser_keymap_text_full_screen             { buf = qtn_browser_keymap_text_full_screen;        }
+
+//RESOURCE TBUF r_update_tim                          { buf = "update infonote!"; }
+//RESOURCE TBUF r_about_tim                           { buf = "version infonote!"; }
+
+//=============================================================================
+//
+//  Service
+//
+//=============================================================================
+RESOURCE TBUF r_is_recommendations { buf = qtn_is_recommendations; }
+RESOURCE TBUF r_is_recommendations_title { buf = qtn_is_recommendations_title; }
+
+//=============================================================================
+//
+//  Search
+//
+//=============================================================================
+RESOURCE TBUF r_browsers_sett_web_search_provider { buf = qtn_browsers_sett_web_search_provider; }
+RESOURCE TBUF r_is_web_search { buf = qtn_is_web_search; }
+RESOURCE TBUF r_is_label_not_selected { buf = qtn_is_label_not_selected; } 
+

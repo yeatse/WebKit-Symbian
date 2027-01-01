@@ -1,0 +1,7 @@
+EXPORTS
+	_ZN19MAknsControlContext15SupplyMopObjectE8TTypeUidPS_ @ 35 NONAME
+	_ZN34CAknsBasicBackgroundControlContext7SetRectERK5TRect @ 66 NONAME
+	_ZN34CAknsFrameBackgroundControlContext4NewLERK11TAknsItemIDRK5TRectS5_i @ 70 NONAME
+	_ZN36CAknsListBoxBackgroundControlContext4NewLERK11TAknsItemIDRK5TRectiS2_S5_ @ 80 NONAME
+	_ZN9AknsUtils12CreateIconLCEP17MAknsSkinInstanceRK11TAknsItemIDRP10CFbsBitmapS7_RK7TDesC16ii @ 86 NONAME
+	_ZN9AknsUtils12SkinInstanceEv @ 87 NONAME

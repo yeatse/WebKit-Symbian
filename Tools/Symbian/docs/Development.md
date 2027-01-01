@@ -48,7 +48,7 @@ Tools/Symbian/scripts/link-e32.sh
 Tools/Symbian/scripts/build-deps.sh
 Tools/Symbian/scripts/build-webcore.sh
 Tools/Symbian/scripts/build-browser.sh
-SIS_VERSION=0.3.0 Tools/Symbian/scripts/package-sis.sh
+BUILD_NUMBER=1 Tools/Symbian/scripts/package-sis.sh
 ```
 
 `build-webcore.sh` builds WebCore and WebKitLegacy; `build-browser.sh` links the browser's programs. Build logs, dependencies and generated files are stored under `SYMBIAN_WEBKIT_WORK`.
@@ -77,7 +77,6 @@ The library is [built with Nokia's SDK](../browser/facade/README.md) and committ
 To sign the package, provide a PEM certificate and private key:
 
 ```sh
-SIS_VERSION=0.3.1 \
 SIS_CERTIFICATE=/path/to/certificate.pem \
 SIS_KEY=/path/to/key.pem \
 Tools/Symbian/scripts/package-sis.sh
@@ -93,7 +92,7 @@ export XDG_DATA_HOME=/path/to/eka-profile/data
 export XDG_CONFIG_HOME=/path/to/eka-profile/config
 export DISPLAY=:99
 Tools/Symbian/eka2l1/run-browser.sh \
-  "$SYMBIAN_WEBKIT_WORK/build/browser/e32/browser.exe"
+  "$SYMBIAN_WEBKIT_WORK/build/browser/e32/wkbrowser.exe"
 ```
 
 Pass a URL as the second argument to open another page. Runs and screenshots are saved under `$SYMBIAN_WEBKIT_WORK/runs`. See [Testing](TESTING.md) for emulator setup and the main-flow suites, and [Progress](PROGRESS.md) for module status.

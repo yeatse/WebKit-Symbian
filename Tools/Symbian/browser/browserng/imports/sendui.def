@@ -1,0 +1,12 @@
+EXPORTS
+	_ZN12CMessageData12SetBodyTextLEPK9CRichText @ 3 NONAME
+	_ZN12CMessageData17AppendAttachmentLERK7TDesC16 @ 6 NONAME
+	_ZN12CMessageData5NewLCEv @ 11 NONAME
+	_ZN20TSendingCapabilitiesC1Eiii @ 39 NONAME
+	_ZN20TSendingCapabilitiesC1Ev @ 40 NONAME
+	_ZN7CSendUi14ShowSendQueryLEPK12CMessageData20TSendingCapabilitiesP9CArrayFixI4TUidERK7TDesC16 @ 43 NONAME
+	_ZN7CSendUi17ShowQueryAndSendLEPK12CMessageData20TSendingCapabilitiesP9CArrayFixI4TUidES5_iRK7TDesC16 @ 46 NONAME
+	_ZN7CSendUi20ServiceCapabilitiesLE4TUidR20TSendingCapabilities @ 48 NONAME
+	_ZN7CSendUi21CreateAndSendMessageLE4TUidPK12CMessageDataS0_i @ 49 NONAME
+	_ZN7CSendUi4NewLEv @ 50 NONAME
+	_ZN7CSendUi5NewLCEv @ 51 NONAME

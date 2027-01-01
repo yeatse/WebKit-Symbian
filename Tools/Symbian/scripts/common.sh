@@ -29,7 +29,7 @@ ICU_DATA_DIR=${ICU_DATA_DIR:-C:/resource/icu}
 ICU_LOCALES=${ICU_LOCALES:-"en zh ja ko es fr de ru pt it ar hi tr vi id th nl pl uk ms"}
 
 # Optimization for the code in the images: -Os (default) or -O2/-O3.
-# CMake's Release default, -O3, made browser.exe's code 34 MB.
+# CMake's Release default, -O3, made wkbrowser.exe's code 34 MB.
 # PROFILE=<file>.profdata instead builds what the profile found hot for speed
 # and the rest for size; <file>.order beside it gives the linker's order. The
 # default is the one in profile/, if any; PROFILE=none builds without, and
@@ -76,6 +76,13 @@ case "$SYMBIAN_JSC_MODE" in
 esac
 
 step() { printf '\n== %s\n' "$*"; }
+
+# A package's version is WebKit's, with BUILD_NUMBER in the last of its three
+# parts: build 204 of WebKit 2.54.2 is 2.54.2204. SIS_VERSION overrides it.
+webkit_version() { sed -n "s/^set(PROJECT_VERSION_$1 \([0-9]*\))\$/\1/p" "$WEBKIT_SRC/Source/cmake/OptionsSymbian.cmake"; }
+package_version() {
+  echo "${SIS_VERSION:-$(webkit_version MAJOR).$(webkit_version MINOR).$(($(webkit_version MICRO) * 1000 + 10#${BUILD_NUMBER:-0} % 1000))}"
+}
 
 require_sdk() {
   if [ ! -x "$SDK/bin/clang++" ] || [ ! -f "$SDK/cmake/symbian-arm.cmake" ]; then

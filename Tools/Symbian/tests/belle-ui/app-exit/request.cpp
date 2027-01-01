@@ -36,7 +36,7 @@ static int requestBrowserExit(FILE* log)
         return fail("open-browser-process", error);
     TFileName filename = process.FileName();
     if (process.SecureId().iId != static_cast<TUint32>(browserUID.iUid)
-        || filename.Length() < 11 || filename.Right(11).CompareF(_L("browser.exe")))
+        || filename.Length() < 13 || filename.Right(13).CompareF(_L("wkbrowser.exe")))
         return fail("target-identity-mismatch", KErrPermissionDenied);
     if (process.ExitType() != EExitPending)
         return fail("browser-already-exited", KErrNotReady);

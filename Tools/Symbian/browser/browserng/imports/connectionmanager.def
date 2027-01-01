@@ -1,0 +1,4 @@
+EXPORTS
+	_ZN26CInternetConnectionManager4NewLEP14CCommsDatabasei @ 33 NONAME
+	_ZN27CConnectionStageNotifierWCB18StartNotificationLEP4TBufILi128EEiP24MConnectionStageObserveri @ 43 NONAME
+	_ZN27CConnectionStageNotifierWCB4NewLEi @ 45 NONAME

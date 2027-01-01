@@ -42,7 +42,7 @@ def validate(directory, identities):
         failures.append("native-picker exit scenario was not armed")
     if helper.count("BEGIN: browser-exit-request v1") != 1:
         failures.append("expected exactly one fresh helper run")
-    targets = re.findall(r"^TARGET: uid=e1a5c002 pid=([0-9]+) name=([A-Za-z]:\\sys\\bin\\browser\.exe)$", helper, re.M | re.I)
+    targets = re.findall(r"^TARGET: uid=e1a5c002 pid=([0-9]+) name=([A-Za-z]:\\sys\\bin\\wkbrowser\.exe)$", helper, re.M | re.I)
     if len(targets) != 1 or int(targets[0][0]) <= 0:
         failures.append("helper did not verify the browser UID, process and executable")
     if "REQUEST: TApaTask::EndTask; no KillTask, Terminate, or host WM close" not in helper:

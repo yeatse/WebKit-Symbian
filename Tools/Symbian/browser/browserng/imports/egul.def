@@ -1,0 +1,7 @@
+EXPORTS
+	_ZN8CGulIcon25SetBitmapsOwnedExternallyEi @ 94 NONAME
+	_ZN8CGulIcon4NewLEP10CFbsBitmapS1_ @ 95 NONAME
+	_ZN8CGulIcon7SetMaskEP10CFbsBitmap @ 98 NONAME
+	_ZN8CGulIcon9SetBitmapEP10CFbsBitmap @ 99 NONAME
+	_ZNK8CGulIcon4MaskEv @ 144 NONAME
+	_ZNK8CGulIcon6BitmapEv @ 145 NONAME

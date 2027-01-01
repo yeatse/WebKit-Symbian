@@ -14,7 +14,7 @@ python3 Tools/Symbian/tests/serve-media-tests.py --fixtures /tmp/media-fixtures 
 Run the browser suite in another terminal:
 
 ```sh
-python3 Tools/Symbian/tests/run-browser-media-tests.py /path/to/browser.exe \
+python3 Tools/Symbian/tests/run-browser-media-tests.py /path/to/wkbrowser.exe \
   --fixtures /tmp/media-fixtures --reports /tmp/media-reports \
   --ca /tmp/media-tls/ca.crt --timeout 180
 ```

@@ -1,0 +1,17 @@
+// The browser's features, in place of the file of all platforms it was built
+// for: Symbian^3 and later.
+#ifndef BROWSER_PLATFORM_VARIANT_HRH
+#define BROWSER_PLATFORM_VARIANT_HRH
+
+#define BRDO_TOUCH_ENABLED_FF
+#define BRDO_AVKON_EXT_TB_FF
+#define BRDO_SEARCH_INTEGRATION_FF
+// Lists open an item with one tap.
+#define BRDO_SINGLE_CLICK_ENABLED_FF
+#define BRDO_BROWSER_50_FF
+#define BRDO_BROWSER_51_FF
+#define BRDO_BROWSER_52_FF
+
+#define BRDO_BROWSER_UPDATE_UI_FF 0
+
+#endif

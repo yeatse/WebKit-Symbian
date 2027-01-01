@@ -1,0 +1,22 @@
+// The icons of avkon.mif that the browser uses.
+#pragma once
+enum TMifAvkon {
+    EMbmAvkonQgn_indi_find_glass = 16458,
+    EMbmAvkonQgn_indi_find_glass_mask = 16459,
+    EMbmAvkonQgn_indi_checkbox_on = 16470,
+    EMbmAvkonQgn_indi_checkbox_on_mask = 16471,
+    EMbmAvkonQgn_indi_marked_add = 16476,
+    EMbmAvkonQgn_indi_marked_add_mask = 16477,
+    EMbmAvkonQgn_indi_level_back = 16480,
+    EMbmAvkonQgn_indi_level_back_mask = 16481,
+    EMbmAvkonQgn_prop_folder_small = 16518,
+    EMbmAvkonQgn_prop_folder_small_mask = 16519,
+    EMbmAvkonQgn_note_erased = 16570,
+    EMbmAvkonQgn_note_erased_mask = 16571,
+    EMbmAvkonQgn_note_move = 16582,
+    EMbmAvkonQgn_note_move_mask = 16583,
+    EMbmAvkonQgn_indi_find_goto = 17032,
+    EMbmAvkonQgn_indi_find_goto_mask = 17033,
+    EMbmAvkonQgn_indi_button_preview_close = 17718,
+    EMbmAvkonQgn_indi_button_preview_close_mask = 17719
+};

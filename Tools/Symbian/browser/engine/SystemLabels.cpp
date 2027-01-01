@@ -29,6 +29,7 @@ constexpr TInt KImageMenu = 0x5c512290;
 constexpr TInt KCommandViewImage = 0x6025;
 constexpr TInt KCommandSaveImage = 0x6026;
 constexpr TInt KLinkMenu = 0x5c512291;
+constexpr TInt KCommandOpenInNewWindow = 0x6023;
 constexpr TInt KCommandCopyLink = 0x6020;
 constexpr TInt KPageMenu = 0x5c512294;
 constexpr TInt KCommandAddBookmark = 0x6029;
@@ -155,6 +156,7 @@ HBufC* PressLabelL(PressLabel aLabel)
         { KLinkMenu, KCommandCopyLink },
         { KPageMenu, KCommandAddBookmark },
         { KPageMenu, KCommandSelectText },
+        { KLinkMenu, KCommandOpenInNewWindow },
     };
     const auto& source = sources[static_cast<int>(aLabel)];
     HBufC* label = PopupMenuTextL(fs, source.menu, source.command);

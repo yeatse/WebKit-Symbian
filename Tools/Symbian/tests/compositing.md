@@ -4,7 +4,7 @@ The browser page covers layer transforms, clipping, opacity, scrolling, resizing
 and animation. Configure EKA2L1 as described in [Testing](../docs/TESTING.md).
 
 ```sh
-python3 Tools/Symbian/tests/run-browser-graphics-tests.py /path/to/browser.exe \
+python3 Tools/Symbian/tests/run-browser-graphics-tests.py /path/to/wkbrowser.exe \
   --suite compositing --output /tmp/compositing-results
 ```
 

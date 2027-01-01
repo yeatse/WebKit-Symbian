@@ -1,0 +1,4 @@
+EXPORTS
+	_ZN18TAknTextLineLayoutC1ERK23TAknTextComponentLayout @ 17 NONAME
+	_ZN20TAknWindowLineLayoutC1ERK25TAknWindowComponentLayout @ 20 NONAME
+	_ZN20TAknWindowLineLayoutaSERK25TAknWindowComponentLayout @ 22 NONAME

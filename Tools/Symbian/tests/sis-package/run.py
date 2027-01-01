@@ -18,7 +18,7 @@ SPEC.loader.exec_module(sis)
 sys.path.insert(0, str(SYMBIAN / "scripts"))
 from e32_identity import header_crc
 
-PROGRAMS = ("brwebkit", "browser", "brwebkitsetup")
+PROGRAMS = ("brwebkit", "wkbrowser", "brwebkitsetup")
 
 
 def payload(entries, kind):
@@ -57,19 +57,16 @@ def expected_files(work, icu_data):
         engine[r"c:\resource\brwebkit\icudt70l.dat"] = icu
     everything = {
         **engine,
-        r"c:\sys\bin\browser.exe": built(e32 + "browser.exe"),
+        r"c:\sys\bin\wkbrowser.exe": built(e32 + "wkbrowser.exe"),
         r"c:\sys\bin\brwebkitsetup.exe": built(e32 + "brwebkitsetup.exe"),
         r"c:\sys\bin\BrowserWebKit.dll": (browser / "facade/prebuilt/BrowserEngine.dll").read_bytes(),
-        r"c:\private\10003a3f\import\apps\browser_reg.rsc": built(e32 + "browser_reg.rsc"),
-        r"c:\resource\apps\browser_aif.mif": built(e32 + "browser_aif.mif"),
-        r"c:\data\webkit\test.html": (browser / "shell/test.html").read_bytes(),
-        r"c:\data\webkit\home.html": (browser / "shell/home.html").read_bytes(),
+        r"c:\private\10003a3f\import\apps\wkbrowser_reg.rsc": built(e32 + "wkbrowser_reg.rsc"),
+        r"c:\resource\apps\wkbrowser_aif.mif": built(e32 + "wkbrowser_aif.mif"),
+        r"c:\resource\apps\wkbrowser.rsc": built(e32 + "wkbrowser.rsc"),
     }
-    for resource in ("browser_loc", "browser_ui"):
-        everything[f"c:\\resource\\apps\\{resource}.rsc"] = built(f"{e32}{resource}.rsc")
-        chinese = built(f"{e32}{resource}.r31")
-        for language in (29, 30, 31):
-            everything[f"c:\\resource\\apps\\{resource}.r{language}"] = chinese
+    chinese = built(e32 + "wkbrowser.r31")
+    for language in (29, 30, 31):
+        everything[f"c:\\resource\\apps\\wkbrowser.r{language}"] = chinese
     for page in sorted((SYMBIAN / "tests/benchmarks").glob("*.html")) + sorted((SYMBIAN / "tests/benchmarks").glob("*.js")):
         everything["c:\\data\\webkit\\bench\\" + page.name] = page.read_bytes()
     return everything, engine

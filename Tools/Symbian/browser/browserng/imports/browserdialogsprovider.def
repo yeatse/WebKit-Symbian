@@ -1,0 +1,4 @@
+EXPORTS
+	_ZN23CBrowserDialogsProvider4NewLEP31MBrowserDialogsProviderObserver @ 12 NONAME
+	_ZN23CBrowserDialogsProvider12ShowTooltipLERK7TDesC16ii @ 52 NONAME
+	_ZN23CBrowserDialogsProvider19UploadProgressNoteLElliP31MBrowserDialogsProviderObserver @ 53 NONAME

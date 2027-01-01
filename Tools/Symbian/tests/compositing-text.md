@@ -4,7 +4,7 @@
 including scrolled rows and one-pixel black-and-white stripes.
 
 ```sh
-WAIT=60 Tools/Symbian/eka2l1/run-browser.sh /path/to/browser.exe \
+WAIT=60 Tools/Symbian/eka2l1/run-browser.sh /path/to/wkbrowser.exe \
   'file:///C:/Data/WebKit/compositing-text.html'
 ```
 

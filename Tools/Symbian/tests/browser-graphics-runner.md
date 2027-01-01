@@ -5,7 +5,7 @@ results and native presentation logs, and captures a screenshot. Configure EKA2L
 [Testing](../docs/TESTING.md).
 
 ```sh
-python3 Tools/Symbian/tests/run-browser-graphics-tests.py /path/to/browser.exe \
+python3 Tools/Symbian/tests/run-browser-graphics-tests.py /path/to/wkbrowser.exe \
   --suite all --output /tmp/graphics-results
 ```
 

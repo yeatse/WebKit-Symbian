@@ -200,7 +200,7 @@ def run_suite(args, suite, output, work, lock, evidence):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("browser", type=Path, help="browser.exe with adjacent registration resources")
+    parser.add_argument("browser", type=Path, help="wkbrowser.exe with adjacent registration resources")
     parser.add_argument("--suite", choices=("all", *EXPECTED), default="all")
     parser.add_argument("--timeout", type=SUPPORT.positive_timeout, default=60, help="Observation seconds per page (default: 60)")
     parser.add_argument("--data", type=Path, help="Installed EKA data; defaults to EKA2L1_DATA or XDG data")
@@ -217,7 +217,7 @@ def main(argv=None):
         parser.error("Set EKA2L1 and DISPLAY, with the installed firmware's XDG environment")
     if not args.browser.is_file() or not emulator.is_file() or not args.data.is_dir():
         parser.error("Browser, emulator executable and installed emulator data must exist")
-    for name in ("browser_reg.rsc", "browser_loc.rsc", "browser_ui.rsc"):
+    for name in ("wkbrowser_reg.rsc", "wkbrowser.rsc"):
         if not (args.browser.parent / name).is_file():
             parser.error("Missing browser resource: " + name)
     browser_hash, emulator_hash = sha256(args.browser), sha256(emulator)

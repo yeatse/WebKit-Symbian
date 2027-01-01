@@ -29,7 +29,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SDK_VERSION: 0.3.0
+  SDK_VERSION: 0.3.7
+  SDK_REPO: yeatse/symbian-platform
+  # The WebKit repair manifests pin input archives and compiler hashes.
+  PATCH_SDK_VERSION: 0.3.0
   SYMBIAN_JSC_MODE: dfg
   SYMBIAN_WEBKIT_WORK: ${{ github.workspace }}/WebKitBuild/Symbian
   SYMBIAN_SDK_PREFIX: ${{ github.workspace }}/WebKitBuild/Symbian/symbian-sdk
@@ -108,21 +111,21 @@ jobs:
           python3 tests/test-native-probe-runner.py
           python3 tests/runloop-wakeup/run.py --output "$RUNNER_TEMP/runloop-wakeup"
 
-      - name: symbian-platform SDK
+      - name: Restore the pinned inputs for the WebKit SDK patches
         uses: actions/cache/restore@v4
         id: sdk
         with:
           path: WebKitBuild/Symbian/symbian-sdk
-          key: symbian-sdk-${{ env.SDK_VERSION }}-linux-x86_64
-      - name: Download the SDK
+          key: symbian-sdk-${{ env.PATCH_SDK_VERSION }}-linux-x86_64
+      - name: Download the patch inputs
         if: steps.sdk.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "v$SDK_VERSION" --repo hpnkv/symbian-platform \
-            --pattern "symbian-sdk-$SDK_VERSION-linux-x86_64.tar.gz" --dir "$RUNNER_TEMP"
+          gh release download "v$PATCH_SDK_VERSION" --repo hpnkv/symbian-platform \
+            --pattern "symbian-sdk-$PATCH_SDK_VERSION-linux-x86_64.tar.gz" --dir "$RUNNER_TEMP"
           mkdir -p "$SYMBIAN_SDK_PREFIX"
-          tar -xzf "$RUNNER_TEMP/symbian-sdk-$SDK_VERSION-linux-x86_64.tar.gz" -C "$SYMBIAN_SDK_PREFIX"
+          tar -xzf "$RUNNER_TEMP/symbian-sdk-$PATCH_SDK_VERSION-linux-x86_64.tar.gz" -C "$SYMBIAN_SDK_PREFIX"
           rm "$RUNNER_TEMP"/symbian-sdk-*.tar.gz
 
       # Save the release before applying local headers/runtime patches.
@@ -288,6 +291,38 @@ jobs:
           path: WebKitBuild/Symbian/sdk-mbedtls-ip
           key: ${{ steps.mbedtls-ip.outputs.cache-primary-key }}
 
+      # Keep the verified WebKit runtime, TLS and resource compiler fixes.
+      # Use the release SDK for compilation, platform imports and packaging.
+      # The large-image converter still needs the WebKit patch stack, and
+      # e32-header.py versions the imports of each browser executable.
+      - name: Restore application SDK
+        id: app_sdk
+        uses: actions/cache@v4
+        with:
+          path: WebKitBuild/Symbian/sdk-download
+          key: symbian-sdk-archive-${{ env.SDK_REPO }}-${{ env.SDK_VERSION }}-linux-x86_64
+      - name: Download application SDK
+        if: steps.app_sdk.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$SDK_VERSION" --repo "$SDK_REPO" \
+            --pattern "symbian-sdk-$SDK_VERSION-linux-x86_64.tar.gz" \
+            --dir "$SYMBIAN_WEBKIT_WORK/sdk-download"
+      - name: Prepare the application SDK
+        run: |
+          sdk="$SYMBIAN_WEBKIT_WORK/sdk-$SDK_VERSION"
+          mkdir -p "$sdk"
+          tar -xzf "$SYMBIAN_WEBKIT_WORK/sdk-download/symbian-sdk-$SDK_VERSION-linux-x86_64.tar.gz" -C "$sdk"
+          test "$(cat "$sdk/VERSION")" = "$SDK_VERSION"
+          python3 scripts/apply-sdk-patches.py --sdk "$sdk"
+          for file in bin/rcomp include/config/math.h \
+            lib/armv6/libsymbian_guest_runtime{,_streams,_native_atomic64}.a \
+            lib/armv6/mbedtls/lib/libmbed{crypto,tls,x509}.a; do
+            cp -p "$SYMBIAN_SDK_PREFIX/$file" "$sdk/$file"
+          done
+          echo "SYMBIAN_SDK_PREFIX=$sdk" >> "$GITHUB_ENV"
+
       - name: ICU
         run: scripts/build-icu.sh
       - name: ICU domain-name data regression
@@ -323,6 +358,14 @@ jobs:
           TEST_WORK="$RUNNER_TEMP/idb-blob" tests/idb-quota/run-blob.sh
       - name: WebCore
         run: scripts/build-webcore.sh
+      - name: Number the build
+        run: |
+          build=$GITHUB_RUN_NUMBER
+          if [[ $GITHUB_REF == refs/tags/symbian-v* ]]; then
+            [[ $GITHUB_REF_NAME =~ ^symbian-v2\.54\.2-([0-9]{1,3})$ ]] || { echo "The tag must be symbian-v2.54.2-N, with N below 1000" >&2; exit 1; }
+            build=${BASH_REMATCH[1]}
+          fi
+          printf 'BUILD_NUMBER=%s\nWEBKIT_BUILD=2.54.2-%s\n' "$build" "$build" >> "$GITHUB_ENV"
       - name: Browser and engine
         run: scripts/build-browser.sh
       - name: Save the compiler cache
@@ -341,13 +384,7 @@ jobs:
             printf '%s\n' "$SIS_KEY_PEM" > "$RUNNER_TEMP/sis.key"
             export SIS_CERTIFICATE=$RUNNER_TEMP/sis.pem SIS_KEY=$RUNNER_TEMP/sis.key
           fi
-          export BUILD_NUMBER=$GITHUB_RUN_NUMBER
-          if [[ $GITHUB_REF == refs/tags/symbian-v* ]]; then
-            [[ $GITHUB_REF_NAME =~ ^symbian-v2\.54\.2-([0-9]{1,3})$ ]] || { echo "The tag must be symbian-v2.54.2-N, with N below 1000" >&2; exit 1; }
-            BUILD_NUMBER=${BASH_REMATCH[1]}
-          fi
           scripts/package-sis.sh
-          printf 'WEBKIT_BUILD=2.54.2-%s\n' "$BUILD_NUMBER" >> "$GITHUB_ENV"
           (
             cd "$SYMBIAN_WEBKIT_WORK/sis"
             sha256sum symbian-webkit.sis symbian-webkit-engine.sis BrowserEngine.zip > SHA256SUMS

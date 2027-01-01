@@ -13,7 +13,7 @@ python3 Tools/Symbian/tests/serve-network-tests.py \
 Run the browser suite in another terminal:
 
 ```sh
-python3 Tools/Symbian/tests/run-browser-network-tests.py /path/to/browser.exe \
+python3 Tools/Symbian/tests/run-browser-network-tests.py /path/to/wkbrowser.exe \
   --reports /tmp/network-results --ca /tmp/network-tls/ca.crt
 ```
 

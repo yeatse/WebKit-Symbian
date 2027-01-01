@@ -1,0 +1,20 @@
+// The features of Symbian^3 that the browser's sources ask about, in place of
+// the SDK's generated file.
+#ifndef BLDVARIANT_HRH
+#define BLDVARIANT_HRH
+#define RD_SCALABLE_UI_V2
+#define RD_TACTILE_FEEDBACK
+
+// Feature numbers, from publicruntimeids.hrh and privateruntimeids.hrh.
+#define KFeatureIdAvkonApac 1015
+#define KFeatureIdAvkonELaf 1010
+#define KFeatureIdBrowserAdaptiveBookm 163
+#define KFeatureIdBrowserIMEINotification 161
+#define KFeatureIdBrowserProgressiveDownload 1724
+#define KFeatureIdBrowserUrlCompletion 165
+#define KFeatureIdChinese 1096
+#define KFeatureIdHelp 1012
+#define KFeatureIdProtocolWlan 109
+#define KFeatureIdSideVolumeKeys 207
+#define KFeatureIdWsp 26
+#endif

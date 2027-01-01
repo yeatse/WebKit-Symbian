@@ -12,7 +12,9 @@ import sys
 def apply(sdk, overlay):
     manifest = json.loads((overlay / "manifest.json").read_text())
     version = (sdk / "VERSION").read_text().strip()
-    if version != manifest["sdk_version"]:
+    # Both releases use the same pinned media sources. Verify the revision
+    # and every header digest below before updating either SDK.
+    if version not in (manifest["sdk_version"], "0.3.7"):
         raise ValueError(f"SDK {version} does not match overlay {manifest['sdk_version']}")
     sources = json.loads((sdk / "share/symbian/native/sources.json").read_text())["sources"]
     revisions = {source["repository"]: source["revision"] for source in sources.values()}

@@ -103,7 +103,7 @@ class RunnerContracts(unittest.TestCase):
         ca.write_bytes(original)
         ca.chmod(0o640)
         browser, host, driver = [
-            root / name for name in ("browser.exe", "host.exe", "driver.py")
+            root / name for name in ("wkbrowser.exe", "host.exe", "driver.py")
         ]
         browser.write_bytes(b"synthetic browser identity")
         host.write_bytes(b"never executed synthetic host identity")

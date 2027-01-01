@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the browser's programs of browser/ after build-webcore.sh: browser.exe
+# Builds the browser's programs of browser/ after build-webcore.sh: wkbrowser.exe
 # with its resources, brwebkit.exe (the engine process) and brwebkitsetup.exe.
 #
 #   SHELL_ONLY=1 scripts/build-browser.sh   without the engine
@@ -13,13 +13,17 @@ build=$BROWSER_BUILD
   -DWEBKIT_SOURCE_DIR="$WEBKIT_SRC" -DWEBKIT_BUILD_DIR="$WEBCORE_BUILD" \
   -DDEPS_DIR="$DEPS_DIR/install" -DICU_LIBRARY_DIR="$ICU_DIR/install/lib" \
   -DJPEG_LIBRARY="${SYMBIAN_JPEG_PREFIX:-$DEPS_DIR/install}/lib/libjpeg.a" \
+  -DBROWSER_VERSION="$(package_version)" \
   -DBROWSER_ENGINE="$([ -n "${SHELL_ONLY:-}" ] && echo OFF || echo ON)" \
   -DBROWSER_SYMBOL_ORDER="${PROFILE:+${PROFILE%.profdata}.order}" \
   -DBROWSER_PROFILE_RUNTIME="$PROFILE_RUNTIME" > "$WORK/browser-configure.log"
 "$SDK/bin/ninja" -j"$JOBS" -C "$build" > "$WORK/browser-build.log"
 
 header() { python3 "$REPO/scripts/e32-header.py" "$build/e32/$1.exe" "${@:2}"; }
-header browser 0x10000 0x1000000 0x14000
+# Those of the phone's own browser: ReadDeviceData, WriteDeviceData,
+# NetworkControl, SwEvent, NetworkServices, LocalServices, ReadUserData,
+# WriteUserData and UserEnvironment.
+header wkbrowser 0x10000 0x1000000 0x14000 --capabilities=0x9f430
 # TCB, PowerMgmt and AllFiles.
 header brwebkitsetup 0x1000 0x100000 0x4000 --capabilities=0x805
 if [ -z "${SHELL_ONLY:-}" ]; then

@@ -48,7 +48,7 @@ Checked items are implemented. Unchecked items are ordered by priority within ea
 
 - [x] Engine process of its own, shared by the browser and the phone's own browser.
 - [x] Replacing the engine of the Nokia 808's own browser from the menu.
-- [x] AVKON browser application with URL entry, menus, bookmarks and history.
+- [x] The Symbian Foundation's BrowserNG as the browser application, with the bookmarks and downloads of the phone.
 - [x] Native form, selection, prompt and authentication dialogs.
 - [x] Touch and pointer input, FEP text editing and plain-text system clipboard.
 - [x] Text selection with a long press, handles and the phone's own command names.

@@ -351,7 +351,7 @@ def positive_timeout(value):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("browser", type=Path, help="Complete browser.exe with adjacent registration resources")
+    parser.add_argument("browser", type=Path, help="Complete wkbrowser.exe with adjacent registration resources")
     parser.add_argument("--suite", choices=("network", "tls", "all"), default="all")
     parser.add_argument("--reports", type=Path, required=True, help="Existing local fixture server's report directory")
     parser.add_argument("--ca", type=Path, help="Public test ca.crt; required for TLS")

@@ -1,10 +1,9 @@
 # HTTP authentication
 
-Checks the native username/password dialog and its request/frame lifecycle.
+Checks the lifecycle of an authentication request and its frame.
 Requires a host C++ compiler supporting AddressSanitizer and UBSan.
 
 ```sh
-python3 Tools/Symbian/tests/http-auth/run-native.py
 python3 Tools/Symbian/tests/http-auth/run-frame.py
 ```
 

@@ -1,7 +1,7 @@
 # The browser's programs, linked through the SDK image flow to E32 images:
 #
 #   brwebkit.exe       the engine process, around the Symbian port's WebView
-#   browser.exe        the AVKON program that shows its pages
+#   wkbrowser.exe      the AVKON program that shows its pages
 #   brwebkitsetup.exe  puts the library of facade/ into the phone's own browser
 #
 #   -DWEBKIT_SOURCE_DIR=…    WebKit checkout (for WebKitSymbian.h)
@@ -18,6 +18,7 @@ set(WEBKIT_BUILD_DIR "" CACHE PATH "PORT=Symbian build directory")
 set(DEPS_DIR "" CACHE PATH "Installed WebCore dependencies")
 set(ICU_LIBRARY_DIR "" CACHE PATH "Cross-built ICU libraries")
 set(JPEG_LIBRARY "${DEPS_DIR}/lib/libjpeg.a" CACHE FILEPATH "libjpeg-turbo static library")
+set(BROWSER_VERSION "0" CACHE STRING "The version the browser shows")
 option(BROWSER_ENGINE "Build the engine process" ON)
 
 set(client_sources
@@ -55,51 +56,96 @@ endfunction()
 
 # The browser
 
-set(shell_sources
-  shell/BrowserApp.cpp
-  shell/ContextMenu.cpp
-  shell/PageList.cpp
-  shell/PageView.cpp
+file(GLOB shell_sources CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+  browserng/BrowserAppSrc/*.cpp browserng/FavouritesSrc/*.cpp browserng/SettingsSrc/*.cpp)
+list(APPEND shell_sources
+  facade/EngineBrCtl.cpp
+  facade/EngineDownloads.cpp
+  facade/PhoneTrace.cpp
+  engine/SystemLabels.cpp
   shell/SystemBrowser.cpp
   ${client_sources})
-symbian_add_executable(browser SOURCES ${shell_sources})
-browser_native_program(browser SOURCES ${shell_sources}
-  PROXIES avkon cone eikcore eikcoctl eikctl eikdlg apparc apgrfx bafl efsrv fbscli bitgdi gdi ws32
-    etext form commondialogs commonui apmime hal remconcoreapi remconinterfacebase)
-symbian_publish_executable(browser UID3 0xE1A5C002 CAPABILITIES 0x2000)
+set(include_overlay "${CMAKE_CURRENT_BINARY_DIR}/includes.yaml")
+file(GLOB include_directories LIST_DIRECTORIES ON browserng/*Inc browserng/SrcData browserng/loc browserng/loc/zh browserng/include
+  "${SYMBIAN_SDK_PREFIX}/include/native" "${SYMBIAN_SDK_PREFIX}/include/platform")
+execute_process(COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/case-insensitive-includes.py"
+  "${include_overlay}" ${include_directories} COMMAND_ERROR_IS_FATAL ANY)
+symbian_add_executable(wkbrowser SOURCES ${shell_sources})
+target_include_directories(wkbrowser PRIVATE
+  browserng/BrowserAppInc browserng/FavouritesInc browserng/SettingsInc browserng/SrcData facade client engine shell
+  "${WEBKIT_SOURCE_DIR}/Source/WebKitLegacy/symbian")
+target_include_directories(wkbrowser SYSTEM BEFORE PRIVATE browserng/include)
+browser_native_program(wkbrowser SOURCES ${shell_sources}
+  PROXIES aknicon apgrfx apmime apparc avkon bafl bitgdi bitmaptransforms centralrepository charconv cmmanager
+    commondialogs commonengine commonui cone downloadmgr downloadmgruilib ecom efsrv eikcoctl eikcore eikctl eikdlg
+    esock estor etext favouritesengine fbscli form gdi hal inetprotutil remconcoreapi remconinterfacebase
+    servicehandler ws32)
+target_compile_options(wkbrowser PRIVATE -w -ivfsoverlay "${include_overlay}")
+set_property(SOURCE browserng/BrowserAppSrc/BrowserAppUi.cpp APPEND PROPERTY
+  COMPILE_DEFINITIONS "BROWSER_VERSION=\"${BROWSER_VERSION}\"")
 
-# Registration and caption resources, as the SDK's packager compiles them:
-# preprocess as C, then rcomp.
-function(browser_resource output resource)
-  set(rss "${CMAKE_CURRENT_SOURCE_DIR}/shell/${resource}.rss")
-  set(rpp "${CMAKE_CURRENT_BINARY_DIR}/${output}.rpp")
+# Libraries the SDK has no proxies of: the functions used here, by their
+# ordinals in the phone's libraries.
+file(GLOB import_definitions CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/browserng/imports/*.def")
+foreach (definition IN LISTS import_definitions)
+  cmake_path(GET definition STEM dll)
+  set(proxy "${CMAKE_CURRENT_BINARY_DIR}/proxies/${dll}")
+  file(STRINGS "${definition}" exports REGEX "@")
+  list(TRANSFORM exports REPLACE "^[ \t]*([^ ]+) @.*$" "--symbol;\\1")
+  add_custom_command(OUTPUT "${proxy}/${dll}.dso"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/proxies"
+    COMMAND "${SYMBIAN_NATIVE_CONVERTER}" proxy-sources --definition "${definition}" ${exports}
+      --target-dll ${dll}.dll --output "${proxy}"
+    COMMAND "${CMAKE_ASM_COMPILER}" --target=arm-none-eabi -march=armv6 -c "${proxy}/exports.S" -o "${proxy}/exports.o"
+    COMMAND "${CMAKE_LINKER}" -m armelf -shared --hash-style=sysv --build-id=none --soname=${dll}.dso
+      --version-script=${proxy}/exports.map -T "${proxy}/proxy.ld" "${proxy}/exports.o" -o "${proxy}/${dll}.dso"
+    DEPENDS "${definition}" VERBATIM)
+  list(APPEND browser_proxies "${proxy}/${dll}.dso")
+endforeach ()
+add_custom_target(browser_proxies DEPENDS ${browser_proxies})
+add_dependencies(wkbrowser browser_proxies)
+target_link_libraries(wkbrowser PRIVATE ${browser_proxies})
+# build-browser.sh sets the capabilities.
+symbian_publish_executable(wkbrowser UID3 0xE1A5C002)
+
+# Preprocessed as C, as the SDK's packager does, then rcomp. The header with
+# the resources' identifiers goes to HEADER.
+set(generated "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(MAKE_DIRECTORY "${generated}/zh" "${CMAKE_CURRENT_BINARY_DIR}/e32")
+function(browser_resource output rss header)
+  cmake_parse_arguments(PARSE_ARGV 3 RESOURCE "" "" "INCLUDES;DEPENDS")
+  list(TRANSFORM RESOURCE_INCLUDES PREPEND "-I${CMAKE_CURRENT_SOURCE_DIR}/browserng/")
+  set(rpp "${generated}/${output}.rpp")
   set(rsc "${CMAKE_CURRENT_BINARY_DIR}/e32/${output}")
-  add_custom_command(OUTPUT "${rsc}"
-    COMMAND "${CMAKE_C_COMPILER}" -E -P -x c ${ARGN}
-      -MMD -MF "${rpp}.d" -MT "${rsc}"
-      -I "${SYMBIAN_SDK_PREFIX}/include/platform"
-      -I "${SYMBIAN_SDK_PREFIX}/include/native"
-      -I "${CMAKE_CURRENT_SOURCE_DIR}/shell" "${rss}" -o "${rpp}"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/e32"
-    COMMAND "${SYMBIAN_SDK_PREFIX}/bin/rcomp" -u "-s${rpp}" "-o${rsc}" "-h${CMAKE_CURRENT_BINARY_DIR}/${resource}.rsg"
-    DEPENDS "${rss}" DEPFILE "${rpp}.d" VERBATIM)
+  add_custom_command(OUTPUT "${rsc}" "${header}"
+    COMMAND "${CMAKE_C_COMPILER}" --target=arm-none-eabi -E -P -x c -Wno-macro-redefined -ivfsoverlay "${include_overlay}" -D_UNICODE -D__EPOC32__ -D__SYMBIAN32__
+      -MD -MF "${rpp}.d" -MT "${rsc}" ${RESOURCE_INCLUDES}
+      -I "${generated}"
+      -I "${CMAKE_CURRENT_SOURCE_DIR}/browserng/SrcData"
+      -I "${CMAKE_CURRENT_SOURCE_DIR}/browserng/BrowserAppInc"
+      -I "${CMAKE_CURRENT_SOURCE_DIR}/browserng/loc"
+      -isystem "${CMAKE_CURRENT_SOURCE_DIR}/browserng/include"
+      -isystem "${SYMBIAN_SDK_PREFIX}/include/platform"
+      -isystem "${SYMBIAN_SDK_PREFIX}/include/native" "${CMAKE_CURRENT_SOURCE_DIR}/${rss}" -o "${rpp}"
+    COMMAND "${SYMBIAN_SDK_PREFIX}/bin/rcomp" -u "-s${rpp}" "-o${rsc}" "-h${header}"
+    DEPENDS "${rss}" ${RESOURCE_DEPENDS} DEPFILE "${rpp}.d" VERBATIM)
   set(resources ${resources} "${rsc}" PARENT_SCOPE)
 endfunction()
-browser_resource(browser_reg.rsc browser_reg)
-foreach (resource browser_loc browser_ui)
-  browser_resource(${resource}.rsc ${resource})
-  # The phone takes the file of its language, 31 for Chinese.
-  browser_resource(${resource}.r31 ${resource} -DCHINESE)
-endforeach ()
-set(icon "${CMAKE_CURRENT_BINARY_DIR}/e32/browser_aif.mif")
-set(icon_source "${CMAKE_CURRENT_SOURCE_DIR}/shell/browser_aif.svg")
+browser_resource(wkbrowser.rsc browserng/SrcData/BrowserNG.rss "${generated}/BrowserNG.rsg")
+# The phone takes the file of its language, 31 for Chinese.
+browser_resource(wkbrowser.r31 browserng/SrcData/BrowserNG.rss "${generated}/zh/BrowserNG.rsg" INCLUDES loc/zh)
+browser_resource(wkbrowser_reg.rsc browserng/SrcData/wkbrowser_reg.rss "${generated}/wkbrowser_reg.rsg"
+  DEPENDS "${generated}/BrowserNG.rsg")
+target_include_directories(wkbrowser PRIVATE "${generated}")
+set(icon "${CMAKE_CURRENT_BINARY_DIR}/e32/wkbrowser_aif.mif")
+set(icon_sources "${CMAKE_CURRENT_SOURCE_DIR}/shell/browser_aif.svg" "${CMAKE_CURRENT_SOURCE_DIR}/shell/forward.svg")
 set(make_mif "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/make-mif.py")
 add_custom_command(OUTPUT "${icon}"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/e32"
-  COMMAND python3 "${make_mif}" "${icon}" "${icon_source}"
-  DEPENDS "${icon_source}" "${make_mif}" VERBATIM)
+  COMMAND python3 "${make_mif}" "${icon}" ${icon_sources}
+  DEPENDS ${icon_sources} "${make_mif}" VERBATIM)
 add_custom_target(browser_resources ALL DEPENDS ${resources} "${icon}")
-add_dependencies(browser browser_resources)
+add_dependencies(wkbrowser browser_resources)
 
 # The program that writes to \sys\bin. The SDK's converter does not give out
 # the capabilities for that; build-browser.sh sets them.

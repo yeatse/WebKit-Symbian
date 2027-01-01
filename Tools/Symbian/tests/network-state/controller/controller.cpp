@@ -93,7 +93,7 @@ static void runL(Context& context)
     TBuf<48> token;
     token.Copy(TPtrC8(reinterpret_cast<const TUint8*>(runToken)));
     command.Append(token);
-    require(context.browser.Create(_L("C:\\sys\\bin\\browser.exe"), command), "create browser");
+    require(context.browser.Create(_L("C:\\sys\\bin\\wkbrowser.exe"), command), "create browser");
     if (context.browser.SecureId().iId != browserUID) User::Leave(KErrPermissionDenied);
     context.launched = true;
     context.browser.Resume();

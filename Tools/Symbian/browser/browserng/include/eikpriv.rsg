@@ -1,0 +1,4 @@
+// The resources of eikpriv.rsc that the browser uses.
+#pragma once
+#define R_EIK_DEFAULT_CHAR_FORMAT_TYPEFACE        0x19bd6009
+#define R_EIK_DEFAULT_CHAR_FORMAT_HEIGHT          0x19bd600a

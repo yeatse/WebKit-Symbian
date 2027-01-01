@@ -1,0 +1,3 @@
+EXPORTS
+	_ZN7SysUtil12GetSWVersionER6TDes16 @ 9 NONAME
+	_ZN7SysUtil27FFSSpaceBelowCriticalLevelLEP3RFsx @ 72 NONAME

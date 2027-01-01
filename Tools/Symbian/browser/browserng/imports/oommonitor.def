@@ -1,0 +1,3 @@
+EXPORTS
+	_ZN18ROomMonitorSession17RequestFreeMemoryEi @ 11 NONAME
+	_ZN18ROomMonitorSession7ConnectEv @ 15 NONAME

@@ -3,8 +3,8 @@ TARGETTYPE dll
 UID 0x1000008d 0x101F8712
 VENDORID 0
 // The loader takes the highest minor version of the imported major one: 18.789
-// in the ROM. This is 9000 and the version of EngineProtocol.h.
-VERSION 18.9013
+// in the ROM. This is 9000 and the number of the build.
+VERSION 18.9014
 CAPABILITY ALL -TCB
 EPOCALLOWDLLDATA
 USERINCLUDE . ../client

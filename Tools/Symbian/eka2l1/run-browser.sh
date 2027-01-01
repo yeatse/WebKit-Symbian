@@ -11,7 +11,6 @@ mkdir -p "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 export EKA2L1_DATA=${EKA2L1_DATA:-$XDG_DATA_HOME/EKA2L1/data}
 export SYMBIAN_BROWSER_WORK=$WORK SYMBIAN_BROWSER_TESTS=$REPO/tests
-export SYMBIAN_BROWSER_PAGE=$REPO/browser/shell/test.html
 export SYMBIAN_BROWSER_FONTCONFIG=$REPO/browser/engine/fonts.conf
 export SYMBIAN_BROWSER_ICU=$ICU_DIR/install/share/icu/icudt70l.dat
 export SYMBIAN_BROWSER_CLOSE_WINDOW=$REPO/eka2l1/close-emulator-window.py
@@ -40,7 +39,7 @@ run=Path(tempfile.mkdtemp(prefix='browser-'+datetime.datetime.now(datetime.timez
 c=data/'drives/c'
 for directory in ['sys/bin','Data/WebKit','private/10003a3f/import/apps','resource/apps','resource/brwebkit']:
     (c/directory).mkdir(parents=True,exist_ok=True)
-for src,dst in [(exe,'sys/bin/browser.exe'),(exe.parent/'brwebkit.exe','sys/bin/brwebkit.exe'),(exe.parent/'browser_aif.mif','resource/apps/browser_aif.mif'),(exe.parent/'browser_reg.rsc','private/10003a3f/import/apps/browser_reg.rsc'),(exe.parent/'browser_loc.rsc','resource/apps/browser_loc.rsc'),(exe.parent/'browser_ui.rsc','resource/apps/browser_ui.rsc'),(Path(os.environ['SYMBIAN_BROWSER_ICU']),'resource/brwebkit/icudt70l.dat'),(Path(os.environ['SYMBIAN_BROWSER_PAGE']),'Data/WebKit/test.html')]:
+for src,dst in [(exe,'sys/bin/wkbrowser.exe'),(exe.parent/'brwebkit.exe','sys/bin/brwebkit.exe'),(exe.parent/'wkbrowser_aif.mif','resource/apps/wkbrowser_aif.mif'),(exe.parent/'wkbrowser_reg.rsc','private/10003a3f/import/apps/wkbrowser_reg.rsc'),(exe.parent/'wkbrowser.rsc','resource/apps/wkbrowser.rsc'),(Path(os.environ['SYMBIAN_BROWSER_ICU']),'resource/brwebkit/icudt70l.dat')]:
     shutil.copy2(src,c/dst)
 shutil.copy2(Path(os.environ['SYMBIAN_BROWSER_FONTCONFIG']),c/'resource/brwebkit/fonts.conf')
 for page in Path(os.environ['SYMBIAN_BROWSER_TESTS']).glob('*.html'):
@@ -49,7 +48,7 @@ for name in ['log.txt','log.old.txt','curl.txt']:
     old=c/'Data/WebKit'/name
     if old.exists():old.rename(run/('previous-'+name))
 emulator=str(Path(os.environ['EKA2L1']).resolve())
-command=[emulator,'--device',os.environ.get('EKA2L1_DEVICE','RM-707'),'--run','C:\\sys\\bin\\browser.exe',' '+url]
+command=[emulator,'--device',os.environ.get('EKA2L1_DEVICE','RM-707'),'--run','C:\\sys\\bin\\wkbrowser.exe',' '+url]
 if profile:=os.environ.get('EKA2L1_KEYBIND_PROFILE'):
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',profile):
         sys.exit('Keybind profile must be a simple profile name')

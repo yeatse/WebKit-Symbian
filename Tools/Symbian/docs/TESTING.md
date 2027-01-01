@@ -71,7 +71,7 @@ composition/damage suites:
 
 ```sh
 python3 Tools/Symbian/tests/run-browser-graphics-tests.py \
-  "$SYMBIAN_WEBKIT_WORK/build/browser/e32/browser.exe" \
+  "$SYMBIAN_WEBKIT_WORK/build/browser/e32/wkbrowser.exe" \
   --suite all --output /tmp/graphics-results
 ```
 
@@ -121,7 +121,7 @@ Open a standalone page with the browser driver:
 
 ```sh
 Tools/Symbian/eka2l1/run-browser.sh \
-  "$SYMBIAN_WEBKIT_WORK/build/browser/e32/browser.exe" \
+  "$SYMBIAN_WEBKIT_WORK/build/browser/e32/wkbrowser.exe" \
   file:///C:/Data/WebKit/webcrypto.html
 ```
 

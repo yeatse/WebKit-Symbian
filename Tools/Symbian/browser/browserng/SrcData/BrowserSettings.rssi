@@ -1,0 +1,811 @@
+/*
+* Copyright (c) 2002 Nokia Corporation and/or its subsidiary(-ies).
+* All rights reserved.
+* This component and the accompanying materials are made available
+* under the terms of the License "Eclipse Public License v1.0"
+* which accompanies this distribution, and is available
+* at the URL "http://www.eclipse.org/legal/epl-v10.html".
+*
+* Initial Contributors:
+* Nokia Corporation - initial contribution.
+*
+* Contributors:
+*
+* Description: 
+*      Browser settings resources
+*
+*/
+
+
+// resources for browser settings 
+
+#ifndef BROWSER_SETTINGS_RSSI
+#define BROWSER_SETTINGS_RSSI
+
+#include "Browser.hrh"               // Data definitions
+#include <wmlbrowser.loc>              // Localization constants
+#include <browser_platform_variant.hrh>     //Browser feature flags
+
+//-----------------------------------------------------------------------------
+// CBAs
+
+RESOURCE CBA r_browser_settings_cba_options_back_open
+    {
+    buttons =
+        {
+        CBA_BUTTON { id = EAknSoftkeyOptions; txt = text_softkey_option; },
+        CBA_BUTTON {id = EAknSoftkeyBack; txt = text_softkey_back;},
+        CBA_BUTTON {id = EWmlCmdSettingsOpen; txt = qtn_msk_open;}
+        };
+    }
+    
+    
+RESOURCE CBA r_browser_settings_cba_options_back_change
+    {
+    buttons =
+        {
+        CBA_BUTTON {id = EAknSoftkeyOptions; txt = text_softkey_option; },
+        CBA_BUTTON {id = EAknSoftkeyBack; txt = text_softkey_back;},
+        CBA_BUTTON {id = EWmlCmdSettingsChange; txt = qtn_msk_change;}
+        };
+    }    
+
+//-----------------------------------------------------------------------------
+// Views
+
+// ---------------------------------------------------------
+//   
+//    r_wmlbrowser_settings_settings_view
+//    Settings view 
+//
+// ---------------------------------------------------------
+//
+RESOURCE AVKON_VIEW r_browser_settings_settings_view
+    {
+    menubar=r_browser_settings_settings_menubar;  
+    cba=r_browser_settings_cba_options_back_open;
+    }
+
+//-----------------------------------------------------------------------------
+// Menu bars
+
+// ---------------------------------------------------------
+//   
+//    r_wmlbrowser_settings_settings_menubar
+//    menubar for the settings view 
+//
+// ---------------------------------------------------------
+//
+RESOURCE MENU_BAR r_browser_settings_settings_menubar
+ {
+    titles=
+  {
+        MENU_TITLE { menu_pane=r_browser_settings_settings_menu; txt="App"; }
+     };
+ }
+
+
+// ---------------------------------------------------------
+//   
+//    r_wmlbrowser_settings_settings_menu
+//    menu pane for browser settings 
+//
+// ---------------------------------------------------------
+//
+RESOURCE MENU_PANE r_browser_settings_settings_menu
+ {
+    items=
+  {
+#ifndef BRDO_SINGLE_CLICK_ENABLED_FF
+  MENU_ITEM { command=EWmlCmdSettingsOpen; txt=qtn_options_open; },
+        MENU_ITEM { command=EWmlCmdSettingsChange; txt=qtn_wmls_local_set_opt_change; },
+#endif	
+        MENU_ITEM { command=EWmlCmdUserExit; txt=qtn_options_exit; }
+  };
+ }
+
+
+//-----------------------------------------------------------------------------
+// Listboxes
+
+// ---------------------------------------------------------
+//   
+//   r_browser_setting_categories_listbox 
+//   List of individual settings
+//
+
+// ---------------------------------------------------------
+//
+RESOURCE LISTBOX r_browser_setting_categories_listbox
+ { 
+ flags = EAknListBoxSelectionList;
+ } 
+// ---------------------------------------------------------
+//   
+//   r_browser_settings_listbox 
+//   List of individual settings
+//
+// ---------------------------------------------------------
+//
+RESOURCE LISTBOX r_browser_settings_settings_listbox
+ {
+ flags = EAknListBoxSelectionList;
+ }
+
+//-----------------------------------------------------------------------------
+// Arrays for listboxes
+
+//-----------------------------------------------------------------------------
+// Dialogs
+
+
+// ---------------------------------------------------------
+//   
+//    r_radio_button_setting_page
+//    Dialog for setting values for items
+//
+// ---------------------------------------------------------
+//
+RESOURCE AVKON_SETTING_PAGE r_radio_button_setting_page
+ { 
+#ifndef BRDO_SINGLE_CLICK_ENABLED_FF
+ softkey_resource = R_AVKON_SOFTKEYS_OK_CANCEL__OK;
+#else
+ softkey_resource = R_AVKON_SOFTKEYS_CANCEL;
+#endif 
+ type =  EAknSetListBox;
+ editor_resource_id= r_setting_app_listbox;
+ }
+
+// ---------------------------------------------------------
+//   
+//    r_setting_app_listbox 
+//    Belongs to r_radio_button_setting_page
+//
+// ---------------------------------------------------------
+//
+RESOURCE LISTBOX r_setting_app_listbox 
+ {
+ flags = EEikListBoxMultipleSelection;
+ }
+
+
+//  RESOURCE DEFINITIONS 
+// ---------------------------------------------------------
+//   
+//    r_setting_query_lines
+//
+// ---------------------------------------------------------
+//
+RESOURCE DIALOG r_settings_query_lines
+ {
+ flags=EGeneralQueryFlags;
+ buttons=R_AVKON_SOFTKEYS_YES_NO__YES;
+     items=
+  {
+  DLG_LINE
+   {
+   type=EAknCtQuery;
+   id=EGeneralQuery;
+   control= AVKON_CONFIRMATION_QUERY 
+    { 
+     layout = EConfirmationLayout;
+     label = "dummy";
+    };
+   }
+  };
+ }
+
+
+//----------------------------------------------------
+//   session info
+//----------------------------------------------------
+//
+RESOURCE DIALOG r_browser_session_info
+        {
+        flags = EGeneralQueryFlags | EEikDialogFlagNoBorder | EEikDialogFlagNoShadow;
+        buttons = R_AVKON_SOFTKEYS_BACK;
+        items=
+            {
+            DLG_LINE
+                {
+                type = EAknCtPopupHeadingPane;
+                id = EAknMessageQueryHeaderId;
+                control = AVKON_HEADING
+                    {
+                    headinglayout = R_AVKON_WML_SIGN_QUERY_HEADING_PANE;
+                    };
+                },
+            DLG_LINE
+                {
+                type = EAknCtMessageQuery;
+                id = EAknMessageQueryContentId;
+                control = AVKON_MESSAGE_QUERY
+                    {
+                    };
+                }
+      };
+        }
+
+//----------------------------------------------------
+//   security info
+//----------------------------------------------------
+//
+RESOURCE DIALOG r_browser_security_info
+        {
+        flags = EGeneralQueryFlags | EEikDialogFlagNoBorder | EEikDialogFlagNoShadow;
+        buttons = R_AVKON_SOFTKEYS_CLOSE;
+        items=
+            {
+            DLG_LINE
+                {
+                type = EAknCtPopupHeadingPane;
+                id = EAknMessageQueryHeaderId;
+                control = AVKON_HEADING
+                    {
+                    headinglayout = R_AVKON_WML_SIGN_QUERY_HEADING_PANE;
+                    };
+                },
+            DLG_LINE
+                {
+                type = EAknCtMessageQuery;
+                id = EAknMessageQueryContentId;
+                control = AVKON_MESSAGE_QUERY
+                    {
+                    };
+                }
+      };
+        }
+
+//----------------------------------------------------
+//   page info
+//----------------------------------------------------
+//
+RESOURCE DIALOG r_browser_page_info
+        {
+        flags = EGeneralQueryFlags | EEikDialogFlagNoBorder | EEikDialogFlagNoShadow;
+        buttons = R_AVKON_SOFTKEYS_OK_EMPTY__OK;
+        items=
+            {
+            DLG_LINE
+                    {
+                type = EAknCtPopupHeadingPane;
+                id = EAknMessageQueryHeaderId;
+                control = AVKON_HEADING
+                    {
+                    headinglayout = R_AVKON_WML_SIGN_QUERY_HEADING_PANE;
+                    };
+                },
+            DLG_LINE
+                {
+                type = EAknCtMessageQuery;
+                id = EAknMessageQueryContentId;
+                control = AVKON_MESSAGE_QUERY
+                    {
+                    };
+                }
+      };
+        }
+
+//----------------------------------------------------
+//   page version
+//----------------------------------------------------
+//
+RESOURCE DIALOG r_browser_page_version
+        {
+        flags = EGeneralQueryFlags | EEikDialogFlagNoBorder | EEikDialogFlagNoShadow;
+        buttons = R_AVKON_SOFTKEYS_OK_EMPTY__OK;
+        items=
+            {
+            DLG_LINE
+                    {
+                type = EAknCtPopupHeadingPane;
+                id = EAknMessageQueryHeaderId;
+                control = AVKON_HEADING
+                    {
+                    headinglayout = R_AVKON_WML_SIGN_QUERY_HEADING_PANE;
+                    };
+                },
+            DLG_LINE
+                {
+                type = EAknCtMessageQuery;
+                id = EAknMessageQueryContentId;
+                control = AVKON_MESSAGE_QUERY
+                    {
+                    };
+                }
+      };
+        }
+
+//----------------------------------------------------
+//   Search Web Setting page
+//----------------------------------------------------
+//
+RESOURCE EDWIN r_setting_app_edwin 
+    {
+    lines=2;
+    avkon_flags = EAknEditorFlagLatinInputModesOnly;
+    default_case = EAknEditorLowerCase;
+    allowed_case_modes = EAknEditorLowerCase | EAknEditorUpperCase;
+    }
+RESOURCE EDWIN r_setting_app_edwin_read_only
+    {
+    lines=2;
+    default_case = EAknEditorLowerCase;
+    allowed_case_modes = EAknEditorLowerCase | EAknEditorUpperCase;
+    flags = EEikEdwinReadOnly;
+    }
+
+RESOURCE AVKON_SETTING_PAGE r_url_setting_page
+    {
+    label= qtn_browsers_sett_search;
+    type = EEikCtEdwin;
+    editor_resource_id = r_setting_app_edwin;
+    }
+RESOURCE AVKON_SETTING_PAGE r_url_setting_page_read_only
+    {
+    label= qtn_browsers_sett_search;
+    type = EEikCtEdwin;
+    editor_resource_id = r_setting_app_edwin_read_only;
+    }
+RESOURCE AVKON_SETTING_PAGE r_url_suffix_page
+    {
+    label= qtn_browsers_sett_url_suffix;
+    type = EEikCtEdwin;
+    editor_resource_id = r_setting_app_edwin;
+    }
+//-----------------------------------------------------------------------------
+// Other strings
+
+//----------------------------------------------------------------------------
+//   
+//    Settings / Settings listbox content TITLES
+//
+//----------------------------------------------------------------------------
+//
+RESOURCE TBUF r_settings_category_general   { buf = qtn_browsers_fldr_general; }
+RESOURCE TBUF r_settings_category_page      { buf = qtn_browsers_fldr_page; }
+RESOURCE TBUF r_settings_category_privacy   { buf = qtn_browsers_fldr_privacy; }
+RESOURCE TBUF r_settings_category_webfeeds  { buf = qtn_browsers_fldr_feeds; }
+RESOURCE TBUF r_settings_category_toolbar   { buf = qtn_browser_setting_group_toolbar; }
+RESOURCE TBUF r_settings_category_shortcuts   { buf = qtn_browser_setting_group_shortcuts; }
+
+
+// Default Access Point
+RESOURCE TBUF r_wmlbrowser_settings_default_ap  { buf = qtn_wmls_local_set_default_ap; }
+
+// Autoload Images and Objects
+RESOURCE TBUF r_wmlbrowser_settings_image_autoload  { buf = qtn_browsers_sett_autoload_objects; }
+
+// Autoload Content
+RESOURCE TBUF r_wmlbrowser_settings_autoload_content { buf = qtn_browser_sett_autoload_objects; }
+
+// Page overview
+RESOURCE TBUF r_wmlbrowser_settings_pageoverview  { buf = qtn_wmls_local_set_pageoverview; }
+
+RESOURCE TBUF r_wmlbrowser_settings_pageoverview_on  { buf = qtn_browsers_sett_pageoverview_on; }
+RESOURCE TBUF r_wmlbrowser_settings_pageoverview_off { buf = qtn_browsers_sett_pageoverview_off; }
+
+// Back list
+RESOURCE TBUF r_wmlbrowser_settings_back_list   { buf = qtn_browsers_sett_back_list; }
+
+RESOURCE TBUF r_wmlbrowser_settings_back_list_on  { buf = qtn_browsers_sett_val_back_list_on; }
+RESOURCE TBUF r_wmlbrowser_settings_back_list_off  { buf = qtn_browsers_sett_val_back_list_off; }
+
+// Autorefresh
+RESOURCE TBUF r_wmlbrowser_settings_auto_refresh  { buf = qtn_browsers_sett_auto_refresh; }
+
+RESOURCE TBUF r_wmlbrowser_settings_auto_refresh_on  { buf = qtn_browsers_sett_val_auto_refresh_on; }
+RESOURCE TBUF r_wmlbrowser_settings_auto_refresh_off { buf = qtn_browsers_sett_val_auto_refresh_off; }
+
+// Font Size
+RESOURCE TBUF r_wmlbrowser_settings_font_size       { buf = qtn_wmls_pref_fontsize; }
+
+// Adaptive Bookmarks
+RESOURCE TBUF r_wmlbrowser_settings_adaptive_bookmarks { buf = qtn_browsers_sett_adaptive_bookmarks;}
+
+// Full Screen
+RESOURCE TBUF r_wmlbrowser_settings_fullscreen   { buf = qtn_browsers_sett_full_screen; }
+
+// Search Web
+RESOURCE TBUF r_wmlbrowser_settings_search_web      { buf = qtn_browsers_sett_search; }
+
+// Url Suffix
+RESOURCE TBUF r_wmlbrowser_settings_url_suffix      { buf = qtn_browsers_sett_url_suffix; }
+
+// Cookies
+RESOURCE TBUF r_wmlbrowser_settings_cookies   { buf = qtn_wmls_sett_cookies; }
+
+// ECMA Script
+RESOURCE TBUF r_wmlbrowser_settings_ecma   { buf = qtn_browsers_sett_scripting; }
+
+// HTTP Security Warnings
+RESOURCE TBUF r_wmlbrowser_settings_http_sec_wrns { buf = qtn_browser_sett_security; }
+
+// Open downloads
+RESOURCE TBUF r_wmlbrowser_settings_download_open { buf = qtn_browsers_sett_open_loading; }
+
+// IMEI
+RESOURCE TBUF r_wmlbrowser_settings_imei      { buf = qtn_wmls_local_set_imei_notif; }
+
+// Wallet
+RESOURCE TBUF r_wmlbrowser_settings_ewallet_auto    { buf = qtn_wmls_set_wallet_auto; }
+
+// Save Receipt
+RESOURCE TBUF r_wmlbrowser_settings_save_receipt { buf = qtn_wmls_save_receipt; }
+
+// Default Encoding
+RESOURCE TBUF r_wmlbrowser_settings_encoding  { buf = qtn_brow_sett_defenc; }
+
+// Query Exit
+RESOURCE TBUF r_wmlbrowser_settings_query_exit  { buf = qtn_wml_setting_exit_confirm; }
+
+// Send Referrer header
+RESOURCE TBUF r_wmlbrowser_settings_send_referrer { buf = qtn_wml_setting_referrer; }  
+
+// Media Volume
+RESOURCE TBUF r_wmlbrowser_settings_media_volume { buf = qtn_browsers_sett_media_volume; }
+
+// Homepage
+RESOURCE TBUF r_wmlbrowser_settings_homepage        { buf = qtn_browsers_sett_homepage; }
+
+// Startpage
+RESOURCE TBUF r_wmlbrowser_settings_startpage        { buf = qtn_browsers_sett_startpage; }
+
+// Enable Popup Blocking (Multiple Windows)
+RESOURCE TBUF r_wmlbrowser_settings_popup_blocking   { buf = qtn_brow_sett_pop_up_blocking; }
+
+// Enable Form Data Saving
+RESOURCE TBUF r_wmlbrowser_settings_form_data_saving { buf = qtn_browsers_sett_form_data_saving; }
+
+// Automatic updating
+RESOURCE TBUF r_wmlbrowser_settings_autoupdating     { buf = qtn_browsers_sett_autoupdating; }
+
+// Automatic updating
+RESOURCE TBUF r_wmlbrowser_settings_autoupdating_ap     { buf = qtn_browsers_sett_autoupdating_ap; }
+
+// Automatic updating
+RESOURCE TBUF r_wmlbrowser_settings_autoupdating_roaming     { buf = qtn_browsers_sett_autoupdating_roaming; }
+
+RESOURCE TBUF r_wmlbrowser_settings_autoupdating_roaming_on  { buf = qtn_browsers_sett_val_autoupdating_roaming_on; }
+RESOURCE TBUF r_wmlbrowser_settings_autoupdating_roaming_off { buf = qtn_browsers_sett_val_autoupdating_roaming_off; }
+
+
+// Automatic updating info note ( if AP = Always Ask and automatic updating is off.)
+RESOURCE TBUF r_wmlbrowser_settings_dataquery_autoupdate_ap           { buf = qtn_browsers_sett_dataquery_autoupdate_ap; }
+
+// Automatic updating info note ( phone bill will be increased )
+RESOURCE TBUF r_wmlbrowser_settings_dataquery_autoupdatewarn          { buf = qtn_browsers_sett_dataquery_autoupdatewarn; }
+
+//----------------------------------------------------------------------------
+//    
+//    Settings / Settings listbox content VALUES
+//
+//----------------------------------------------------------------------------
+//
+
+// Autoload Images and Objects
+RESOURCE TBUF r_wmlbrowser_settings_ai_value_on  { buf = qtn_wmls_local_var_image_on; }
+RESOURCE TBUF r_wmlbrowser_settings_ai_value_off { buf = qtn_wmls_local_var_image_off; }
+
+// Autoload Content
+
+RESOURCE TBUF r_wmlbrowser_settings_autoload_text         { buf = qtn_browser_sett_autoload_text; }
+RESOURCE TBUF r_wmlbrowser_settings_autoload_images_no_flash         { buf = qtn_browser_sett_autoload_images_no_flash; }
+RESOURCE TBUF r_wmlbrowser_settings_autoload_all         { buf = qtn_browser_sett_autoload_all; }
+
+
+
+// Expanded View (Text Wrapping)
+RESOURCE TBUF r_wmlbrowser_settings_ev_value_on  { buf = qtn_wmls_local_var_expand_on; }
+RESOURCE TBUF r_wmlbrowser_settings_ev_value_off { buf = qtn_wmls_local_var_expand_off; }
+
+// Default Encoding
+RESOURCE TBUF r_wmlbrowser_settings_encoding_gb2312    { buf = qtn_brow_sett_defenc_gb2312; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_iso8859_1   { buf = qtn_brow_sett_defenc_latin1; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_big5      { buf = qtn_brow_sett_defenc_big5; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_utf8   { buf = qtn_brow_sett_defenc_utf8; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_iso8859_2  { buf = qtn_brow_sett_charenc_iso_8859_2; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_iso8859_4  { buf = qtn_brow_sett_charenc_iso_8859_4; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_iso8859_5  { buf = qtn_brow_sett_charenc_iso_8859_5; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_iso8859_7  { buf = qtn_brow_sett_charenc_iso_8859_7; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_iso8859_9  { buf = qtn_brow_sett_charenc_iso_8859_9; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_iso8859_6  { buf = qtn_wmls_sett_defenc_iso_88596; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_iso8859_8  { buf = qtn_wmls_sett_defenc_iso_88598; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_iso8859_8i  { buf = qtn_wmls_sett_defenc_iso_88598_i; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_windows_1256 { buf = qtn_wmls_sett_defenc_windows_1256; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_windows_1255 { buf = qtn_wmls_sett_defenc_windows_1255; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_windows_1250 { buf = qtn_wmls_sett_defenc_windows_1250; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_windows_1251 { buf = qtn_wmls_sett_defenc_windows_1251; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_windows_1253 { buf = qtn_wmls_sett_defenc_windows_1253; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_windows_1254 { buf = qtn_wmls_sett_defenc_windows_1254; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_windows_1257 { buf = qtn_wmls_sett_defenc_windows_1257; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_windows_1258 { buf = qtn_wmls_sett_defenc_windows_1258; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_tis_620     { buf = qtn_wmls_sett_defenc_tis_620; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_windows_874    { buf = qtn_wmls_sett_defenc_windows_874;}
+RESOURCE TBUF r_wmlbrowser_settings_encoding_shift_jis	   	{ buf = qtn_wmls_sett_defenc_shift_jis; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_euc_jp	   		{ buf = qtn_wmls_sett_defenc_euc_jp; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_iso_2022_jp	{ buf = qtn_wmls_sett_defenc_iso_2022_jp; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_ucs_2			{ buf = qtn_wmls_sett_defenc_ucs_2; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_koi8_r			{ buf = qtn_wmls_sett_defenc_shift_koi8_r; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_koi8_u			{ buf = qtn_wmls_sett_defenc_shift_koi8_u; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_iscii			{ buf = qtn_wmls_sett_defenc_iscii; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_euc_kr         { buf = qtn_wmls_sett_defenc_euc_kr; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_ksc_5601       { buf = "Korean (Euc-Kr)"; }
+RESOURCE TBUF r_wmlbrowser_settings_encoding_automatic	    { buf = qtn_wmls_sett_defenc_automatic; }
+
+// Media Volume
+RESOURCE TBUF r_wmlbrowser_settings_media_volume_muted   { buf = qtn_browsers_sett_volume_muted; }
+RESOURCE TBUF r_wmlbrowser_settings_media_volume_1      { buf = qtn_browsers_sett_volume_1; }
+RESOURCE TBUF r_wmlbrowser_settings_media_volume_2      { buf = qtn_browsers_sett_volume_2; }
+RESOURCE TBUF r_wmlbrowser_settings_media_volume_3      { buf = qtn_browsers_sett_volume_3; }
+RESOURCE TBUF r_wmlbrowser_settings_media_volume_4      { buf = qtn_browsers_sett_volume_4; }
+
+// Font Size
+RESOURCE TBUF r_wmlbrowser_settings_fs_value_all_small  { buf = qtn_xhtml_settings_all_small; }
+RESOURCE TBUF r_wmlbrowser_settings_fs_value_smaller  { buf = qtn_xhtml_settings_smaller; }
+RESOURCE TBUF r_wmlbrowser_settings_fs_value_normal      { buf = qtn_xhtml_settings_normal; }
+RESOURCE TBUF r_wmlbrowser_settings_fs_value_larger      { buf = qtn_xhtml_settings_larger; }
+RESOURCE TBUF r_wmlbrowser_settings_fs_value_all_large  { buf = qtn_xhtml_settings_all_large; }
+
+// Adaptive Bookmarks
+RESOURCE TBUF r_wmlbrowser_settings_adaptive_bookmarks_value_on             {buf =qtn_browsers_sett_adaptive_bookmarks_on;}
+RESOURCE TBUF r_wmlbrowser_settings_adaptive_bookmarks_value_hide_folder    {buf =qtn_browsers_sett_adaptive_bookmarks_hide_folder;}
+RESOURCE TBUF r_wmlbrowser_settings_adaptive_bookmarks_value_off            {buf =qtn_browsers_sett_adaptive_bookmarks_off;}
+
+// Full Screen
+RESOURCE TBUF r_wmlbrowser_settings_fullscreen_value_normal   { buf = qtn_browsers_sett_full_screen_normal; }
+RESOURCE TBUF r_wmlbrowser_settings_fullscreen_value_softkeysonly { buf = qtn_browsers_sett_full_screen_normal; }
+RESOURCE TBUF r_wmlbrowser_settings_fullscreen_value_fullscreen  { buf = qtn_browsers_sett_full_screen_full_screen;}
+
+// Display Softkeys
+RESOURCE TBUF r_wmlbrowser_settings_softkeys  { buf = qtn_browsers_sett_softkeys; }
+RESOURCE TBUF r_wmlbrowser_settings_softkeys_on  { buf = qtn_browsers_sett_softkeys_on; }
+RESOURCE TBUF r_wmlbrowser_settings_softkeys_off { buf = qtn_browsers_sett_softkeys_off; }
+
+// Cookies
+RESOURCE TBUF r_wmlbrowser_settings_c_value_allow   { buf = qtn_wmls_sett_cookie_allow; }
+RESOURCE TBUF r_wmlbrowser_settings_c_value_reject   { buf = qtn_wmls_sett_cookie_reject; }
+
+// ECMA
+RESOURCE TBUF r_wmlbrowser_settings_ecma_value_enable  { buf = qtn_browsers_sett_scripting_enable; }
+RESOURCE TBUF r_wmlbrowser_settings_ecma_value_disable  { buf = qtn_browsers_sett_scripting_disable; }
+
+// HTTP Security Warnings
+RESOURCE TBUF r_wmlbrowser_settings_wrn_value_show   { buf = qtn_browser_sett_item_show_all; }
+RESOURCE TBUF r_wmlbrowser_settings_wrn_value_hide   { buf = qtn_browser_sett_item_hide_all; }
+
+// Download Open Selection
+RESOURCE TBUF r_wmlbrowser_settings_download_open_yes   { buf = qtn_brow_sett_open_downloads_yes; }
+RESOURCE TBUF r_wmlbrowser_settings_download_open_no   { buf = qtn_brow_sett_open_downloads_no; }
+
+// IMEI
+RESOURCE TBUF r_wmlbrowser_settings_imei_value_enabled   { buf = qtn_wmls_local_set_imei_notif_enabled; }
+RESOURCE TBUF r_wmlbrowser_settings_imei_value_disabled   { buf = qtn_wmls_local_set_imei_notif_disabled; }
+
+// DTMF
+RESOURCE TBUF r_wmlbrowser_settings_sdtmf_value_always_confirm { buf = qtn_wmls_wtai_dtmf_alcon; }
+RESOURCE TBUF r_wmlbrowser_settings_sdtmf_value_confirm_once { buf = qtn_wmls_wtai_dtmf_one; }
+
+// Save Receipt
+RESOURCE TBUF r_wmlbrowser_settings_sr_value_to_notepad      { buf = qtn_wmls_save_to_notepad; }
+RESOURCE TBUF r_wmlbrowser_settings_sr_value_never       { buf = qtn_wmls_save_not; }
+
+// Wallet
+RESOURCE TBUF r_wmlbrowser_settings_wallet_auto_on          { buf = qtn_wmls_wall_auto_on; }
+RESOURCE TBUF r_wmlbrowser_settings_wallet_auto_off          { buf = qtn_wmls_wall_auto_off; }
+
+// Query Exit
+RESOURCE TBUF r_wmlbrowser_settings_query_exit_on          { buf = qtn_wml_setting_exit_on; }
+RESOURCE TBUF r_wmlbrowser_settings_query_exit_off          { buf = qtn_wml_setting_exit_off; }
+
+// Send Referrer header
+RESOURCE TBUF r_wmlbrowser_settings_send_referrer_on      { buf = qtn_wml_setting_refer_on; }
+RESOURCE TBUF r_wmlbrowser_settings_send_referrer_off      { buf = qtn_wml_setting_refer_off; }
+
+// Home Page
+RESOURCE TBUF r_wmlbrowser_settings_homepage_access_point     { buf = qtn_browsers_sett_ap_home_page; }
+RESOURCE TBUF r_wmlbrowser_settings_homepage_new_address      { buf = qtn_browsers_sett_own_home_page; }
+RESOURCE TBUF r_wmlbrowser_settings_homepage_use_current      { buf = qtn_browsers_sett_use_current_home_page; }
+RESOURCE TBUF r_wmlbrowser_settings_homepage_bookmarks        { buf = qtn_browsers_homepage_bookmarks; }
+
+// Search Page
+RESOURCE TBUF r_wmlbrowser_settings_searchpage_new_address  { buf = qtn_browsers_sett_search; }
+
+// Enable Popup Blocking (Multiple Windows)
+RESOURCE TBUF r_wmlbrowser_settings_popup_blocking_on       { buf = qtn_brow_sett_pop_up_blocking_on; }
+RESOURCE TBUF r_wmlbrowser_settings_popup_blocking_off      { buf = qtn_brow_sett_pop_up_blocking_off; }
+
+// Form Data Saving
+RESOURCE TBUF r_wmlbrowser_settings_form_data_saving_on  { buf = qtn_brow_sett_form_data_saving_on; }
+RESOURCE TBUF r_wmlbrowser_settings_form_data_saving_off { buf = qtn_brow_sett_form_data_saving_off; }
+RESOURCE TBUF r_wmlbrowser_settings_form_data_saving_only { buf = qtn_brow_sett_form_data_saving_only; }
+
+// Form Data Query text
+RESOURCE TBUF r_wmlbrowser_settings_form_data_delete_all { buf = qtn_browser_form_data_delete_all; }
+RESOURCE TBUF r_wmlbrowser_settings_form_data_delete_password { buf = qtn_browser_form_data_delete_password; }
+
+// SCRIPT LOG
+RESOURCE TBUF r_wmlbrowser_settings_scriptlog                   { buf = qtn_browsers_sett_scriptlog; }
+RESOURCE TBUF r_wmlbrowser_settings_scriptlog_value_disable     { buf = qtn_browsers_sett_scriptlog_disable; }
+RESOURCE TBUF r_wmlbrowser_settings_scriptlog_value_to_file     { buf = qtn_browsers_sett_scriptlog_to_file; }
+RESOURCE TBUF r_wmlbrowser_settings_scriptlog_value_to_console  { buf = qtn_browsers_sett_scriptlog_to_console; }
+RESOURCE TBUF r_wmlbrowser_settings_scriptlog_value_to_console_file  { buf = qtn_browsers_sett_scriptlog_to_console_file; }
+
+// Toolbar buttons / Shortcut Keys Commands
+// Settings Values
+// please present these in this order!
+RESOURCE TBUF r_browser_setting_none                { buf = qtn_browser_setting_none; }
+RESOURCE TBUF r_browser_setting_show_keymap         { buf = qtn_browser_setting_show_keymap; }
+RESOURCE TBUF r_browser_setting_go_to_web_address   { buf = qtn_browser_setting_go_to_web_address; }
+RESOURCE TBUF r_browser_setting_list_bookmarks      { buf = qtn_browser_setting_list_bookmarks; }         // toolbar only
+RESOURCE TBUF r_browser_setting_save_as_bookmark    { buf = qtn_browser_setting_save_as_bookmark; }
+RESOURCE TBUF r_browser_setting_recent_urls         { buf = qtn_browser_setting_recent_urls; }
+RESOURCE TBUF r_browser_setting_find_keyword        { buf = qtn_browser_setting_find_keyword; }
+RESOURCE TBUF r_browser_setting_reload              { buf = qtn_browser_setting_reload; }
+RESOURCE TBUF r_browser_setting_miniature_show      { buf = qtn_browser_setting_miniature_show; }
+RESOURCE TBUF r_browser_setting_previous_page       { buf = qtn_browser_setting_previous_page; }
+RESOURCE TBUF r_browser_setting_go_to_hompage       { buf = qtn_browser_setting_go_to_hompage; }
+RESOURCE TBUF r_browser_setting_zoom_in             { buf = qtn_browser_setting_zoom_in; }
+RESOURCE TBUF r_browser_setting_zoom_out            { buf = qtn_browser_setting_zoom_out; }
+RESOURCE TBUF r_browser_setting_settings            { buf = qtn_browser_setting_settings; }
+RESOURCE TBUF r_browser_setting_rotate_screen       { buf = qtn_browser_setting_rotate_screen; }
+RESOURCE TBUF r_browser_setting_subscribe_to_feeds  { buf = qtn_browser_setting_subscribe_to_feeds; }
+RESOURCE TBUF r_browser_setting_manage_bookmarks    { buf = qtn_browser_setting_manage_bookmarks; }
+RESOURCE TBUF r_browser_setting_visual_history      { buf = qtn_browser_setting_visual_history; }
+RESOURCE TBUF r_browser_setting_view_images         { buf = qtn_browser_setting_view_images; }
+RESOURCE TBUF r_browser_setting_save_page           { buf = qtn_browser_setting_save_page; }
+RESOURCE TBUF r_browser_setting_send                { buf = qtn_browser_setting_send; }
+RESOURCE TBUF r_browser_setting_switch_window       { buf = qtn_browser_setting_switch_window; }
+RESOURCE TBUF r_browser_setting_show_toolbar        { buf = qtn_browser_setting_show_toolbar; }         // (keymap only)
+RESOURCE TBUF r_browser_setting_show_help           { buf = qtn_browser_setting_show_help; }
+RESOURCE TBUF r_browser_setting_full_screen         { buf = qtn_browser_setting_full_screen; }
+RESOURCE TBUF r_browser_setting_zoom_mode           { buf = qtn_browser_setting_zoom_mode; }
+
+// Settings Items for Toolbar Buttons
+RESOURCE TBUF r_browser_setting_toolbar_button1     { buf = qtn_browser_setting_toolbar_button1; }
+RESOURCE TBUF r_browser_setting_toolbar_button2     { buf = qtn_browser_setting_toolbar_button2; }
+RESOURCE TBUF r_browser_setting_toolbar_button3     { buf = qtn_browser_setting_toolbar_button3; }
+RESOURCE TBUF r_browser_setting_toolbar_button4     { buf = qtn_browser_setting_toolbar_button4; }
+RESOURCE TBUF r_browser_setting_toolbar_button5     { buf = qtn_browser_setting_toolbar_button5; }
+RESOURCE TBUF r_browser_setting_toolbar_button6     { buf = qtn_browser_setting_toolbar_button6; }
+RESOURCE TBUF r_browser_setting_toolbar_button7     { buf = qtn_browser_setting_toolbar_button7; }
+
+// Error text when all toolbar buttons' command set to None
+RESOURCE TBUF r_browser_setting_toolbar_save_dialog { buf = qtn_browser_setting_toolbar_save_dialog; }
+
+// Settings for enabling/disable toolbar in content view
+RESOURCE TBUF r_browser_setting_toolbar_on_off      { buf = qtn_browser_setting_toolbar_on_off; }
+RESOURCE TBUF r_browser_setting_toolbar_on          { buf = qtn_browser_setting_toolbar_on; }
+RESOURCE TBUF r_browser_setting_toolbar_off         { buf = qtn_browser_setting_toolbar_off; }
+
+// Settings Items for Shortcut Keys 
+RESOURCE TBUF r_browser_setting_shortcut_key1     { buf = qtn_browser_setting_shortcuts_key1; }
+RESOURCE TBUF r_browser_setting_shortcut_key2     { buf = qtn_browser_setting_shortcuts_key2; }
+RESOURCE TBUF r_browser_setting_shortcut_key3     { buf = qtn_browser_setting_shortcuts_key3; }
+RESOURCE TBUF r_browser_setting_shortcut_key4     { buf = qtn_browser_setting_shortcuts_key4; }
+RESOURCE TBUF r_browser_setting_shortcut_key5     { buf = qtn_browser_setting_shortcuts_key5; }
+RESOURCE TBUF r_browser_setting_shortcut_key6     { buf = qtn_browser_setting_shortcuts_key6; }
+RESOURCE TBUF r_browser_setting_shortcut_key7     { buf = qtn_browser_setting_shortcuts_key7; }
+RESOURCE TBUF r_browser_setting_shortcut_key8     { buf = qtn_browser_setting_shortcuts_key8; }
+RESOURCE TBUF r_browser_setting_shortcut_key9     { buf = qtn_browser_setting_shortcuts_key9; }
+RESOURCE TBUF r_browser_setting_shortcut_key0     { buf = qtn_browser_setting_shortcuts_key0; }
+RESOURCE TBUF r_browser_setting_shortcut_keystar     { buf = qtn_browser_setting_shortcuts_starkey; }
+RESOURCE TBUF r_browser_setting_shortcut_keyhash     { buf = qtn_browser_setting_shortcuts_hashkey; }
+
+
+// ---------------------------------------------------------
+//   
+//    
+//    Settings / Settings listbox content titles
+//
+// ---------------------------------------------------------
+//
+
+// ---------------------------------------------------------
+//   
+//    
+//    Settings / Session titles
+//
+// ---------------------------------------------------------
+//
+RESOURCE TBUF r_wml_session_view_title { buf=qtn_wmls_session_info; }
+RESOURCE TBUF r_wml_session_view_ap  { buf = qtn_wmls_ses_view_ap; }
+RESOURCE TBUF r_wml_session_view_bt  { buf = qtn_wmls_ses_view_bearer_type; }
+RESOURCE TBUF r_wml_session_view_cs  { buf = qtn_wmls_ses_view_max_speed; }
+
+// ---------------------------------------------------------
+//   
+//    
+//    Settings / Security titles
+//
+// ---------------------------------------------------------
+//
+RESOURCE TBUF r_wml_security_view_title  { buf=qtn_wmlsec_security_info; }
+RESOURCE TBUF r_wml_certificate_details  { buf = qtn_wmlsec_cert_details; }
+RESOURCE TBUF r_wml_security_conn_type  { buf = qtn_wmlsec_ses_info_contype; }
+RESOURCE TBUF r_wml_security_server_aut  { buf = qtn_wmlsec_ses_info_server; }
+RESOURCE TBUF r_wml_security_info_issuer { buf = qtn_wmlsec_ses_info_issuer; }
+RESOURCE TBUF r_wml_security_cert_owner  { buf = qtn_wmlsec_ses_info_cert_owner; }
+RESOURCE TBUF r_wml_security_valid_from  { buf = qtn_wmlsec_ses_info_valid_from; }
+RESOURCE TBUF r_wml_security_valid_to  { buf = qtn_wmlsec_ses_info_valid_to; }
+RESOURCE TBUF r_wml_security_fingerprint { buf = qtn_wmlsec_ses_info_fingerprint; }
+RESOURCE TBUF r_wml_security_serialno   { buf = qtn_wmlsec_ses_info_serialno; }
+
+// ---------------------------------------------------------
+//   
+//    
+//    Settings / Security info data texts
+//
+// ---------------------------------------------------------
+//
+RESOURCE TBUF r_wml_security_conn_secure  { buf=qtn_wmlsec_ses_info_con_secur; }
+RESOURCE TBUF r_wml_security_conn_unsecure  { buf=qtn_wmlsec_ses_info_con_unsec; }
+
+// ---------------------------------------------------------
+//   
+//    
+//    Settings / Session info data texts
+//
+// ---------------------------------------------------------
+//
+
+RESOURCE TBUF r_wml_bearer_data_call  { buf=qtn_set_bearer_data_call; }
+RESOURCE TBUF r_wml_bearer_packet_data  { buf=qtn_set_bearer_packet_data; }
+RESOURCE TBUF r_wml_bearer_hscsd  { buf=qtn_browser_set_bearer_hscsd; }
+
+RESOURCE TBUF r_wml_conn_speed_ad  { buf=qtn_set_auto_detect; }
+
+// ---------------------------------------------------------
+//   
+//    
+//    Main title for Settings
+//
+// ---------------------------------------------------------
+//
+RESOURCE TBUF r_wmlbrowser_settings_title           { buf = qtn_wmls_browser_opt_sett; }
+
+RESOURCE TBUF r_wmlbrowser_settings_title_general   { buf = qtn_browsers_title_general; }
+RESOURCE TBUF r_wmlbrowser_settings_title_page                         { buf = qtn_browsers_title_page; }
+RESOURCE TBUF r_wmlbrowser_settings_title_privacy   { buf = qtn_browsers_title_privacy; }
+RESOURCE TBUF r_wmlbrowser_settings_title_webfeeds   { buf = qtn_browsers_fldr_feeds; }
+
+// ---------------------------------------------------------
+//   
+//    
+//    Value "None" for Default access point
+//
+// ---------------------------------------------------------
+//
+RESOURCE TBUF r_wml_settings_default_access_point_none  { buf = qtn_selec_sett_val_field_none; }
+
+
+// ---------------------------------------------------------
+//   
+//    
+//    Settings / Page info texts
+//
+// ---------------------------------------------------------
+//
+
+RESOURCE TBUF r_browser_query_current_page { buf = qtn_browser_query_current_page; }
+RESOURCE TBUF r_browser_query_current_page_url { buf = qtn_browser_query_current_page_url; }
+
+// ---------------------------------------------------------
+//   
+//    
+//    Settings / Always ask/User defined for access point texts
+//
+// ---------------------------------------------------------
+//
+
+RESOURCE TBUF r_wml_settings_access_point_user_defined { buf = qtn_wml_settings_access_point_user_defined; }
+#if !defined(BRDO_BROWSER_50_FF)
+    RESOURCE TBUF r_wml_settings_access_point_always_ask { buf = qtn_wml_settings_access_point_always_ask; }
+#else
+    RESOURCE TBUF r_wml_settings_access_point_ask_when_needed { buf = qtn_wml_settings_access_point_ask_when_needed; }
+#endif // BRDO_BROWSER_50_FF
+
+#endif
+
+// End of File

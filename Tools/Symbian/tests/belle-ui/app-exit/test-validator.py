@@ -29,7 +29,7 @@ class ExitValidatorTests(unittest.TestCase):
         self.write("log.txt", self.guest)
         self.write("emulator.log", "normal main application exit\n")
         self.helper = ("BEGIN: browser-exit-request v1\n"
-                       "TARGET: uid=e1a5c002 pid=245 name=C:\\sys\\bin\\browser.exe\n"
+                       "TARGET: uid=e1a5c002 pid=245 name=C:\\sys\\bin\\wkbrowser.exe\n"
                        "REQUEST: TApaTask::EndTask; no KillTask, Terminate, or host WM close\n"
                        "REQUEST_SENT: official application shutdown event\n")
         self.write("app-exit-request.log", self.helper)
