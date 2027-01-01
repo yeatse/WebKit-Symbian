@@ -421,7 +421,6 @@ class CSettingsContainer : public CCoeControl, public MEikListBoxObserver
     private:	// members
 
 		MApiProvider& iApiProvider;                         // not owned
-		CAknNavigationDecorator* iNaviDecorator;            // not owned
 
         // Settings List Box related members
         CAknSettingStyleListBox* iSettingListBox;           // OWNED

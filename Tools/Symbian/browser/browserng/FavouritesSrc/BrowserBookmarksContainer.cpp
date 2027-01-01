@@ -249,6 +249,12 @@ CCoeControl* CBrowserBookmarksContainer::ComponentControl
 void CBrowserBookmarksContainer::SizeChanged()
     {
     TRect rect = Rect();
+    // The client rectangle ends above the half-screen input.
+    const TInt bottom = CBrowserAppUi::Static()->ClientRect().iBr.iY - PositionRelativeToScreen().iY;
+    if ( bottom > 0 )
+        {
+        rect.iBr.iY = Min( rect.iBr.iY, bottom );
+        }
     TInt unfilteredNumberOfItems = Listbox()->UnfilteredNumberOfItems();
 
     // if goto pane is active
@@ -774,6 +780,20 @@ void CBrowserBookmarksContainer::HandleResourceChange(TInt aType)
                 iSearchPane->SetTextModeItalicL( );
                 }
             }
+        }
+    }
+
+// ----------------------------------------------------------------------------
+// CBrowserBookmarksContainer::HandleSplitInputChange
+// ----------------------------------------------------------------------------
+//
+void CBrowserBookmarksContainer::HandleSplitInputChange()
+    {
+    if ( iGotoPaneActive || iSearchPaneActive )
+        {
+        SizeChanged();
+        iGotoPane->HandlePaneMoved();
+        DrawDeferred();
         }
     }
 // End of File

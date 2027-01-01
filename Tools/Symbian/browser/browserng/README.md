@@ -11,6 +11,6 @@ The user interface of BrowserNG, the browser of Symbian^3, on top of this engine
 
 `facade/` is linked into the program in place of `BrowserEngine.dll`. What BrowserNG had for WML, RSS feeds, search plug-ins, page miniatures, Flash and the browser's own history view is gone.
 
-The program shares its bookmarks with the phone's browser, through the phone's favourites engine, and uses its download manager and the icons of its `browser.mif`. Settings are its own, in `C:\private\E1A5C002\settings.dat`.
+The program shares its bookmarks with the phone's browser, through the phone's favourites engine, and uses its download manager, the icons of its `browser.mif`, and the softkey icons of avkon, chosen by command because avkon finds them by the texts of its own language only. Settings are its own, in `C:\private\E1A5C002\settings.dat`.
 
 BrowserNG's sources and the phone's headers name files in any case. `scripts/case-insensitive-includes.py` lets Clang find them on Linux.

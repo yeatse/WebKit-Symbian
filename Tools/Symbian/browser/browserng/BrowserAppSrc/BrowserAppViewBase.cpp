@@ -200,18 +200,14 @@ void CBrowserViewBase::UpdateCbaL()
 				if( lsk.IsAssigned() )
 					{
 					HBufC* txt = StringLoader::LoadLC( lsk.qtn() );
-            		ClearSoftkeyIcon( ETrue );
             		Cba()->SetCommandL(CEikButtonGroupContainer::ELeftSoftkeyPosition, lsk.id(), *txt);
 					CleanupStack::PopAndDestroy();  // txt
-					SetLeftSoftkeyIconL( lsk.qtn() == R_BROWSER_BOOKMARKS_DYN_SK_QTN_IS_SOFTK_SEARCH );
 					}
 				if( rsk.IsAssigned() )
 					{
 					HBufC* txt = StringLoader::LoadLC( rsk.qtn() );
-            		ClearSoftkeyIcon( EFalse );
             		Cba()->SetCommandL(CEikButtonGroupContainer::ERightSoftkeyPosition, rsk.id(), *txt);
 					CleanupStack::PopAndDestroy();  // txt
-					SetRightSoftkeyIconL();
 					}
 				if( msk.IsAssigned() )
 					{
@@ -219,16 +215,13 @@ void CBrowserViewBase::UpdateCbaL()
             		Cba()->SetCommandL(CEikButtonGroupContainer::EMiddleSoftkeyPosition, msk.id(), *txt);
 					CleanupStack::PopAndDestroy();  // txt
 					}
+				SetSoftkeyIconsL( lsk.qtn() == R_BROWSER_BOOKMARKS_DYN_SK_QTN_IS_SOFTK_SEARCH );
 				}
 			else // Else - the exisiting case: set the softkeys as a block by assigning a pre-defined resource id
 				{
 	        	// The usual case is to set the command set to 
     	    	// whatever CommandSetResourceIdL has said
-				ClearSoftkeyIcon( ETrue );
-				ClearSoftkeyIcon( EFalse );
-	    	  	Cba()->SetCommandSetL( commandSet );				
-				SetLeftSoftkeyIconL( commandSet == R_BROWSER_BOOKMARKS_CBA_SEARCH_PANE_SEARCH_CANCEL );
-				SetRightSoftkeyIconL();
+				SetCommandSetL( commandSet );
 				}				
  			
  			// Save the last command set and set view id
@@ -243,47 +236,80 @@ void CBrowserViewBase::UpdateCbaL()
 
 
 // ---------------------------------------------------------
-// The toolbar of Symbian^3 has its softkeys as buttons, too narrow for some of
-// the texts.
+// The toolbar of Symbian^3 has its softkeys as buttons. Avkon finds the icons of
+// some by their texts, which depends on the language, so they are set here.
 // ---------------------------------------------------------
-void CBrowserViewBase::SetSoftkeyIconL( TBool aLeft, const TAknsItemID& aSkinItem, TInt aBitmap, TInt aMask )
+struct TSoftkeyIcon
     {
-    CFbsBitmap* bitmap = NULL;
-    CFbsBitmap* mask = NULL;
-    AknsUtils::CreateIconLC( AknsUtils::SkinInstance(), aSkinItem, bitmap, mask,
-        AknIconUtils::AvkonIconFileName(), aBitmap, aMask );
-    const TInt size = Cba()->Size().iHeight * 3 / 5;
-    AknIconUtils::SetSize( bitmap, TSize( size, size ) );
-    CEikImage* image = new (ELeave) CEikImage;
-    image->SetPicture( bitmap, mask );
-    CleanupStack::Pop( 2 ); // mask, bitmap
-    EikSoftkeyImage::SetImage( Cba(), *image, aLeft );
-    iSoftkeyIcons[aLeft != EFalse] = ETrue;
+    TInt iCommand;
+    TInt iBitmap;
+    };
+
+static const TSoftkeyIcon KSoftkeyIcons[] =
+    {
+        { EAknSoftkeyOptions, EMbmAvkonQtg_toolbar_options },
+        { EWmlCmdGotoPaneGoTo, EMbmAvkonQtg_toolbar_play },
+        { EWmlCmdGotoPaneSelect, EMbmAvkonQtg_toolbar_done },
+        { EBrowserBookmarksCmdOpen, EMbmAvkonQtg_toolbar_done },
+        { EWmlCmdMoveOk, EMbmAvkonQtg_toolbar_done },
+        { EAknSoftkeyOk, EMbmAvkonQtg_toolbar_done },
+        { EAknSoftkeySelect, EMbmAvkonQtg_toolbar_done },
+        { EWmlCmdCancelFetch, EMbmAvkonQgn_indi_button_preview_close },
+        { EWmlCmdBack, EMbmAvkonQtg_toolbar_back },
+        { EWmlCmdGotoPaneCancel, EMbmAvkonQtg_toolbar_back },
+        { EWmlCmdFindKeywordPaneClose, EMbmAvkonQtg_toolbar_back },
+        { EBrowserBookmarksCmdBack, EMbmAvkonQtg_toolbar_back },
+        { EBrowserBookmarksCmdCancel, EMbmAvkonQtg_toolbar_back },
+        { EAknSoftkeyBack, EMbmAvkonQtg_toolbar_back },
+        { EAknSoftkeyClose, EMbmAvkonQtg_toolbar_back },
+        { EAknSoftkeyCancel, EMbmAvkonQtg_toolbar_back },
+        { EAknSoftkeyExit, EMbmAvkonQtg_toolbar_back }
+    };
+
+void CBrowserViewBase::SetSoftkeyIconsL( TBool aSearch )
+    {
+    // The same in both orientations, and about that of the icons of the toolbar
+    const TSize screen = iEikonEnv->ScreenDevice()->SizeInPixels();
+    const TInt size = Min( screen.iWidth, screen.iHeight ) / 12;
+    TBool set[2] = { EFalse, EFalse };
+    for ( TInt i = 0; i < TInt( sizeof( KSoftkeyIcons ) / sizeof( KSoftkeyIcons[0] ) ); ++i )
+        {
+        const TInt position = Cba()->PositionById( KSoftkeyIcons[i].iCommand );
+        const TBool left = position == CEikButtonGroupContainer::ELeftSoftkeyPosition;
+        if ( ( !left && position != CEikButtonGroupContainer::ERightSoftkeyPosition ) || set[left] )
+            {
+            continue;
+            }
+        TInt id = KSoftkeyIcons[i].iBitmap;
+        if ( aSearch && KSoftkeyIcons[i].iCommand == EWmlCmdGotoPaneGoTo )
+            {
+            id = EMbmAvkonQtg_toolbar_search;
+            }
+        CFbsBitmap* bitmap = NULL;
+        CFbsBitmap* mask = NULL;
+        AknIconUtils::CreateIconLC( bitmap, mask, AknIconUtils::AvkonIconFileName(), id, id + 1 );
+        AknIconUtils::SetSize( bitmap, TSize( size, size ) );
+        CEikImage* image = new (ELeave) CEikImage;
+        image->SetPicture( bitmap, mask );
+        CleanupStack::Pop( 2 ); // mask, bitmap
+        EikSoftkeyImage::SetImage( Cba(), *image, left );
+        set[left] = ETrue;
+        }
+    // The image would stay over the text of a key that has none.
+    for ( TInt left = 0; left < 2; ++left )
+        {
+        if ( iSoftkeyIcons[left] && !set[left] )
+            {
+            EikSoftkeyImage::SetLabel( Cba(), left );
+            }
+        iSoftkeyIcons[left] = set[left];
+        }
     }
 
-void CBrowserViewBase::SetLeftSoftkeyIconL( TBool aSearch )
+void CBrowserViewBase::SetCommandSetL( TInt aCommandSet )
     {
-    if ( Cba()->PositionById( EWmlCmdGotoPaneGoTo ) != 0 )
-        return;
-    if ( aSearch )
-        SetSoftkeyIconL( ETrue, KAknsIIDQgnIndiFindGlass, EMbmAvkonQgn_indi_find_glass, EMbmAvkonQgn_indi_find_glass_mask );
-    else
-        SetSoftkeyIconL( ETrue, KAknsIIDQgnIndiFindGoto, EMbmAvkonQgn_indi_find_goto, EMbmAvkonQgn_indi_find_goto_mask );
-    }
-
-void CBrowserViewBase::SetRightSoftkeyIconL()
-    {
-    if ( Cba()->PositionById( EWmlCmdCancelFetch ) > 0 )
-        SetSoftkeyIconL( EFalse, KAknsIIDQgnIndiButtonPreviewClose,
-            EMbmAvkonQgn_indi_button_preview_close, EMbmAvkonQgn_indi_button_preview_close_mask );
-    }
-
-void CBrowserViewBase::ClearSoftkeyIcon( TBool aLeft )
-    {
-    TBool& icon = iSoftkeyIcons[aLeft != EFalse];
-    if ( icon )
-        EikSoftkeyImage::SetLabel( Cba(), aLeft );
-    icon = EFalse;
+    Cba()->SetCommandSetL( aCommandSet );
+    SetSoftkeyIconsL( aCommandSet == R_BROWSER_BOOKMARKS_CBA_SEARCH_PANE_SEARCH_CANCEL );
     }
 
 // ---------------------------------------------------------
@@ -335,8 +361,7 @@ void CBrowserViewBase::UpdateGotoPaneL()
 //
 void CBrowserViewBase::ClearCbaL()
     {
-    TInt commandSet = R_AVKON_SOFTKEYS_EMPTY;
-    Cba()->SetCommandSetL( commandSet );
+    SetCommandSetL( R_AVKON_SOFTKEYS_EMPTY );
     Cba()->DrawNow();
     }
 	

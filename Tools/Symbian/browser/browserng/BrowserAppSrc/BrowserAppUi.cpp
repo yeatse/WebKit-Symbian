@@ -18,6 +18,7 @@
 */
 
 // INCLUDES
+#include <aknpriv.hrh>
 #include <browser_platform_variant.hrh>
 #include <BrowserNG.rsg>
 #include <uri16.h>
@@ -3127,6 +3128,10 @@ void CBrowserAppUi::HandleResourceChangeL( TInt aType )
         }
 
     CAknViewAppUi::HandleResourceChangeL( aType );
+    if ( ( aType == KAknSplitInputEnabled || aType == KAknSplitInputDisabled ) && ActiveView() )
+        {
+        ActiveView()->HandleSplitInputChange();
+        }
     if ( aType == KEikDynamicLayoutVariantSwitch )
         {
         CBrowserViewBase* activeView = ActiveView( );

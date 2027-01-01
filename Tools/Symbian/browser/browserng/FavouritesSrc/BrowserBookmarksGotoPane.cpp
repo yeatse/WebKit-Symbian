@@ -564,7 +564,7 @@ void CBrowserBookmarksGotoPane::ConstructL ( const CCoeControl& aParent, const T
     TInt editorFlags( (iSearchPaneMode ? EAknEditorFlagDefault : EAknEditorFlagLatinInputModesOnly) | EAknEditorFlagUseSCTNumericCharmap );
 
     // Always disable T9 input for goto url
-    editorFlags = (editorFlags | EAknEditorFlagNoT9);
+    editorFlags = (editorFlags | EAknEditorFlagNoT9 | EAknEditorFlagEnablePartialScreen);
 
     iEditor->SetAknEditorFlags( editorFlags );
 

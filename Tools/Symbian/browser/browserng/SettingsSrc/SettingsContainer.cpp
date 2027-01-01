@@ -133,7 +133,6 @@ CSettingsContainer* CSettingsContainer::NewL (  const TRect &aRect,
 //
 CSettingsContainer::~CSettingsContainer()
     {
-    delete iNaviDecorator; // This pops off the Navi Pane (if pushed).
     delete iSettingListBox;
     delete iSettingIndex;
     delete iEncodingArray;
@@ -147,14 +146,6 @@ CSettingsContainer::~CSettingsContainer()
 void CSettingsContainer::ConstructL( const TRect& aRect )
     {
     ApiProvider().Display().SetTitleL( R_WMLBROWSER_SETTINGS_TITLE );
-    // Push empty Navi Pane. Do not use PushDefault; that must be popped and
-    // that is problematic on exit (MDisplay may not be available).
-    // Create a blank navi pane control, its destructor handles it safely.
-    CAknNavigationControlContainer* naviPane =
-      ApiProvider().Display().NaviPaneL();
-    iNaviDecorator = naviPane->CreateNavigationLabelL();
-    naviPane->PushL( *iNaviDecorator );
-
     iSettingIndex = new (ELeave) CArrayFixFlat<TUint>( 4 );
 
     // construct listbox from resources

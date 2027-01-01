@@ -93,6 +93,13 @@ class CBrowserAdaptiveListPopup :
         virtual ~CBrowserAdaptiveListPopup();
 
 
+    public: // New functions
+
+        /**
+        * The list stands on the pane, which has moved.
+        */
+        void HandlePaneMoved();
+
     public: // Functions from base classes
 
 		TKeyResponse OfferKeyEventL( const TKeyEvent& aKeyEvent, TEventCode aType );

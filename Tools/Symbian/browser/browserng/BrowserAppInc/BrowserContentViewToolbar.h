@@ -77,9 +77,17 @@ class CBrowserContentViewToolbar : public CBase
 		*/
         void UpdateButtonsStateL();
         
+    private:
+
+        /**
+        * The ROM has no forward arrow in the style of the toolbar; mirror its back arrow.
+        */
+        void UpdateForwardIconL();
+
     private: // data
 
         CBrowserContentView* iBrowserContentView;
+        TSize iForwardIconSize;
     };
 
 #endif // BROWSERCONTENTVIEWTOOLBAR_H

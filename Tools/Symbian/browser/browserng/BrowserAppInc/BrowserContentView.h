@@ -214,6 +214,7 @@ class CBrowserContentView : public CBrowserViewBase,
         * Handles client rect changes
         */
         void HandleClientRectChange();
+        void HandleSplitInputChange();
 
         /**
         * Zoom page in zoom mode

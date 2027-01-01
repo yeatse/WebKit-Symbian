@@ -423,13 +423,6 @@ class CBrowserBookmarksView:
 		void OpenNextFolderL( TBool aForward );
 
         /**
-        * Update and draw navi pane (show tabs for root, or "1/4" style text
-        * for subfolders).
-        * No sanity check; expects the model's table be open.
-        */
-        void UpdateNaviPaneL();
-
-        /**
         * Sorts bookmark items into the saved manual order
         * associated to the given folder
         * @param aFolder The folder in which the items are stored

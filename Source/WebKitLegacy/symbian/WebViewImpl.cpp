@@ -1235,8 +1235,12 @@ unsigned WebViewImpl::findText(Text text, bool forward)
 
 void WebViewImpl::clearFindText()
 {
-    if (m_page)
-        m_page->unmarkAllTextMatches();
+    if (!m_page)
+        return;
+    m_page->unmarkAllTextMatches();
+    // findText() selects the match.
+    if (RefPtr frame = m_page->focusController().focusedOrMainFrame())
+        frame->selection().clear();
 }
 
 bool WebViewImpl::zoomPage(bool zoomIn)

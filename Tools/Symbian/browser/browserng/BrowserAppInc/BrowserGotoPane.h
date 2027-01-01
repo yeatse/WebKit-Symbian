@@ -394,6 +394,11 @@ class CBrowserGotoPane:
         CBrowserGotoPane( CBrowserContentView* aContentView, TBool aFindKeywordMode );
 
         /**
+        * Finds the text of the editor in the page if it has changed.
+        */
+        void UpdateKeywordL();
+
+        /**
         * Second-phase constructor. Leaves on failure.
         * @param aParent Parent control
         */
@@ -435,9 +440,6 @@ class CBrowserGotoPane:
 		
 		// If the control is in find keyword pane mode.
 		TBool iFindKeywordMode;
-		
-		// HandleFEPFind
-		TBool iHandleFEPFind;
 		
 		// The previously typed text into iEditor
 		HBufC* iPrevKeyword;

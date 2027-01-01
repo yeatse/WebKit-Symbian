@@ -689,7 +689,6 @@ LOG_ENTERFN("BookmarksView::HandleCommandL");
                     HBufC* title;
                     title=iCoeEnv->AllocReadResourceLC(
                                         TheContainer()->TitleResourceId() );
-                    UpdateNaviPaneL();
                     ApiProvider().Display().SetTitleL( *title );
                     iPreferredHighlightUid=KFavouritesAdaptiveItemsFolderUid;
                     CleanupStack::PopAndDestroy();  // title
@@ -2684,31 +2683,6 @@ void CBrowserBookmarksView::OpenNextFolderL( TBool aForward )
         }
     // Changing folder may require change in toolbar button state
     UpdateToolbarButtonsState();
-    }
-
-// ----------------------------------------------------------------------------
-// CBrowserBookmarksView::UpdateNaviPaneL
-// ----------------------------------------------------------------------------
-//
-void CBrowserBookmarksView::UpdateNaviPaneL()
-    {
-    if (iInAdaptiveBookmarksFolder)
-        {
-        // In other folder, show "1/4" style text.
-        TInt folderIndex;
-        TInt folderCount;
-        TInt err;
-        err = Model().FolderInfoL( KFavouritesAdaptiveItemsFolderUid,
-                                                    folderCount, folderIndex );
-        if ( !err )
-            {
-                TheContainer()->ShowFolderNaviPaneL( folderIndex, folderCount );
-            }
-        }
-    else
-        {
-        CBrowserFavouritesView::UpdateNaviPaneL();
-        }
     }
 
 // ---------------------------------------------------------------------------

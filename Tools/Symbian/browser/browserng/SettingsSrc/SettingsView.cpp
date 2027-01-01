@@ -316,7 +316,7 @@ void CBrowserSettingsView::UpdateCbaL(TInt aCommandSet)
     {
     if (Cba())
         {
-        Cba()->SetCommandSetL(aCommandSet);
+        SetCommandSetL(aCommandSet);
         Cba()->DrawDeferred();
         }
     }

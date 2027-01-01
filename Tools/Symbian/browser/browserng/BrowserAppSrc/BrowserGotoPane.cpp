@@ -175,7 +175,6 @@ CBrowserGotoPane::~CBrowserGotoPane()
 CBrowserGotoPane::CBrowserGotoPane( CBrowserContentView* aContentView, TBool aFindKeywordMode )
 :   iContentView( aContentView),
     iFindKeywordMode( aFindKeywordMode ),
-    iHandleFEPFind( ETrue ),
     iBAdaptiveListPopup( NULL ),
     iGotoPaneActive( ETrue ),
     iSearchPaneActive( EFalse)
@@ -232,7 +231,7 @@ void CBrowserGotoPane::ConstructL ( const CCoeControl* aParent, TInt aIconBitmap
     TInt editorFlags =  ((iFindKeywordMode) ? EAknEditorFlagDefault : EAknEditorFlagLatinInputModesOnly) |EAknEditorFlagUseSCTNumericCharmap;
 
     // Always disable T9 input for goto url
-    editorFlags = (editorFlags | EAknEditorFlagNoT9);
+    editorFlags = (editorFlags | EAknEditorFlagNoT9 | EAknEditorFlagEnablePartialScreen);
 
     iEditor->SetAknEditorFlags( editorFlags );
 
@@ -308,6 +307,10 @@ void CBrowserGotoPane::HandleFindSizeChanged()
         rect.iTl.iY -= line.iH;
         }
     SetExtent( rect.iTl, rect.Size() );
+    if ( iBAdaptiveListPopup )
+        {
+        iBAdaptiveListPopup->HandlePaneMoved();
+        }
     }
 
 // ---------------------------------------------------------------------------
@@ -326,37 +329,9 @@ void CBrowserGotoPane::EnableKeyEventHandlerL( TBool aEnable )
 void CBrowserGotoPane::HandleControlEventL ( CCoeControl* /*aControl*/,
                                                         TCoeEvent aEventType )
     {
-    if ( iFindKeywordMode )
+    if ( iFindKeywordMode && aEventType == MCoeControlObserver::EEventStateChanged )
         {
-        if ( iEditor->AknEditorCurrentInputMode() == EAknEditorCalculatorNumberModeKeymap
-            // When the user copies and paste's content to the find dialog, the editor
-            // is in Text Input mode, The engine should still get the find keyword request
-            || iEditor->AknEditorCurrentInputMode() == EAknEditorTextInputMode
-            )
-            {
-            if ( aEventType == MCoeControlObserver::EEventStateChanged )
-                {
-                HBufC* newText = GetTextL();
-                if (!newText)
-                    {
-                    newText = KNullDesC().AllocL();
-                    }
-
-                if ( iPrevKeyword->Compare( *newText ) )
-                    {
-                    delete iPrevKeyword;
-                    iPrevKeyword = NULL;
-                    iPrevKeyword = newText;
-                    // Find the typed keyword.
-                    iContentView->FindKeywordL( GetTextL() );
-                    iHandleFEPFind = EFalse;
-                    }
-                else
-                    {
-                    delete newText;
-                    }
-                }
-            }
+        UpdateKeywordL();
         }
 
     switch (aEventType)
@@ -370,6 +345,23 @@ void CBrowserGotoPane::HandleControlEventL ( CCoeControl* /*aControl*/,
         default:
             break;
         }
+    }
+
+// ----------------------------------------------------------------------------
+// CBrowserGotoPane::UpdateKeywordL
+// ----------------------------------------------------------------------------
+//
+void CBrowserGotoPane::UpdateKeywordL()
+    {
+    HBufC* keyword = GetTextL();
+    if ( *keyword == *iPrevKeyword )
+        {
+        delete keyword;
+        return;
+        }
+    delete iPrevKeyword;
+    iPrevKeyword = keyword;
+    iContentView->FindKeywordL( keyword->AllocL() );
     }
 
 // ----------------------------------------------------------------------------
@@ -419,7 +411,6 @@ TKeyResponse CBrowserGotoPane::OfferKeyEventL
                      || aKeyEvent.iCode == EStdKeyDevice11 )    //   : Extra KeyEvent supports diagonal event simulator wedge
                     {                                           // Any of those? If so, then...
                     iContentView->FindKeywordL( NULL, EFalse ); // Find previous keyword
-                    iHandleFEPFind = EFalse;                    //   :
                     return EKeyWasConsumed;                     // And that consumes the key
                     }
 
@@ -430,7 +421,6 @@ TKeyResponse CBrowserGotoPane::OfferKeyEventL
                      || aKeyEvent.iCode == EStdKeyDevice12 )    //   : Extra KeyEvent supports diagonal event simulator wedge
                     {                                           // Any of those? If so, then...
                     iContentView->FindKeywordL( NULL, ETrue );  // Find next keyword
-                    iHandleFEPFind = EFalse;                    //   :
                     return EKeyWasConsumed;                     // And that consumes the key
                     }
 
@@ -1004,16 +994,8 @@ void CBrowserGotoPane::HandleCompletionOfTransactionL()
     if ( iContentView && iFindKeywordMode && this->IsVisible() &&
         !iContentView->MenuBar()->MenuPane()->IsVisible() )
         {
-        if ( GetTextL() )
-            {
-            // Find the typed keyword.
-            if ( iHandleFEPFind && iPrevKeyword->Compare(GetTextL()->Des()) )
-                {
-                iContentView->FindKeywordL( GetTextL() );
-                }
-            }
+        UpdateKeywordL();
         }
-    iHandleFEPFind = ETrue;
     }
 
 // ----------------------------------------------------------------------------
@@ -1126,7 +1108,7 @@ void CBrowserGotoPane::ConstructSearchPaneL()
 
         //Search should use EAknEditorFlagDefault as search allows all types of input
         iSearchEditor->SetAknEditorFlags
-            ( EAknEditorFlagDefault | EAknEditorFlagUseSCTNumericCharmap );
+            ( EAknEditorFlagDefault | EAknEditorFlagUseSCTNumericCharmap | EAknEditorFlagEnablePartialScreen );
 
         iSearchEditor->SetAknEditorPermittedCaseModes (   EAknEditorUpperCase |
             EAknEditorLowerCase );

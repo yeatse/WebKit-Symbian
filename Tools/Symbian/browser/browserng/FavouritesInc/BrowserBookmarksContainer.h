@@ -183,6 +183,8 @@ class CBrowserBookmarksContainer : public CBrowserFavouritesContainer
         * From CCoeControl
         */
         void HandleResourceChange(TInt aType);
+
+        void HandleSplitInputChange();
         
     protected:  // Construct / destruct
 

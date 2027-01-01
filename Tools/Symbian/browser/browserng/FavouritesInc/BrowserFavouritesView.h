@@ -273,6 +273,7 @@ class CBrowserFavouritesView:public CBrowserViewBase,
         * Redraw.
         */
         void HandleClientRectChange();
+        void HandleSplitInputChange();
 
 	protected:	// from CAknView
 
@@ -464,13 +465,6 @@ class CBrowserFavouritesView:public CBrowserViewBase,
             ( const CArrayFix<TInt>& aUids, TInt aFolder );
 
     protected:    // new methods
-
-        /**
-        * Update and draw navi pane (show tabs for root, or "1/4" style text
-        * for subfolders).
-        * No sanity check; expects the model's table be open.
-        */
-        virtual void UpdateNaviPaneL();
 
     private:    // new methods
 

@@ -47,9 +47,9 @@ RESOURCE AVKON_TOOLBAR r_content_view_toolbar
                         {
                         txt     = "";  //Icon should always be visible instead of this
                         helptxt = qtn_browser_tb_history_forward_tt;
-                        bmpfile = "\\Resource\\apps\\wkbrowser_aif.mif"; // the second icon
-                        bmpid   = 16386;         
-                        bmpmask = 16387;
+                        bmpfile = AVKON_BITMAP_FILE; // mirrored by CBrowserContentViewToolbar
+                        bmpid   = EMbmAvkonQtg_toolbar_back;         
+                        bmpmask = EMbmAvkonQtg_toolbar_back_mask;
                         }
                     };
                 };

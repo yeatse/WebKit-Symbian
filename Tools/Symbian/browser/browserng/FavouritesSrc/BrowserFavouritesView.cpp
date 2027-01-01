@@ -497,7 +497,6 @@ void CBrowserFavouritesView::DoActivateL(
             UpdateGotoPaneL();
             }
         UpdateCbaL();
-        UpdateNaviPaneL();
         }
 
     if (iSavedListboxState)
@@ -594,6 +593,18 @@ void CBrowserFavouritesView::HandleClientRectChange()
     if ( iContainer )
         {
         iContainer->SetRect( ClientRect() );
+        }
+    }
+
+// ---------------------------------------------------------
+// CBrowserFavouritesView::HandleSplitInputChange
+// ---------------------------------------------------------
+//
+void CBrowserFavouritesView::HandleSplitInputChange()
+    {
+    if ( iContainer )
+        {
+        iContainer->HandleSplitInputChange();
         }
     }
 
@@ -1073,7 +1084,6 @@ void CBrowserFavouritesView::OpenFolderL( TInt aFolder )
         // Set title.
         if ( aFolder == KFavouritesRootUid )
             {
-            UpdateNaviPaneL(); // remove NaviPane before setting title - SetTitleL redraws
             ApiProvider().Display().SetTitleL( RootTitleResourceId() );
             }
         else
@@ -1101,7 +1111,6 @@ void CBrowserFavouritesView::OpenFolderL( TInt aFolder )
         FillListboxL( aFolder, /*aKeepState=*/EFalse );
         Container()->Listbox()->ClearSelection();
         UpdateCbaL();
-        UpdateNaviPaneL();
         }
     CleanupStack::PopAndDestroy();  // folder
     }
@@ -1269,7 +1278,6 @@ void CBrowserFavouritesView::FillListboxL( TInt aFolder, TBool aKeepState )
     listbox->DrawNow();
 
     UpdateCbaL();
-    UpdateNaviPaneL();
     }
 
 // ----------------------------------------------------------------------------
@@ -1553,31 +1561,6 @@ void CBrowserFavouritesView::RenameAndMoveItemsL
             }
         }
     CleanupStack::PopAndDestroy();  // item
-    }
-
-// ---------------------------------------------------------
-// CBrowserFavouritesView::UpdateNaviPaneL
-// ---------------------------------------------------------
-//
-void CBrowserFavouritesView::UpdateNaviPaneL()
-    {
-    if ( iCurrentFolder == KFavouritesRootUid )
-        {
-        // In root folder show the tabs.
-        iContainer->ShowRootNaviPane();
-        }
-    else
-        {
-        // In other folder, show "1/4" style text.
-        TInt folderIndex;
-        TInt folderCount;
-        TInt err;
-        err = iModel->FolderInfoL( iCurrentFolder, folderCount, folderIndex );
-        if ( !err )
-            {
-            iContainer->ShowFolderNaviPaneL( folderIndex, folderCount );
-            }
-        }
     }
 
 // ---------------------------------------------------------

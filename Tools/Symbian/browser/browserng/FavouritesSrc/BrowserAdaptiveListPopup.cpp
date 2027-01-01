@@ -541,6 +541,18 @@ void CBrowserAdaptiveListPopup::ShowPopupListL(TBool aRelayout)
     }
 
 // ---------------------------------------------------------
+// CBrowserAdaptiveListPopup::HandlePaneMoved
+// ---------------------------------------------------------
+//
+void CBrowserAdaptiveListPopup::HandlePaneMoved()
+    {
+    if ( iPoppedUp )
+        {
+        TRAP_IGNORE( ShowPopupListL( ETrue ) );
+        }
+    }
+
+// ---------------------------------------------------------
 // CBrowserAdaptiveListPopup::CreateURLCompletionListL
 // ---------------------------------------------------------
 //

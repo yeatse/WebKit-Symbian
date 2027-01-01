@@ -537,6 +537,7 @@ RESOURCE MENU_PANE r_pageactions_submenu
         MENU_ITEM { command = EWmlCmdSetAsHomePage; txt=qtn_browserbm_list_set_as_home_page_sm; },
         MENU_ITEM { command = EWmlCmdAllowPopups; txt = qtn_browser_list_windows_allow; },
         MENU_ITEM { command = EWmlCmdBlockPopups; txt = qtn_browser_list_windows_block; },
+        MENU_ITEM { command = EWmlCmdPageInfo; txt = qtn_browser_list_page_info; },
         MENU_ITEM { command = EWmlCmdCloseWindow; txt = qtn_browser_list_close_window; }
         };
     }
@@ -558,8 +559,7 @@ RESOURCE MENU_PANE r_view_submenu
         MENU_ITEM { command = EWmlCmdShowMiniature; txt = qtn_browser_list_miniature_show_mini; },
         MENU_ITEM { command = EWmlCmdShowImages; txt = qtn_browser_list_view_images; },
         MENU_ITEM { command = EWmlCmdLoadImages; txt = qtn_browser_list_fetch_img;},
-        MENU_ITEM { command = EWmlCmdSwitchWindow; txt = qtn_browser_list_switch_window; },
-        MENU_ITEM { command = EWmlCmdPageInfo; txt = qtn_browser_list_page_info; }
+        MENU_ITEM { command = EWmlCmdSwitchWindow; txt = qtn_browser_list_switch_window; }
         };
     }
 

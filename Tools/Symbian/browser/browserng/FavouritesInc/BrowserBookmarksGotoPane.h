@@ -193,6 +193,8 @@ class CBrowserBookmarksGotoPane: public CCoeControl
         void SetLineState( TBool aLineVisible );
 
 		void HandleResourceChange( TInt aType );
+
+		void HandlePaneMoved() { if ( iBAdaptiveListPopup ) iBAdaptiveListPopup->HandlePaneMoved(); }
     public: // from CCoeControl
 
         /**

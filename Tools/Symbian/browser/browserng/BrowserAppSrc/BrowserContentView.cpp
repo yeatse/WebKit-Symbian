@@ -1248,6 +1248,14 @@ void CBrowserContentView::DynInitMenuPaneL( TInt aResourceId,
             aMenuPane->SetItemDimmed( EWmlCmdServiceOptions, ETrue );
             }
 
+        // nothing to view
+        const TInt content = ApiProvider().Preferences().AutoLoadContent();
+        if ( ApiProvider().WindowMgr().WindowCount() < 2 && !ApiProvider().BrCtlInterface().ImageCountL()
+            && ( content == EWmlSettingsAutoloadImagesNoFlash || content == EWmlSettingsAutoloadAll ) )
+            {
+            aMenuPane->SetItemDimmed( EWmlCmdOptionsView, ETrue );
+            }
+
         // find window
         if (ApiProvider().WindowMgr().CurrentWindow()->WMLMode())
             {
@@ -2485,6 +2493,10 @@ void CBrowserContentView::FindKeywordL( HBufC* aFindString, TBool aFindDirection
         iEnteredKeyword = NULL;
         iEnteredKeyword = aFindString;
         findResponse = ApiProvider().BrCtlInterface().FindKeyword( iEnteredKeyword->Des() );
+        if ( !iEnteredKeyword->Length() )
+            {
+            return;
+            }
         }
     else
         {
@@ -2530,6 +2542,20 @@ void CBrowserContentView::HandleClientRectChange()
             {
             RedrawKeymap();
             }
+        }
+    }
+
+// ---------------------------------------------------------------------------
+// CBrowserContentView::HandleSplitInputChange
+// The page keeps its size and scrolls the field into view.
+// ---------------------------------------------------------------------------
+//
+void CBrowserContentView::HandleSplitInputChange()
+    {
+    if ( iContainer )
+        {
+        iContainer->GotoPane()->HandleFindSizeChanged();
+        iContainer->FindKeywordPane()->HandleFindSizeChanged();
         }
     }
 

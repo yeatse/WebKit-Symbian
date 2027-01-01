@@ -138,7 +138,7 @@ browser_resource(wkbrowser_reg.rsc browserng/SrcData/wkbrowser_reg.rss "${genera
   DEPENDS "${generated}/BrowserNG.rsg")
 target_include_directories(wkbrowser PRIVATE "${generated}")
 set(icon "${CMAKE_CURRENT_BINARY_DIR}/e32/wkbrowser_aif.mif")
-set(icon_sources "${CMAKE_CURRENT_SOURCE_DIR}/shell/browser_aif.svg" "${CMAKE_CURRENT_SOURCE_DIR}/shell/forward.svg")
+set(icon_sources "${CMAKE_CURRENT_SOURCE_DIR}/shell/browser_aif.svg")
 set(make_mif "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/make-mif.py")
 add_custom_command(OUTPUT "${icon}"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/e32"

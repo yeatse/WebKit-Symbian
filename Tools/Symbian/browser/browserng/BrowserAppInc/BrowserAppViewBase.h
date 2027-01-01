@@ -166,6 +166,11 @@ class CBrowserViewBase : public CAknView
         * Handles client rect changes
         */
         virtual void HandleClientRectChange() = 0;
+
+        /**
+        * The half-screen input opened or closed. The client rectangle ends above it.
+        */
+        virtual void HandleSplitInputChange() {}
         
         /**
         * Gets the id of the previous active view.
@@ -189,6 +194,9 @@ class CBrowserViewBase : public CAknView
     //private:
 	protected:
 
+        // The softkeys, with their icons
+        void SetCommandSetL( TInt aCommandSet );
+
         MApiProvider& iApiProvider; // API provider
         
         // Id of the view which was active before this view.
@@ -201,10 +209,7 @@ class CBrowserViewBase : public CAknView
     	// to update CBA as little as possible
     	TInt iLastCommandSet;
     	TBool iSoftkeyIcons[2]; // right, left
-    	void SetSoftkeyIconL( TBool aLeft, const TAknsItemID& aSkinItem, TInt aBitmap, TInt aMask );
-    	void SetLeftSoftkeyIconL( TBool aSearch );
-    	void SetRightSoftkeyIconL();
-    	void ClearSoftkeyIcon( TBool aLeft );
+    	void SetSoftkeyIconsL( TBool aSearch );
     	TSKPair iLastLSK;
     	TSKPair iLastRSK;
     	TSKPair iLastMSK;

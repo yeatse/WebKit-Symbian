@@ -18,5 +18,15 @@ enum TMifAvkon {
     EMbmAvkonQgn_indi_find_goto = 17032,
     EMbmAvkonQgn_indi_find_goto_mask = 17033,
     EMbmAvkonQgn_indi_button_preview_close = 17718,
-    EMbmAvkonQgn_indi_button_preview_close_mask = 17719
+    EMbmAvkonQgn_indi_button_preview_close_mask = 17719,
+    EMbmAvkonQtg_toolbar_back = 17828,
+    EMbmAvkonQtg_toolbar_back_mask = 17829,
+    EMbmAvkonQtg_toolbar_done = 17832,
+    EMbmAvkonQtg_toolbar_done_mask = 17833,
+    EMbmAvkonQtg_toolbar_options = 17836,
+    EMbmAvkonQtg_toolbar_options_mask = 17837,
+    EMbmAvkonQtg_toolbar_play = 17848,
+    EMbmAvkonQtg_toolbar_play_mask = 17849,
+    EMbmAvkonQtg_toolbar_search = 17850,
+    EMbmAvkonQtg_toolbar_search_mask = 17851
 };

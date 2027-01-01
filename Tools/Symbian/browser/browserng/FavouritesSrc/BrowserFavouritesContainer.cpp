@@ -52,9 +52,6 @@
 #include "logger.h" 
 
 // CONSTANTS
-LOCAL_D const TInt KTabId = 88888;
-LOCAL_D const TInt KMaxNaviText = 25;   // format is "<int>/<int>".
-_LIT( KFormat, "%d/%d" );
 
 // ============================= LOCAL FUNCTIONS ===============================
 
@@ -67,92 +64,8 @@ CBrowserFavouritesContainer::~CBrowserFavouritesContainer()
     delete iListbox;
     delete iIconHandler;
 	delete iSkinContext;
-	delete iNaviPaneTabsFolder;
 	}
 
-
-// -----------------------------------------------------------------------------
-// CBrowserFavouritesContainer::ShowRootNaviPane
-// -----------------------------------------------------------------------------
-//
-void CBrowserFavouritesContainer::ShowRootNaviPane()
-    {
-    // If text is showing, destroy now - this pops off teh Navi Pane.
-	delete iNaviPaneTabsFolder;
-    iNaviPaneTabsFolder = NULL;
-    }
-
-// -----------------------------------------------------------------------------
-// CBrowserFavouritesContainer::ShowFolderNaviPaneL
-// -----------------------------------------------------------------------------
-//
-void CBrowserFavouritesContainer::ShowFolderNaviPaneL
-( TInt aFolderIndex, TInt aFolderCount )
-    {
-	CAknNavigationControlContainer* naviPane =
-        iView->ApiProvider().Display().NaviPaneL();
-    if ( !iNaviPaneTabsFolder )
-        {
-        // Folder's tab group not yet created. Make it now.
-        iNaviPaneTabsFolder = naviPane->CreateTabGroupL();
-        iNaviPaneTabsFolder->SetNaviDecoratorObserver(this);
-        }
-
-    TBuf<KMaxNaviText> buf;
-    // Format Navi Pane text "1/4" style.
-    buf.Format( KFormat, aFolderIndex + 1, aFolderCount );
-    AknTextUtils::LanguageSpecificNumberConversion( buf );
-
-    CEikImage* folderIcon = new (ELeave) CEikImage;
-    CleanupStack::PushL( folderIcon );
-    TResourceReader rr;
-    iCoeEnv->CreateResourceReaderLC( rr, R_BROWSER_ICON_PROP_FOLDER );
-    folderIcon->ConstructFromResourceL( rr );
-    folderIcon->SetPictureOwnedExternally( EFalse );    // has ownership now
-    CleanupStack::PopAndDestroy(); // rr
-
-    CAknTabGroup* tabGroup = 
-        STATIC_CAST( CAknTabGroup*, iNaviPaneTabsFolder->DecoratedControl() );
-    if ( tabGroup->TabCount() )
-        {
-        // Already created. Change the contents.
-        tabGroup->ReplaceTabL
-            (
-            KTabId,
-            buf,
-            folderIcon->Bitmap(),                       // ownership passed
-            folderIcon->Mask()                          // ownership passed
-            );
-        }
-    else
-        {
-        // Created just now. Add the contents.
-        tabGroup->AddTabL
-            (
-            KTabId,
-            buf,
-            folderIcon->Bitmap(),                       // ownership passed
-            folderIcon->Mask()                          // ownership passed
-            );
-        }
-    folderIcon->SetPictureOwnedExternally( ETrue );     // ownership passed
-    CleanupStack::PopAndDestroy();  // folderIcon
-
-    tabGroup->SetTabFixedWidthL( EAknTabWidthWithOneTab );
-    tabGroup->SetActiveTabById( KTabId );
-
-	iNaviPaneTabsFolder->SetScrollButtonDimmed
-		( CAknNavigationDecorator::ELeftButton, aFolderIndex == 0 );
-	iNaviPaneTabsFolder->SetScrollButtonDimmed
-		( 
-		CAknNavigationDecorator::ERightButton,
-		aFolderIndex == aFolderCount - 1
-		);
-
-	// If not yet pushed, this will do the push; if already there, this brings
-    // it to top and draws.
-    naviPane->PushL( *iNaviPaneTabsFolder );
-    }
 
 // -----------------------------------------------------------------------------
 // CBrowserFavouritesContainer::ComponentControl
@@ -238,31 +151,6 @@ void CBrowserFavouritesContainer::HandleCursorChangedL
 ( CEikListBox* /*aListBox*/ )
     {
     }
-
-// -----------------------------------------------------------------------------
-// CBrowserFavouritesContainer::HandleNaviDecoratorEventL
-//
-// Called when user touches the left or right arrow in navipane
-// -----------------------------------------------------------------------------
-//
-void CBrowserFavouritesContainer::HandleNaviDecoratorEventL( TInt aEventID )
-    {
-    // used to swap the arrow key functionality for Arabic, etc...
-    TBool forward(!(AknLayoutUtils::PenEnabled() && AknLayoutUtils::LayoutMirrored()));
-    
-    switch (aEventID)
-        {
-        case MAknNaviDecoratorObserver::EAknNaviDecoratorEventRightTabArrow:
-            iView->ShowNextFolerL(forward);
-            break;
-        case MAknNaviDecoratorObserver::EAknNaviDecoratorEventLeftTabArrow:
-            iView->ShowNextFolerL(!forward);
-            break;
-        default:
-            break;
-        }
-    }
-
 
 // -----------------------------------------------------------------------------
 // CBrowserFavouritesContainer::ConstructComponentControlsL

@@ -46,8 +46,7 @@ class CAknsListBoxBackgroundControlContext;
 */
 class CBrowserFavouritesContainer:
 			public CCoeControl,
-			public MBrowserFavouritesListboxCursorObserver,
-            public MAknNaviDecoratorObserver
+			public MBrowserFavouritesListboxCursorObserver
 {
 public :	// construction, destruction
 
@@ -58,20 +57,6 @@ public :	// construction, destruction
 
 public:     // new methods
 
-
-    /**
-    * Show the tabs in the navi pane.
-	* @since 1.2
-    */
-    void ShowRootNaviPane();
-
-    /**
-    * Show folder info in navi pane.
-	* @since 1.2
-    * @param aFolderIndex Index of the current folder.
-    * @param aFolderCount Total number of folders.
-    */
-    void ShowFolderNaviPaneL( TInt aFolderIndex, TInt aFolderCount );
 
     /**
     * Get tab index belonging to this view.
@@ -123,6 +108,8 @@ public:	// from CCoeControl
     */
     void HandleResourceChange( TInt aType );
 
+    virtual void HandleSplitInputChange() {}
+
     /**
     * Count component controls.
     * @return Number of component controls.
@@ -163,9 +150,6 @@ public:     // from MWmlBrowserFavouritesListboxCursorObserver
     * @param aListBox Listbox in which the cursor has changed.
     */
     virtual void HandleCursorChangedL( CEikListBox* aListBox );       
-
-public:  // from MAknNaviDecoratorObserver
-    virtual void HandleNaviDecoratorEventL( TInt aEventID ); 
 
 protected:  // construction
 
@@ -213,11 +197,6 @@ private:    // data
     /// Browsing listbox. Owned.
 	CBrowserFavouritesListbox* iListbox;
 
-    /// Navi Pane tabgroup. Owned.
-    CAknNavigationDecorator* iNaviPaneTabsRoot;
-
-    /// Navi Pane text. Owned.
-	CAknNavigationDecorator* iNaviPaneTabsFolder;
     /// Icon handler. Owned.
     MBrowserFavouritesListboxIconHandler* iIconHandler;
 	CAknsListBoxBackgroundControlContext* iSkinContext;
