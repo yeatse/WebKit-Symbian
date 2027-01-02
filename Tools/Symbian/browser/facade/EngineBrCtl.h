@@ -234,7 +234,6 @@ private:
     enum { ENoDrag, EDragStarts, EDragMoves } iDrag;
     TPoint iDragPoint; // on the screen
     TUint iDragStart;
-    TInt iDragLength; // in one direction
     TInt iBarDirection; // of the last move in this drag
     CAknPopupList* iPopup;
     TBool iHistoryLoad; // of an entry the browser already has

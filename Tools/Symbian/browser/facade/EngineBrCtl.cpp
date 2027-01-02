@@ -1,6 +1,5 @@
 #include "EngineBrCtl.h"
 
-#include "ClientProgram.h"
 #include "EngineDownloads.h"
 
 #include <akncommondialogsdynmem.h>
@@ -1153,7 +1152,6 @@ void CEngineBrCtl::MoveAddressBar(const TPointerEvent& aEvent, const TPoint& aSc
         iDrag = EDragStarts;
         iDragPoint = aScreen;
         iDragStart = User::NTickCount();
-        iDragLength = 0;
         return;
         }
     if (aEvent.iType != TPointerEvent::EDrag || !first)
@@ -1178,17 +1176,6 @@ void CEngineBrCtl::MoveAddressBar(const TPointerEvent& aEvent, const TPoint& aSc
         }
     const TInt distance = aScreen.iY - iDragPoint.iY;
     iDragPoint = aScreen;
-    if (ClientKind() == EOwnBrowser)
-        {
-        // Its bars move when the finger lifts, and have no part in the page's motion.
-        const TInt enough = 24;
-        iDragLength = (iDragLength < 0) == (distance < 0) ? iDragLength + distance : distance;
-        if (iDragLength > enough)
-            iBarDirection = MGestureObserver::EDown;
-        else if (iDragLength < -enough && iClient->State().iScrolled & 1 << (iView & 31))
-            iBarDirection = MGestureObserver::EUp;
-        return;
-        }
     if (!distance || (distance > 0 && iClient->State().iScrolled & 1 << (iView & 31)))
         return;
     const MGestureObserver::TDirection direction = distance < 0 ? MGestureObserver::EUp : MGestureObserver::EDown;

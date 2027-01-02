@@ -202,11 +202,6 @@ void CBrowserLoadObserver::HandleLoadEventOtherL(
             // add transaction to ProgressBar
             iApiProvider->Display().AddTransActIdL( aTransactionId );    
             
-            // Show the bars while loading
-            if ( InBrowserContentView() && iContentView->FullScreenMode() )
-                {
-                iContentView->ShowPage( 0, EFalse );
-                }
             break;
             }
         // first content chunk arrived

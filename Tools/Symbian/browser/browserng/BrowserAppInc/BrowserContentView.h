@@ -78,7 +78,6 @@ class CBrowserContentView : public CBrowserViewBase,
                             public MBrCtlCommandObserver,
                             public MAknToolbarObserver,
                             public MWindowObserver,
-                            public MGestureObserver,
                             public MContextMenuObserver
     {
     public:
@@ -500,10 +499,6 @@ class CBrowserContentView : public CBrowserViewBase,
         void HideFsStatusPane();
 
     public:
-        // MGestureObserver
-        TInt HandleDrag( TInt aDirection, TInt aX, TInt aY );
-        TInt ShowPage( TInt aReserved, TBool aHideBars );
-
         // MContextMenuObserver
         void ShowMenuL( TInt aMenu, const TPoint& aPosition, const TDesC& aText );
         void Reserved( TInt );

@@ -262,7 +262,6 @@ PERFLOG_STOPWATCH_START
         this                                  // Window Observer
         );
     CEngineBrCtl* control = static_cast<CEngineBrCtl*>( iBrCtlInterface );
-    control->SetGestureObserver( cv );
     control->SetContextMenuObserver( cv );
     BROWSER_LOG( ( _L( "  Multiple Plugin Br Control up, Kimono." ) ) );
         

@@ -2999,29 +2999,6 @@ void CBrowserContentView::HideFsStatusPane()
         }
     }
 // -----------------------------------------------------------------------------
-// CBrowserContentView::ShowPage
-// The page was dragged: the bars make room on the way down and return upwards.
-// -----------------------------------------------------------------------------
-//
-TInt CBrowserContentView::ShowPage( TInt /*aReserved*/, TBool aHideBars )
-    {
-    if ( !aHideBars == !iContentFullScreenMode || iIsPluginFullScreenMode )
-        return KErrNone;
-    if ( aHideBars && ( !ApiProvider().LoadObserver().ContentDisplayed() || ApiProvider().Fetching()
-        || iHistoryViewIsUp || iThumbnailViewIsUp || iOptionsMenuActive
-        || iContainer->GotoPane()->IsVisible() || iContainer->FindKeywordPane()->IsVisible()
-        || ApiProvider().IsDisplayingMenuOrDialog() ) )
-        return KErrNone;
-    TRAP_IGNORE( EnableFullScreenModeL( aHideBars ) );
-    return KErrNone;
-    }
-
-TInt CBrowserContentView::HandleDrag( TInt, TInt, TInt )
-    {
-    return KErrNone;
-    }
-
-// -----------------------------------------------------------------------------
 // CBrowserContentView::ShowMenuL
 // -----------------------------------------------------------------------------
 //
