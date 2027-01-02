@@ -11,6 +11,7 @@
 
 using TInt = int;
 using TUint8 = unsigned char;
+using TUint = unsigned int;
 constexpr TInt KErrNone = 0;
 constexpr TInt EOwnerProcess = 0;
 constexpr TInt EPriorityLess = 0;
@@ -135,10 +136,15 @@ public:
     TInt GetCpuTime(TTimeIntervalMicroSeconds&) { return -5; }
 };
 struct Mem { static void FillZ(void* address, TInt size) { memset(address, 0, size); } };
+enum TExcType { EExcPageFault = 12 };
+typedef void (*TExceptionHandler)(TExcType);
+const TUint KExceptionAbort = 0x01;
+const TUint KExceptionFault = 0x10;
 struct User {
     enum TCritical { ENotCritical, EProcessCritical };
     static TCritical Critical() { return ENotCritical; }
     static TInt SetCritical(TCritical) { return 0; }
+    static TInt SetExceptionHandler(TExceptionHandler, TUint) { return 0; }
     static TInt Language() { return 1; }
     static void IMB_Range(void*, void*) { }
     static TInt CommandLineLength() { return 0; }
