@@ -84,17 +84,8 @@ RESOURCE LOCALISABLE_APP_INFO r_browser_localisable_app_info
         {
         caption = qtn_apps_browserng_list;
 
-#ifdef __SCALABLE_ICONS
         number_of_icons = 1;
-
-        icon_file =
-                APP_RESOURCE_DIR"\\wkbrowser_aif.mif";
-
-#else
-        number_of_icons = 2;
-        icon_file =
-                APP_RESOURCE_DIR"\\browserng_aif.mbn";
-#endif  // __SCALABLE_ICONS
+        icon_file = APP_RESOURCE_DIR"\\wkbrowser_aif.mif";
         };
     }
 
