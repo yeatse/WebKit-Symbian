@@ -308,6 +308,14 @@ void TextureMapper::beginPaintingToWindow(const IntSize& size)
 
 void TextureMapper::beginPainting(FlipY flipY, BitmapTexture* surface)
 {
+#if OS(SYMBIAN)
+    // Skia may share this context. It leaves its vertex arrays enabled, and the Nokia 808's driver
+    // reads every enabled one, also from a buffer that is gone, which faults.
+    GLint vertexArrays = 0;
+    glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &vertexArrays);
+    for (GLint i = 0; i < vertexArrays; ++i)
+        glDisableVertexAttribArray(i);
+#endif
     glGetIntegerv(GL_CURRENT_PROGRAM, &data().previousProgram);
     data().previousScissorState = glIsEnabled(GL_SCISSOR_TEST);
     data().previousDepthState = glIsEnabled(GL_DEPTH_TEST);

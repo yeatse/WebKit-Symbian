@@ -950,6 +950,11 @@ bool SymbianCompositor::readPicture(uint8_t* pixels, int stride)
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glReadPixels(0, 0, size.width(), size.height(), GL_RGBA, GL_UNSIGNED_BYTE, buffer.mutableSpan().data());
     m_textureMapper->endPainting();
+    if (!m_ownedContext) {
+        // Skia has to set again what it takes for unchanged.
+        if (auto* grContext = PlatformDisplay::sharedDisplay().skiaGrContext())
+            grContext->resetContext();
+    }
     const uint32_t* source = buffer.span().data();
     for (int y = 0; y < size.height(); ++y) {
         auto* row = reinterpret_cast<uint32_t*>(pixels + y * stride);
