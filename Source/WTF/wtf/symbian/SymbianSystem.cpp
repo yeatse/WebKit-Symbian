@@ -46,11 +46,29 @@ int openCurrentThread()
     return thread.Handle();
 }
 
+static bool processTakesFaults;
+
+// The entry of the process never calls it, but without one EKA2 ends the thread.
+static void unusedExceptionHandler(TExcType) { }
+
+static void takeFaultsOfCurrentThread()
+{
+    User::SetExceptionHandler(unusedExceptionHandler, KExceptionAbort | KExceptionFault);
+}
+
+void enterProcessAgainOnFaults()
+{
+    processTakesFaults = true;
+    takeFaultsOfCurrentThread();
+}
+
 void endProcessIfCurrentThreadDies()
 {
     // The main thread already ends the process however it exits.
     if (User::Critical() == User::ENotCritical)
         User::SetCritical(User::EProcessCritical);
+    if (processTakesFaults)
+        takeFaultsOfCurrentThread();
 }
 
 void lowerCurrentThreadPriority()

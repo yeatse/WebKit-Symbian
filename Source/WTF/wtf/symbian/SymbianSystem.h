@@ -43,6 +43,11 @@ void closeThread(int handle);
 // it forever. The pthread library clears this for the threads it starts.
 void endProcessIfCurrentThreadDies();
 
+// Threads started from now on, and the calling one, go back to the entry of
+// the process when they fault (EKA2's User::SetExceptionHandler), which has to
+// end the process. Only for a program whose entry does.
+void enterProcessAgainOnFaults();
+
 // Runs the calling thread below the process's normal priority, so the UI
 // thread is never starved by work in the background.
 void lowerCurrentThreadPriority();

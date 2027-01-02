@@ -4,6 +4,7 @@
 #include "BrowserProfiler.h"
 #include "BrowserSettings.h"
 #include "ClipboardNative.h"
+#include "CrashReport.h"
 #include "EngineView.h"
 #include "EngineWindows.h"
 #if SYMBIAN_BROWSER_MEDIA
@@ -194,6 +195,7 @@ void CEngineProcess::ConstructL()
 
     iClient = ReadClient();
     CreateDirectoriesL();
+    CrashReportStart(Directories().iData);
     setenv("TMPDIR", Directories().iSite, 1);
     setenv("ICU_DATA", KResources, 1);
     setenv("FONTCONFIG_FILE", "C:/resource/brwebkit/fonts.conf", 1);

@@ -177,6 +177,7 @@ set(engine_sources
   engine/BrowserProfiler.cpp
   engine/BrowserSettings.cpp
   engine/ClipboardNative.cpp
+  engine/CrashReport.cpp
   engine/DownloadFileNative.cpp
   engine/EngineDownloads.cpp
   engine/EngineProcess.cpp
@@ -236,6 +237,8 @@ foreach (function malloc calloc realloc free
     pthread_cond_init pthread_cond_destroy pthread_cond_wait pthread_cond_timedwait pthread_cond_signal pthread_cond_broadcast)
   target_link_options(brwebkit PRIVATE --wrap=${function})
 endforeach ()
+# A fault goes to engine/CrashReport.cpp.
+target_link_options(brwebkit PRIVATE --wrap=SymbianHandleException)
 browser_native_program(brwebkit SOURCES ${engine_sources}
   PROXIES cone apgrfx bafl efsrv fbscli bitgdi gdi ws32 etext form esock insock commdb connmon
     estor hal imageconversion)
